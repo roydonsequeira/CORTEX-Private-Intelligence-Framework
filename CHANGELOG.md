@@ -15,6 +15,9 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   ADR-007: a read-only mailbox with no code that sends mail, no tools for a model
   reading email, and full-disk encryption for stored mail. None of the inbox
   features is built yet.
+- A design note for the interface (`docs/design/ui.md`) that will replace the
+  1.x console: the pages, the colours, type and motion, and how text from an
+  email is shown apart from Quietpost's own words. Not built yet.
 
 ## [2.0.0a1] - 2026-11-15
 
