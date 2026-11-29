@@ -1,0 +1,59 @@
+/* Page-wide rules. Tailwind's preflight runs first; these come after it. */
+@layer base {
+  html {
+    /* The scrollbar's room stays reserved, so the page doesn't shift sideways
+       when a sheet or dialog stops it scrolling. */
+    scrollbar-gutter: stable;
+    scroll-padding-top: var(--s-4);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--ui-sans);
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-kerning: normal;
+  }
+
+  :where(h1, h2, h3) {
+    text-wrap: balance;
+  }
+
+  a {
+    color: var(--violet);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  /* 2 px of violet, 2 px outside the control. */
+  :focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--violet-wash);
+    color: var(--ink);
+  }
+
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--rule);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}

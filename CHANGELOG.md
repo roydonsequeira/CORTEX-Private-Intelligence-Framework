@@ -17,7 +17,16 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   features is built yet.
 - A design note for the interface (`docs/design/ui.md`) that will replace the
   1.x console: the pages, the colours, type and motion, and how text from an
-  email is shown apart from Quietpost's own words. Not built yet.
+  email is shown apart from Quietpost's own words.
+- The interface's design system, in `ui/`: colour tokens for the light and dark
+  themes, three typefaces that ship with the package (Atkinson Hyperlegible Next
+  and Mono, and Source Serif 4, under the SIL Open Font License), icons from
+  Phosphor, and the components the new pages will be built from, among them the
+  envelope that shows an email as the sender's text and the sheet that opens a
+  figure's source. No page uses them yet. The 1.x console keeps its dark look
+  but now uses the new typefaces.
+- `npm run check:contrast` in `ui/` checks every colour pair in the design note
+  against the tokens, in both themes. CI runs it.
 
 ## [2.0.0a1] - 2026-11-15
 

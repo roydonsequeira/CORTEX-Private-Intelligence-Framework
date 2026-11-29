@@ -6,6 +6,7 @@ Node.js. A source checkout without it serves only the API; the UI then runs
 with `npm run dev`.
 """
 
+import mimetypes
 import os
 from pathlib import Path, PurePath
 from typing import Any
@@ -15,6 +16,11 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+# The UI's fonts are WOFF2 files. Python's table of file types doesn't know the
+# extension everywhere (Python 3.13 on Windows doesn't), and the fonts would then
+# go out labelled application/octet-stream.
+mimetypes.add_type("font/woff2", ".woff2")
 
 # The same policy the UI's own server sends (ui/next.config.mjs), with the API on
 # the page's own origin: the page may talk only to the server it came from. Even

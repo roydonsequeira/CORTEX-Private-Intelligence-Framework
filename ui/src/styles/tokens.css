@@ -1,0 +1,178 @@
+/* Design tokens: docs/design/ui.md, "Tokens".
+   The light theme is the default. The dark theme follows the system setting,
+   and data-theme="light" or "dark" on <html> overrides it either way.
+   ui/scripts/check-contrast.mjs reads the colours below and checks every pair
+   in the design note's contrast table, so change them there too. */
+
+:root {
+  color-scheme: light;
+
+  --paper: #F6F7F4;
+  --letter: #FFFFFF;
+  --ink: #1C2220;
+  --ink-2: #4E5954;
+  --rule: #C8D0CB;
+  --edge: #7A857F;
+  --tint: #DDE3EA;
+  --tint-line: #8E9DB2;
+  --red: #B3261E;
+  --red-wash: #FAE8E6;
+  --violet: #4F468F;
+  --violet-wash: #EEECF8;
+  --on-ink: #F6F7F4;
+  --on-red: #FFFFFF;
+
+  --hover: rgb(28 34 32 / 0.05);
+  --scrim: rgb(28 34 32 / 0.36);
+  --float-shadow: 0 1px 2px rgb(28 34 32 / 0.08), 0 18px 48px rgb(28 34 32 / 0.18);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --paper: #1C2321;
+    --letter: #252D2A;
+    --ink: #E6EBE8;
+    --ink-2: #ABB6B0;
+    --rule: #38423E;
+    --edge: #7F8A85;
+    --tint: #2E3744;
+    --tint-line: #5E7089;
+    --red: #F4A69D;
+    --red-wash: #3D2725;
+    --violet: #BCB4F2;
+    --violet-wash: #2F2C47;
+    --on-ink: #1C2321;
+    --on-red: #1C2321;
+
+    --hover: rgb(230 235 232 / 0.06);
+    --scrim: rgb(0 0 0 / 0.55);
+    --float-shadow: 0 0 0 1px #38423E, 0 18px 48px rgb(0 0 0 / 0.45);
+  }
+}
+
+/* The same values as the block above; the contrast check fails if they differ. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #1C2321;
+  --letter: #252D2A;
+  --ink: #E6EBE8;
+  --ink-2: #ABB6B0;
+  --rule: #38423E;
+  --edge: #7F8A85;
+  --tint: #2E3744;
+  --tint-line: #5E7089;
+  --red: #F4A69D;
+  --red-wash: #3D2725;
+  --violet: #BCB4F2;
+  --violet-wash: #2F2C47;
+  --on-ink: #1C2321;
+  --on-red: #1C2321;
+
+  --hover: rgb(230 235 232 / 0.06);
+  --scrim: rgb(0 0 0 / 0.55);
+  --float-shadow: 0 0 0 1px #38423E, 0 18px 48px rgb(0 0 0 / 0.45);
+}
+
+/* Tokens that are the same in both themes. */
+:root {
+  /* The --font-* variables come from next/font (src/app/fonts.ts). */
+  --ui-sans: var(--font-next-ext, ui-sans-serif), var(--font-next-latin, ui-sans-serif), "Segoe UI",
+    system-ui, -apple-system, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  --ui-serif: var(--font-serif-ext, ui-serif), var(--font-serif-latin, ui-serif), "Noto Serif",
+    "Noto Serif Devanagari", Georgia, "Nirmala UI", serif;
+  --ui-mono: var(--font-mono-ext, ui-monospace), var(--font-mono-latin, ui-monospace), "Cascadia Mono",
+    Consolas, ui-monospace, monospace;
+
+  /* Type: size and line height of each role. Not named --text-* so that they
+     don't replace Tailwind's text-sm, text-lg and the rest. */
+  --fs-small: 0.875rem;
+  --lh-small: 1.25rem; /* 14/20, the smallest size used */
+  --fs-outside: 1.0625rem;
+  --lh-outside: 1.5rem; /* 17/24, outside text in lists */
+  --fs-letter: 1.125rem;
+  --lh-letter: 1.75rem; /* 18/28, email text */
+  --fs-lead: 1.3125rem;
+  --lh-lead: 1.875rem; /* 21/30 */
+  --fs-section: 1.5rem;
+  --lh-section: 2rem; /* 24/32 */
+  --fs-title: 2.25rem;
+  --lh-title: 2.75rem; /* 36/44 */
+
+  /* Space: 4, 8, 12, 16, 24, 32, 48, 64 and 96 px. */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+  --s-9: 6rem;
+
+  /* Corners depend on what a thing is: paper, a control, a floating surface,
+     and a postmark. */
+  --r-paper: 2px;
+  --r-control: 6px;
+  --r-float: 10px;
+  --r-mark: 999px;
+
+  /* The security tint: the band beside outside text. */
+  --band-w: 10px;
+  --band-w-row: 8px;
+  --band:
+    repeating-linear-gradient(45deg, var(--tint-line) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(-45deg, var(--tint-line) 0 1px, transparent 1px 4px), var(--tint);
+
+  /* Motion: every movement is caused by a person and lasts at most 240 ms. */
+  --ease-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 120ms;
+  --t-hover: 120ms;
+  --t-sheet-in: 240ms;
+  --t-sheet-out: 180ms;
+  --t-dialog-in: 200ms;
+  --t-dialog-out: 140ms;
+  --t-toast-in: 200ms;
+  --t-toast-out: 150ms;
+  --t-fade: 150ms;
+}
+
+/* Utilities for the palette and the other tokens (bg-paper, text-ink-2,
+   border-rule, font-serif, rounded-control, shadow-float, ease-out). "inline"
+   makes each utility use the variable itself, so a theme change reaches it.
+   Tailwind's own colour palette is switched off: only these colours exist. */
+@theme {
+  --color-*: initial;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-letter: var(--letter);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-tint: var(--tint);
+  --color-tint-line: var(--tint-line);
+  --color-red: var(--red);
+  --color-red-wash: var(--red-wash);
+  --color-violet: var(--violet);
+  --color-violet-wash: var(--violet-wash);
+  --color-on-ink: var(--on-ink);
+  --color-on-red: var(--on-red);
+
+  --font-sans: var(--ui-sans);
+  --font-serif: var(--ui-serif);
+  --font-mono: var(--ui-mono);
+
+  --radius-paper: var(--r-paper);
+  --radius-control: var(--r-control);
+  --radius-float: var(--r-float);
+
+  --shadow-float: var(--float-shadow);
+
+  --ease-out: var(--ease-ui);
+}
