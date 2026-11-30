@@ -23,10 +23,34 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   and Mono, and Source Serif 4, under the SIL Open Font License), icons from
   Phosphor, and the components the new pages will be built from, among them the
   envelope that shows an email as the sender's text and the sheet that opens a
-  figure's source. No page uses them yet. The 1.x console keeps its dark look
-  but now uses the new typefaces.
+  figure's source.
 - `npm run check:contrast` in `ui/` checks every colour pair in the design note
   against the tokens, in both themes. CI runs it.
+- The interface's navigation: a rail on screens 1024 px and wider, and a top bar
+  with a menu below that, with a skip link, and focus moved to each page's
+  heading after a page change. It lists only pages that are built.
+- `/agent`, the 1.x console's chat moved onto the design system, which `/` also
+  shows for now. Each answer is labelled with the model that wrote it, the steps
+  behind it (plan, tool calls and what each tool returned) open in a side sheet,
+  and the conversation carries on while you visit another page.
+- `/trust`, first part: the tools the agent can use, and a search of what
+  Quietpost remembers, with each result marked as your words, the agent's, a
+  fact or a tool's output.
+- `GET /health` also names the model the Reasoning choice uses
+  (`reasoning_model`), so the UI can label answers written with it.
+
+### Changed
+
+- The 1.x console's dark look and its memory and trace panels are gone. The
+  examples on the Agent page go into the message box for you to send, instead of
+  running when clicked.
+
+### Fixed
+
+- `/favicon.ico` returned 404; the UI now has an icon.
+- Building the UI bundle on Windows put the pages' prefetch data in folders the
+  browser never asked for, so each prefetch got a 404. Next.js keeps Windows
+  path separators in those file names; the build now renames the files.
 
 ## [2.0.0a1] - 2026-11-15
 

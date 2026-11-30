@@ -1,4 +1,4 @@
-import type { AgentState, MemorySearchResult, ToolSchema } from "./types";
+import type { AgentState, HealthResponse, MemorySearchResult, ToolSchema } from "./types";
 
 // NEXT_PUBLIC_CORTEX_API_URL is the name from before the rename to Quietpost.
 const API_URL =
@@ -27,6 +27,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ message, session_id: sessionId })
     });
+  },
+
+  health(): Promise<HealthResponse> {
+    return request<HealthResponse>("/health");
   },
 
   listTools(): Promise<ToolSchema[]> {

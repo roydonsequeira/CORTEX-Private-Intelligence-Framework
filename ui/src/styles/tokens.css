@@ -119,6 +119,10 @@
   --r-float: 10px;
   --r-mark: 999px;
 
+  /* The bars below 1024 px. */
+  --topbar-h: 3.5rem;
+  --bottombar-h: 3.5rem;
+
   /* The security tint: the band beside outside text. */
   --band-w: 10px;
   --band-w-row: 8px;

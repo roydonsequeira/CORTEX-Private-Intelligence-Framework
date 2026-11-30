@@ -128,8 +128,26 @@ async def test_health_returns_expected_structure(app: FastAPI) -> None:
         "chromadb",
         "uptime_seconds",
         "model",
+        "reasoning_model",
         "missing_models",
     }
+
+
+@pytest.mark.asyncio
+async def test_health_names_the_model_behind_each_choice(app: FastAPI) -> None:
+    """The UI labels each answer with its model, so /health names both choices'."""
+    from quietpost.config.settings import Settings
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+        app.state.settings = Settings(chat_model="llama3.1:8b")
+        unset = (await client.get("/health")).json()
+        app.state.settings = Settings(chat_model="llama3.1:8b", reasoning_model="qwen3:8b")
+        both = (await client.get("/health")).json()
+
+    # Without a reasoning_model, the Reasoning choice uses the chat model.
+    assert (unset["model"], unset["reasoning_model"]) == ("llama3.1:8b", "llama3.1:8b")
+    assert (both["model"], both["reasoning_model"]) == ("llama3.1:8b", "qwen3:8b")
 
 
 @pytest.mark.asyncio

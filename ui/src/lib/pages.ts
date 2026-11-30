@@ -1,0 +1,23 @@
+import { AgentIcon, TrustIcon, type IconComponent } from "@/components/icons";
+
+export interface NavPage {
+  href: string;
+  label: string;
+  icon: IconComponent;
+  /** main: the inbox pages, in the rail and the bottom bar. foot: the foot of the rail. */
+  group: "main" | "foot";
+  /** Other paths that show this page. */
+  alsoAt?: string[];
+}
+
+// Only pages that exist are listed. Today, Audit and Ask join "main" as each is
+// built, and Settings joins "foot" (docs/design/ui.md).
+export const PAGES: NavPage[] = [
+  { href: "/trust", label: "Trust", icon: TrustIcon, group: "main" },
+  // The tool-using agent never sees mail (ADR-006), so it sits apart from the inbox pages.
+  { href: "/agent", label: "Agent", icon: AgentIcon, group: "foot", alsoAt: ["/"] }
+];
+
+export function isCurrent(page: NavPage, pathname: string): boolean {
+  return page.href === pathname || Boolean(page.alsoAt?.includes(pathname));
+}

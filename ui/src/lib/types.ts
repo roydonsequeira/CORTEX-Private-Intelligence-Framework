@@ -1,10 +1,10 @@
 export type ModelCapability = "FAST" | "REASONING";
 
 export type AgentEvent =
-  // "user" is a client-only event: the message the operator sent. The server
-  // never emits it; the streaming hook inserts it so the transcript can show
-  // both sides of the conversation.
-  | { type: "user"; value: string }
+  // "user" is a client-only event: the message the operator sent, and the model
+  // choice it was sent with. The server never emits it; the streaming hook
+  // inserts it so the transcript can show both sides of the conversation.
+  | { type: "user"; value: string; capability: ModelCapability }
   | { type: "session_id"; value: string }
   | { type: "plan"; steps: string[] }
   | { type: "step_start"; step: number; description: string }
@@ -32,6 +32,16 @@ export interface ToolSchema {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+}
+
+/** GET /health: whether the model server answers, and the model behind each choice. */
+export interface HealthResponse {
+  status: "healthy" | "degraded" | "unhealthy";
+  model_server: boolean;
+  model: string | null;
+  // Older servers don't send it; the Reasoning choice then uses the chat model.
+  reasoning_model?: string | null;
+  missing_models: string[];
 }
 
 export interface MemorySearchResult {

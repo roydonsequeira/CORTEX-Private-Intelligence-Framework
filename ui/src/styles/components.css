@@ -1025,6 +1025,696 @@
     margin-inline-start: 0;
   }
 
+  /* ---------- The shell: a rail at 1024 px and wider, a top bar below ---------- */
+  .shell {
+    position: relative;
+    min-height: 100dvh;
+  }
+  /* Off screen until it has focus. It never animates: it answers a key. */
+  .skip-link {
+    position: absolute;
+    top: var(--s-2);
+    left: var(--s-2);
+    z-index: 30;
+    padding: var(--s-2) var(--s-4);
+    border-radius: var(--r-control);
+    background: var(--ink);
+    color: var(--on-ink);
+    font-weight: 600;
+    text-decoration: none;
+    transform: translateY(-200%);
+  }
+  .skip-link:focus {
+    transform: none;
+  }
+  .wordmark {
+    color: var(--ink);
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--topbar-h);
+    padding: 0 var(--s-2) 0 var(--s-4);
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .rail {
+    display: none;
+  }
+  .nav-list {
+    display: grid;
+    gap: var(--s-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* The current page: heavier, on a raised surface, and aria-current. Not colour alone. */
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    min-height: 2.5rem;
+    padding: 0 var(--s-3);
+    border: 1px solid transparent;
+    border-radius: var(--r-control);
+    color: var(--ink-2);
+    font-weight: 500;
+    text-decoration: none;
+    transition:
+      background-color var(--t-hover) ease,
+      color var(--t-hover) ease;
+  }
+  .nav-link[aria-current="page"] {
+    border-color: var(--rule);
+    background: var(--letter);
+    color: var(--ink);
+    font-weight: 650;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-link:hover:not([aria-current="page"]) {
+      background: var(--hover);
+      color: var(--ink);
+    }
+  }
+  @media (pointer: coarse) {
+    .nav-link {
+      min-height: 2.75rem;
+    }
+    .nav-list {
+      gap: var(--s-2);
+    }
+  }
+  /* A control that takes focus is scrolled clear of the sticky bars (WCAG 2.2, focus not obscured). */
+  @media (width < 64rem) {
+    html {
+      scroll-padding-top: calc(var(--topbar-h) + var(--s-4));
+    }
+  }
+  html:has(.composer) {
+    scroll-padding-bottom: 15rem;
+  }
+  html:has(.bottombar) {
+    scroll-padding-bottom: calc(var(--bottombar-h) + var(--s-4));
+  }
+  html:has(.composer):has(.bottombar) {
+    scroll-padding-bottom: calc(var(--bottombar-h) + 15rem);
+  }
+  @media (height < 36rem) {
+    html:has(.composer) {
+      scroll-padding-bottom: var(--s-4);
+    }
+  }
+  .model-line {
+    display: grid;
+    gap: var(--s-1);
+    padding: 0 var(--s-3);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .model-line-value {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .model-line-value .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+    color: var(--red);
+  }
+  .menu-nav .nav-list + .nav-list {
+    margin-top: var(--s-4);
+    padding-top: var(--s-4);
+    border-top: 1px solid var(--rule);
+  }
+  .sheet .model-line {
+    margin-top: var(--s-6);
+  }
+  /* Only once there are two inbox pages to switch between. */
+  .bottombar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .bottombar ul {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tab {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    min-height: var(--bottombar-h);
+    padding: var(--s-2) var(--s-1) var(--s-1);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    text-decoration: none;
+  }
+  .tab[aria-current="page"] {
+    color: var(--ink);
+    font-weight: 650;
+    box-shadow: inset 0 2px 0 var(--ink);
+  }
+  .shell:has(> .bottombar) {
+    padding-bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
+  }
+  @media (width >= 64rem) {
+    .shell {
+      display: grid;
+      grid-template-columns: 15rem minmax(0, 1fr);
+    }
+    .topbar,
+    .bottombar {
+      display: none;
+    }
+    .shell:has(> .bottombar) {
+      padding-bottom: 0;
+    }
+    .rail {
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-6);
+      height: 100dvh;
+      padding: var(--s-5) var(--s-3) var(--s-5);
+      border-right: 1px solid var(--rule);
+      overflow-y: auto;
+    }
+    .rail > .wordmark {
+      padding: 0 var(--s-3);
+    }
+    .rail-foot {
+      display: grid;
+      gap: var(--s-5);
+      margin-top: auto;
+    }
+  }
+
+  /* ---------- Pages ---------- */
+  .page {
+    min-width: 0;
+    padding: var(--s-6) var(--s-4) var(--s-8);
+  }
+  /* Focus lands on these only by script: the skip link and a page change. */
+  .page:focus,
+  .page h1:focus {
+    outline: none;
+  }
+  .page-head {
+    display: grid;
+    gap: var(--s-3);
+    max-width: 44rem;
+  }
+  .page-section {
+    max-width: 52rem;
+    margin-top: var(--s-7);
+  }
+  .page-section > .method {
+    margin-top: var(--s-2);
+  }
+  .page-section > .notice,
+  .page-section > .data-table {
+    margin-top: var(--s-5);
+  }
+  @media (width >= 40rem) {
+    .page {
+      padding: var(--s-7) var(--s-6) var(--s-8);
+    }
+    .page-section {
+      margin-top: var(--s-8);
+    }
+  }
+  @media (width >= 64rem) {
+    .page {
+      padding: var(--s-8) var(--s-7) var(--s-8);
+    }
+  }
+  .not-found {
+    display: grid;
+    gap: var(--s-3);
+    max-width: 44rem;
+    margin: 0 auto;
+    padding-top: var(--s-9);
+  }
+
+  /* ---------- Agent ---------- */
+  /* The message box sits at the foot of the screen, even before anything is said. */
+  .agent-page {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh - var(--topbar-h));
+    padding-bottom: 0;
+  }
+  @media (width >= 64rem) {
+    .agent-page {
+      min-height: 100dvh;
+    }
+  }
+  .examples,
+  .transcript {
+    max-width: 44rem;
+    margin-top: var(--s-7);
+  }
+  .example-list {
+    margin: var(--s-4) 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+  .example-list > li {
+    border-bottom: 1px solid var(--rule);
+  }
+  /* A row, not a card. Pressing darkens it; a 0.97 scale would shift a full-width row. */
+  .example {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: var(--s-3) var(--s-2);
+    text-align: start;
+    transition: background-color var(--t-hover) ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .example:hover {
+      background: var(--hover);
+    }
+  }
+  .example:active {
+    background: var(--hover);
+  }
+  .transcript {
+    margin-bottom: var(--s-6);
+    padding: 0;
+    list-style: none;
+  }
+  .turn {
+    display: grid;
+    gap: var(--s-4);
+    padding: var(--s-5) 0 var(--s-6);
+    border-top: 1px solid var(--rule);
+  }
+  .said {
+    display: grid;
+    gap: var(--s-1);
+    min-width: 0;
+  }
+  .said-by {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .said-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .turn-status {
+    color: var(--ink-2);
+  }
+  .turn-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--s-3);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .turn-meta > .btn-text:not(:first-child) {
+    margin-inline-start: 0;
+  }
+  .turn-failed {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+    color: var(--red);
+  }
+  .turn-failed .icon {
+    flex: none;
+    margin-top: 2px;
+  }
+  .composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    width: 100%;
+    max-width: 44rem;
+    margin-top: auto;
+    padding: var(--s-4) 0 calc(var(--s-4) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .shell:has(> .bottombar) .composer {
+    bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
+    padding-bottom: var(--s-4);
+  }
+  .composer .field {
+    max-width: none;
+  }
+  .composer textarea.input {
+    min-height: 4.5rem;
+    max-height: 40vh;
+  }
+  /* On a short screen a box that stays in view would cover most of the
+     conversation, so it stays at the end of the page instead. */
+  @media (height < 36rem) {
+    .composer,
+    .shell:has(> .bottombar) .composer {
+      position: static;
+    }
+  }
+  .composer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-4);
+    margin-top: var(--s-3);
+  }
+  .composer-bar > .btn-primary {
+    margin-inline-start: auto;
+  }
+  .composer-count {
+    color: var(--ink-2);
+  }
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--s-4);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .choice legend {
+    float: left;
+    margin-inline-end: var(--s-1);
+    padding: 0;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+  }
+  .choice label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: 2.5rem;
+    cursor: pointer;
+  }
+  .choice input[type="radio"] {
+    border-color: var(--edge);
+    background-color: var(--letter);
+    background-image: none;
+  }
+  /* The forms plugin draws a white dot on currentColor, which vanishes on the
+     dark theme's light ink. An ink dot on letter works in both themes. */
+  .choice input[type="radio"]:checked {
+    border-color: var(--ink);
+    background-color: var(--letter);
+    background-image: radial-gradient(circle, var(--ink) 0 40%, transparent 45%);
+  }
+  .choice input[type="radio"]:focus {
+    --tw-ring-shadow: 0 0 #0000;
+    box-shadow: none;
+    outline: none;
+  }
+  .choice input[type="radio"]:focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 2px;
+  }
+  @media (pointer: coarse) {
+    .choice label {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* A model's answer: Quietpost's typeface, labelled with the model above it. */
+  .answer {
+    overflow-wrap: anywhere;
+  }
+  .answer :where(p, ul, ol, pre, blockquote, .answer-table) {
+    margin: 0 0 var(--s-3);
+  }
+  .answer > :last-child {
+    margin-bottom: 0;
+  }
+  .answer :where(h1, h2, h3, h4, h5, h6) {
+    margin: var(--s-5) 0 var(--s-2);
+    font-weight: 650;
+  }
+  .answer > :first-child {
+    margin-top: 0;
+  }
+  .answer h1 {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
+  }
+  .answer h2 {
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+  }
+  .answer ul {
+    padding-inline-start: 1.25rem;
+    list-style: disc;
+  }
+  .answer ol {
+    padding-inline-start: 1.5rem;
+    list-style: decimal;
+  }
+  .answer li + li {
+    margin-top: var(--s-1);
+  }
+  .answer code {
+    padding: 0.05em 0.3em;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    font-family: var(--ui-mono);
+    font-size: 0.9em;
+  }
+  .answer pre {
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+  .answer pre code {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: inherit;
+  }
+  .answer blockquote {
+    padding-inline-start: var(--s-4);
+    border-inline-start: 2px solid var(--edge);
+    color: var(--ink-2);
+  }
+  .answer hr {
+    margin: var(--s-5) 0;
+    border: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .answer-table {
+    overflow-x: auto;
+  }
+  .answer-table table {
+    border-collapse: collapse;
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-variant-numeric: tabular-nums;
+  }
+  .answer-table :where(th, td) {
+    padding: var(--s-2) var(--s-4) var(--s-2) 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: start;
+    vertical-align: top;
+  }
+  .answer-table th {
+    color: var(--ink-2);
+    font-weight: 600;
+  }
+  /* Syntax colours stay within the palette: keywords in violet, comments in ink-2. */
+  .answer :where(.hljs-keyword, .hljs-built_in, .hljs-type, .hljs-literal, .hljs-selector-tag) {
+    color: var(--violet);
+  }
+  .answer :where(.hljs-comment, .hljs-meta) {
+    color: var(--ink-2);
+  }
+
+  /* ---------- Steps, in the sheet ---------- */
+  .steps .said {
+    margin-top: var(--s-4);
+  }
+  .steps .steps-heading {
+    margin-top: var(--s-6);
+    margin-bottom: var(--s-3);
+  }
+  .plan {
+    display: grid;
+    gap: var(--s-2);
+    padding-inline-start: 1.5rem;
+    list-style: decimal;
+  }
+  .timeline {
+    margin: 0 0 var(--s-4);
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+  .tl-item {
+    display: grid;
+    gap: var(--s-2);
+    padding: var(--s-3) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .tl-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s-4);
+  }
+  .tl-text {
+    display: inline-flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+  }
+  .tl-text .icon {
+    flex: none;
+    margin-top: 2px;
+  }
+  .tl-item[data-failed] .tl-text {
+    color: var(--red);
+  }
+  .tl-time {
+    flex: none;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+  }
+  /* What the agent sent a tool: its own words, so no band. */
+  .code-box {
+    max-height: 16rem;
+    padding: var(--s-3) var(--s-4);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+
+  /* What a tool returned: it can hold a web page's or a file's text, so it sits in a band. */
+  .tool-output {
+    position: relative;
+    max-height: 16rem;
+    padding: var(--s-3) var(--s-4) var(--s-3) calc(var(--band-w-row) + var(--s-4));
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+  .tool-output::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--band-w-row);
+    background: var(--band);
+  }
+  /* Prose someone else wrote, such as a file you indexed: the serif, in a band. */
+  .quoted {
+    position: relative;
+    padding-inline-start: calc(var(--band-w-row) + var(--s-3));
+    font-family: var(--ui-serif);
+    font-size: var(--fs-outside);
+    line-height: var(--lh-outside);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .quoted::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.2rem;
+    bottom: 0.2rem;
+    width: var(--band-w-row);
+    border-radius: 1px;
+    background: var(--band);
+  }
+
+  /* ---------- Trust ---------- */
+  .tools-table td:first-child {
+    width: 1%;
+    white-space: nowrap;
+  }
+  .memory-search {
+    margin-top: var(--s-5);
+  }
+  .memory-empty {
+    margin-top: var(--s-4);
+    color: var(--ink-2);
+  }
+  .memory-results {
+    max-width: 44rem;
+    margin: var(--s-4) 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+  .memory-row {
+    display: grid;
+    gap: var(--s-2);
+    padding: var(--s-4) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .memory-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--s-4);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  @media (width < 40rem) {
+    .tools-table td:first-child {
+      width: auto;
+      white-space: normal;
+    }
+  }
+
   /* ---------- Reduced motion: nothing moves; fades of 150 ms stay ---------- */
   @media (prefers-reduced-motion: reduce) {
     .btn:active:not(:disabled),
@@ -1070,8 +1760,14 @@
   @media (forced-colors: active) {
     .envelope > .band,
     .from::before,
-    .request::before {
+    .request::before,
+    .tool-output::before,
+    .quoted::before {
       background: GrayText;
+    }
+    .nav-link[aria-current="page"],
+    .tab[aria-current="page"] {
+      border-color: Highlight;
     }
     .flagged::before {
       background: Highlight;
