@@ -1,0 +1,1080 @@
+/* Components: docs/design/ui.md, "Components". The React components in
+   src/components/ use these classes; pages lay them out with utilities. */
+@layer components {
+  .icon {
+    flex: none;
+  }
+
+  .mono {
+    font-family: var(--ui-mono);
+    font-size: 0.9375em;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Type roles ---------- */
+  .page-title {
+    font-size: 1.75rem;
+    line-height: 2.25rem;
+    font-weight: 650;
+    letter-spacing: -0.012em;
+  }
+  .section-title {
+    font-size: var(--fs-lead);
+    line-height: var(--lh-lead);
+    font-weight: 650;
+    letter-spacing: -0.006em;
+  }
+  /* The opening paragraph: counts in Quietpost's voice, each linked to its section. */
+  .lead {
+    max-width: 36em;
+    font-size: var(--fs-letter);
+    line-height: var(--lh-letter);
+  }
+  .lead a {
+    color: var(--ink);
+    font-weight: 550;
+    text-decoration-color: var(--violet);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.24em;
+  }
+  /* How a result was found, under a section's heading. */
+  .method {
+    max-width: 68ch;
+    color: var(--ink-2);
+  }
+  .small-text {
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  @media (width >= 40rem) {
+    .page-title {
+      font-size: var(--fs-title);
+      line-height: var(--lh-title);
+    }
+    .section-title {
+      font-size: var(--fs-section);
+      line-height: var(--lh-section);
+    }
+    .lead {
+      font-size: var(--fs-lead);
+      line-height: var(--lh-lead);
+    }
+  }
+
+  /* ---------- Buttons ---------- */
+  .btn {
+    --btn-bg: transparent;
+    --btn-fg: var(--ink);
+    --btn-border: var(--edge);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2);
+    min-height: 2.5rem;
+    padding: 0 var(--s-4);
+    border: 1px solid var(--btn-border);
+    border-radius: var(--r-control);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    font: 600 1rem/1.25 var(--ui-sans);
+    text-decoration: none;
+    white-space: nowrap;
+    touch-action: manipulation;
+    user-select: none;
+    transition:
+      transform var(--t-press) var(--ease-ui),
+      background-color var(--t-hover) ease;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .btn .icon {
+    width: 18px;
+    height: 18px;
+  }
+  /* One per view at most. */
+  .btn-primary {
+    --btn-bg: var(--ink);
+    --btn-fg: var(--on-ink);
+    --btn-border: var(--ink);
+  }
+  /* Always behind a confirmation. */
+  .btn-destructive {
+    --btn-bg: var(--red);
+    --btn-fg: var(--on-red);
+    --btn-border: var(--red);
+  }
+  /* For "Show all" and similar. */
+  .btn-text {
+    --btn-border: transparent;
+    padding: 0 var(--s-2);
+    margin-inline-start: calc(-1 * var(--s-2));
+    color: var(--violet);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+  /* Close and other actions that aren't the point of the view. */
+  .btn-quiet {
+    --btn-border: transparent;
+    padding: 0 var(--s-3);
+  }
+  .btn-icon {
+    --btn-border: transparent;
+    width: 2.5rem;
+    padding: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn:hover:not(:disabled) {
+      --btn-bg: var(--hover);
+    }
+    .btn-primary:hover:not(:disabled) {
+      --btn-bg: color-mix(in oklab, var(--ink) 86%, var(--paper));
+    }
+    .btn-destructive:hover:not(:disabled) {
+      --btn-bg: color-mix(in oklab, var(--red) 88%, var(--ink));
+    }
+    .btn-text:hover:not(:disabled) {
+      --btn-bg: transparent;
+      text-decoration-thickness: 2px;
+    }
+  }
+  @media (pointer: coarse) {
+    .btn {
+      min-height: 2.75rem;
+    }
+    .btn-icon {
+      width: 2.75rem;
+    }
+  }
+
+  /* ---------- Fields ---------- */
+  .field {
+    display: grid;
+    gap: var(--s-1);
+    max-width: 32rem;
+  }
+  .field-label {
+    font-weight: 600;
+  }
+  .field-hint {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .input {
+    width: 100%;
+    min-height: 2.5rem;
+    padding: var(--s-2) var(--s-3);
+    border: 1px solid var(--edge);
+    border-radius: var(--r-control);
+    background: var(--letter);
+    color: var(--ink);
+    font: inherit;
+    box-shadow: none;
+  }
+  .input::placeholder {
+    color: var(--ink-2);
+    opacity: 1;
+  }
+  .input:focus {
+    border-color: var(--edge);
+    box-shadow: none;
+  }
+  .input:focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 2px;
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--red);
+  }
+  textarea.input {
+    min-height: 6rem;
+    resize: vertical;
+  }
+  .field-error {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+    color: var(--red);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-weight: 600;
+  }
+  .field-error .icon {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+  }
+  @media (pointer: coarse) {
+    .input {
+      min-height: 2.75rem;
+    }
+  }
+
+  /* ---------- Postmark: the link from a figure to its email ---------- */
+  .postmark {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 1.75rem;
+    padding: 0 0.7rem 0 0.5rem;
+    border: 1.5px solid var(--violet);
+    border-radius: var(--r-mark);
+    color: var(--violet);
+    text-decoration: none;
+    white-space: nowrap;
+    font-size: var(--fs-small);
+    line-height: 1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    touch-action: manipulation;
+    transition:
+      background-color var(--t-hover) ease,
+      transform var(--t-press) var(--ease-ui);
+  }
+  .postmark .icon {
+    width: 16px;
+    height: 16px;
+  }
+  /* A 44 px tall hit area around the 28 px chip. */
+  .postmark::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem -0.25rem;
+  }
+  .postmark:active {
+    transform: scale(0.97);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .postmark:hover {
+      background-color: var(--violet-wash);
+    }
+  }
+  .postmarks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-3);
+  }
+
+  /* ---------- Outside text in lists ---------- */
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s-2) var(--s-5);
+    align-items: center;
+    padding: var(--s-4) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .row > .from,
+  .row > .reasons {
+    grid-column: 1 / -1;
+  }
+  /* The postmark: always in the last column, even below a row's reasons. */
+  .row-end {
+    grid-column: -2;
+    justify-self: end;
+  }
+  @media (width >= 40rem) {
+    .row {
+      grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem;
+      align-items: start;
+    }
+    .row > .from,
+    .row > .reasons {
+      grid-column: auto;
+    }
+  }
+  /* The band beside text someone else wrote. */
+  .from {
+    position: relative;
+    min-width: 0;
+    padding-inline-start: calc(var(--band-w-row) + var(--s-3));
+  }
+  .from::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.2rem;
+    bottom: 0.2rem;
+    width: var(--band-w-row);
+    border-radius: 1px;
+    background: var(--band);
+  }
+  .sender {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--s-3);
+  }
+  .name {
+    font-family: var(--ui-serif);
+    font-size: var(--fs-outside);
+    line-height: var(--lh-outside);
+    font-weight: 600;
+  }
+  .addr {
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .subject {
+    margin-top: var(--s-1);
+    font-family: var(--ui-serif);
+    font-size: var(--fs-outside);
+    line-height: var(--lh-outside);
+  }
+  .cell {
+    padding-top: 0.125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .cell-note {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .reasons {
+    display: grid;
+    gap: var(--s-1);
+    margin: 0;
+    padding: 0.125rem 0 0;
+    list-style: none;
+  }
+  .reason {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+    color: var(--red);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .reason .icon {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+  }
+  /* A character that makes an address look like another one. */
+  .confusable {
+    padding: 0 1px;
+    border-radius: 2px;
+    background: var(--red-wash);
+    color: var(--red);
+    text-decoration: underline 2px;
+    text-underline-offset: 3px;
+  }
+
+  /* ---------- Tables ---------- */
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .data-table th {
+    padding: 0 var(--s-4) var(--s-2) 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-weight: 600;
+    text-align: start;
+    vertical-align: bottom;
+  }
+  .data-table td {
+    padding: var(--s-4) var(--s-4) var(--s-4) 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .data-table :is(th, td):last-child {
+    padding-inline-end: 0;
+  }
+  .data-table .amount {
+    text-align: end;
+    white-space: nowrap;
+  }
+  .data-table .src {
+    width: 1%;
+    text-align: end;
+    white-space: nowrap;
+  }
+  .svc {
+    display: block;
+    font-weight: 650;
+  }
+  .svc-domain {
+    display: block;
+    color: var(--ink-2);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .flag-text {
+    color: var(--red);
+    font-weight: 600;
+  }
+  @media (width >= 40rem) {
+    /* Room between an amount and the postmark column. */
+    .data-table td.amount {
+      padding-inline-end: var(--s-7);
+    }
+  }
+  /* Below 640 px a table becomes one record per row. Its elements keep their
+     table roles (set in Table.tsx), because changing display drops them in
+     some browsers. */
+  @media (width < 40rem) {
+    .data-table,
+    .data-table tbody,
+    .data-table tr,
+    .data-table td {
+      display: block;
+    }
+    .data-table {
+      border-top: 1px solid var(--rule);
+    }
+    .data-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .data-table tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--s-1) var(--s-4);
+      padding: var(--s-4) 0;
+      border-bottom: 1px solid var(--rule);
+    }
+    .data-table td {
+      padding: 0;
+      border: 0;
+    }
+    .data-table td.wide,
+    .data-table td.action {
+      grid-column: 1 / -1;
+    }
+    /* Sighted readers get the column's name; screen readers already have it. */
+    .data-table td[data-label]::before {
+      content: attr(data-label) ": " / "";
+      color: var(--ink-2);
+    }
+    .data-table .amount {
+      text-align: start;
+    }
+    .data-table tr > td:first-child {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .data-table td.src {
+      grid-column: 2;
+      grid-row: 1;
+      width: auto;
+      align-self: start;
+    }
+  }
+
+  /* ---------- Notices: empty, error and no-model states ---------- */
+  .notice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--s-3) var(--s-4);
+    max-width: 46rem;
+    padding: var(--s-5);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
+    background: var(--letter);
+  }
+  .notice > .icon {
+    margin-top: 2px;
+    color: var(--ink-2);
+  }
+  .notice[data-tone="error"] > .icon {
+    color: var(--red);
+  }
+  .notice-text > * + * {
+    margin-top: var(--s-2);
+  }
+  .notice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    gap: var(--s-3);
+    margin-top: var(--s-2);
+  }
+
+  /* ---------- Progress ---------- */
+  .progress {
+    display: grid;
+    gap: var(--s-2);
+    max-width: 32rem;
+  }
+  .progress-track {
+    position: relative;
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: var(--r-mark);
+    background: var(--rule);
+  }
+  .progress-fill {
+    position: absolute;
+    inset: 0;
+    background: var(--ink);
+    transform: scaleX(var(--progress, 0));
+    transform-origin: 0 50%;
+    transition: transform 200ms linear;
+  }
+  .progress-label {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- The envelope: an email, shown as outside text ---------- */
+  .envelope {
+    --pad: var(--s-4);
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--band-w) minmax(0, 1fr);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+  }
+  .envelope > .band {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    background: var(--band);
+  }
+  .flap,
+  .letter {
+    grid-column: 2;
+    min-width: 0;
+    padding: var(--s-4) var(--pad);
+  }
+  .flap {
+    display: grid;
+    gap: var(--s-2);
+    margin: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .flap-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0 var(--s-4);
+  }
+  .flap-row dt {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .flap-row dd {
+    min-width: 0;
+    margin: 0;
+  }
+  .flap .name {
+    display: block;
+    font-size: var(--fs-letter);
+    line-height: var(--lh-letter);
+  }
+  .flap .addr {
+    display: block;
+    color: var(--ink);
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+  }
+  .flap .subject-line {
+    font-family: var(--ui-serif);
+    font-size: var(--fs-lead);
+    line-height: var(--lh-lead);
+    font-weight: 600;
+  }
+  .letter {
+    padding-top: var(--s-5);
+    padding-bottom: var(--s-6);
+    font-family: var(--ui-serif);
+    font-size: var(--fs-letter);
+    line-height: var(--lh-letter);
+  }
+  .letter > * + * {
+    margin-top: var(--s-4);
+  }
+  /* Plain text keeps its own line breaks. */
+  .letter p {
+    max-width: 64ch;
+    white-space: pre-line;
+  }
+  @media (width >= 48rem) {
+    .envelope {
+      --pad: var(--s-5);
+    }
+    .flap-row {
+      grid-template-columns: 4.25rem minmax(0, 1fr);
+    }
+    .flap-row dt {
+      line-height: var(--lh-outside);
+    }
+  }
+  /* Where Quietpost flags something, the band beside it turns red. */
+  .flagged {
+    position: relative;
+  }
+  .flagged::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(-1 * (var(--pad) + var(--band-w)));
+    width: var(--band-w);
+    background: var(--red);
+  }
+  /* A value the Reader returned, marked where it appears in the text (I5). */
+  .grounded {
+    padding: 0 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--violet-wash);
+    color: inherit;
+    box-shadow: inset 0 -2px 0 var(--violet);
+  }
+  /* Marks Quietpost adds have a dashed outline: a link's real domain, a removed
+     image, hidden text. */
+  .mail-link {
+    text-decoration: underline dotted 1px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+  }
+  .real-host {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    margin-inline-start: var(--s-1);
+    padding: 0 var(--s-2);
+    border: 1px dashed var(--edge);
+    border-radius: 4px;
+    color: var(--ink-2);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: 1.5rem;
+    vertical-align: 1px;
+  }
+  .real-host .icon {
+    width: 14px;
+    height: 14px;
+  }
+  /* A long domain wraps inside its mark instead of widening the page. */
+  .real-host-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .real-host[data-mismatch] {
+    border-color: var(--red);
+    color: var(--red);
+  }
+  .removed {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: var(--s-1) var(--s-3);
+    border: 1px dashed var(--edge);
+    border-radius: 4px;
+    color: var(--ink-2);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    overflow-wrap: anywhere;
+  }
+  .removed .icon {
+    width: 16px;
+    height: 16px;
+  }
+  .hidden-text {
+    padding: var(--s-3) var(--s-4);
+    border: 1.5px dashed var(--red);
+    border-radius: 4px;
+    background: var(--red-wash);
+  }
+  .hidden-text.flagged::before {
+    top: -1.5px;
+    bottom: -1.5px;
+    left: calc(-1 * (var(--pad) + var(--band-w)) - 1.5px);
+  }
+  .raw-headers {
+    margin: 0;
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- Sheet: a source, over the page ---------- */
+  .sheet {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--float-shadow);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* A focused control never ends up under the sticky top bar. */
+    scroll-padding-top: 4.5rem;
+    transform: translateY(100%);
+    transition:
+      transform var(--t-sheet-out) var(--ease-ui),
+      overlay var(--t-sheet-out) allow-discrete,
+      display var(--t-sheet-out) allow-discrete;
+  }
+  .sheet[open] {
+    transform: none;
+    transition-duration: var(--t-sheet-in);
+    transition-timing-function: var(--ease-drawer);
+  }
+  @starting-style {
+    .sheet[open] {
+      transform: translateY(100%);
+    }
+  }
+  @media (width >= 48rem) {
+    .sheet {
+      inset: 0 0 0 auto;
+      width: min(43rem, 100vw);
+      border-inline-start: 1px solid var(--rule);
+      transform: translateX(100%);
+    }
+    @starting-style {
+      .sheet[open] {
+        transform: translateX(100%);
+      }
+    }
+  }
+  .sheet::backdrop,
+  .modal::backdrop {
+    background: var(--scrim);
+    opacity: 0;
+    transition:
+      opacity var(--t-sheet-out) ease,
+      overlay var(--t-sheet-out) allow-discrete,
+      display var(--t-sheet-out) allow-discrete;
+  }
+  .sheet[open]::backdrop,
+  .modal[open]::backdrop {
+    opacity: 1;
+    transition-duration: var(--t-sheet-in);
+  }
+  @starting-style {
+    .sheet[open]::backdrop,
+    .modal[open]::backdrop {
+      opacity: 0;
+    }
+  }
+  /* Opened from a keyboard shortcut: it appears without sliding. */
+  .sheet[data-instant],
+  .sheet[data-instant]::backdrop {
+    transition: none;
+  }
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-4);
+    min-height: 3.5rem;
+    padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+    border-bottom: 1px solid var(--rule);
+    background: var(--paper);
+  }
+  .sheet-label {
+    font-weight: 650;
+  }
+  .sheet-body {
+    padding: var(--s-5) var(--s-4) var(--s-7);
+  }
+  .sheet-title {
+    font-size: var(--fs-section);
+    line-height: var(--lh-section);
+    font-weight: 650;
+    letter-spacing: -0.006em;
+  }
+  .sheet-title:focus {
+    outline: none;
+  }
+  .sheet-body h3 {
+    margin-top: var(--s-7);
+    font-weight: 650;
+  }
+  @media (width >= 48rem) {
+    .sheet-head {
+      padding-inline-start: var(--s-6);
+    }
+    .sheet-body {
+      padding: var(--s-6) var(--s-6) var(--s-8);
+    }
+  }
+  .findings {
+    display: grid;
+    gap: var(--s-4);
+    max-width: 68ch;
+    margin: var(--s-5) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .finding {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    gap: var(--s-3);
+  }
+  .finding > .icon {
+    margin-top: 2px;
+    color: var(--red);
+  }
+  .finding[data-ok] > .icon {
+    color: var(--violet);
+  }
+  .finding strong {
+    display: block;
+    font-weight: 650;
+  }
+  .quiet-note {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .quiet-note .icon {
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+  }
+  .after-envelope {
+    display: grid;
+    gap: var(--s-2);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .after-envelope .mono {
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+  .disclosure > summary {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 2.75rem;
+    color: var(--violet);
+    cursor: pointer;
+  }
+
+  /* ---------- Dialog: approvals and destructive confirmations ---------- */
+  .modal {
+    width: min(33rem, calc(100vw - 2rem));
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-float);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--float-shadow);
+    opacity: 0;
+    transform: scale(0.96);
+    transition:
+      opacity var(--t-dialog-out) var(--ease-ui),
+      transform var(--t-dialog-out) var(--ease-ui),
+      overlay var(--t-dialog-out) allow-discrete,
+      display var(--t-dialog-out) allow-discrete;
+  }
+  .modal[open] {
+    opacity: 1;
+    transform: none;
+    transition-duration: var(--t-dialog-in);
+  }
+  @starting-style {
+    .modal[open] {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  .modal-body {
+    padding: var(--s-5) var(--s-5) var(--s-2);
+  }
+  .modal-title {
+    font-size: var(--fs-lead);
+    line-height: var(--lh-lead);
+    font-weight: 650;
+  }
+  .modal-body > * + *,
+  .modal-text > * + * {
+    margin-top: var(--s-3);
+  }
+  .modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s-3);
+    padding: var(--s-4) var(--s-5) var(--s-5);
+  }
+  @media (width < 48rem) {
+    .modal-actions .btn {
+      flex: 1 1 auto;
+    }
+  }
+  /* What will be sent, word for word. It came from an email's headers, so it
+     sits in a band like any other outside text (I8). */
+  .request {
+    position: relative;
+    padding: var(--s-3) var(--s-4) var(--s-3) calc(var(--band-w-row) + var(--s-4));
+    border: 1px solid var(--rule);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .request::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--band-w-row);
+    background: var(--band);
+  }
+
+  /* ---------- Toasts: a result, never a question ---------- */
+  .toaster {
+    position: fixed;
+    right: 0;
+    bottom: calc(var(--toast-offset, 0px) + var(--s-4) + env(safe-area-inset-bottom));
+    left: 0;
+    z-index: 40;
+    display: grid;
+    justify-items: center;
+    gap: var(--s-2);
+    margin: 0;
+    padding: 0 var(--s-4);
+    list-style: none;
+    pointer-events: none;
+  }
+  @media (width >= 64rem) {
+    .toaster {
+      justify-items: end;
+      padding: 0 var(--s-5);
+    }
+  }
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    width: min(28rem, 100%);
+    min-height: 3rem;
+    padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
+    background: var(--letter);
+    color: var(--ink);
+    box-shadow: var(--float-shadow);
+    pointer-events: auto;
+    transition:
+      opacity var(--t-toast-in) var(--ease-ui),
+      transform var(--t-toast-in) var(--ease-ui);
+  }
+  @starting-style {
+    .toast {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  .toast[data-leaving] {
+    opacity: 0;
+    transform: translateY(8px);
+    transition-duration: var(--t-toast-out);
+  }
+  .toast-message {
+    flex: 1;
+    min-width: 0;
+    padding: var(--s-2) 0;
+  }
+  .toast .btn-text {
+    margin-inline-start: 0;
+  }
+
+  /* ---------- Reduced motion: nothing moves; fades of 150 ms stay ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    .btn:active:not(:disabled),
+    .postmark:active {
+      transform: none;
+    }
+    .sheet,
+    .sheet[open],
+    .modal,
+    .modal[open],
+    .toast,
+    .toast[data-leaving] {
+      transform: none;
+    }
+    .sheet {
+      opacity: 0;
+      transition:
+        opacity var(--t-fade) ease,
+        overlay var(--t-fade) allow-discrete,
+        display var(--t-fade) allow-discrete;
+    }
+    .sheet[open] {
+      opacity: 1;
+    }
+    .modal,
+    .modal[open] {
+      transition-duration: var(--t-fade);
+    }
+    @starting-style {
+      .sheet[open],
+      .modal[open],
+      .toast {
+        opacity: 0;
+        transform: none;
+      }
+    }
+    .progress-fill {
+      transition: none;
+    }
+  }
+
+  /* ---------- Forced colours: keep the band and its flags visible ---------- */
+  @media (forced-colors: active) {
+    .envelope > .band,
+    .from::before,
+    .request::before {
+      background: GrayText;
+    }
+    .flagged::before {
+      background: Highlight;
+    }
+  }
+}

@@ -4,6 +4,9 @@
 //   package and are served by the Quietpost API itself, so nobody needs Node.js.
 //   The API then sends the security headers below (src/quietpost/api/web.py).
 const bundle = process.env.QUIETPOST_UI_BUNDLE === "1";
+// The design-system gallery (src/app/design/page.dev.tsx) is a page only under
+// `next dev`, or when QUIETPOST_UI_GALLERY=1, so it never ships in the package.
+const gallery = process.env.NODE_ENV !== "production" || process.env.QUIETPOST_UI_GALLERY === "1";
 
 // The page may talk only to itself and the Quietpost API. Even if text the model
 // read got markup into an answer, the browser would refuse to send anything
@@ -41,6 +44,7 @@ function securityHeaders() {
 const nextConfig = {
   reactStrictMode: true,
   output: bundle ? "export" : "standalone",
+  pageExtensions: gallery ? ["tsx", "ts", "jsx", "js", "dev.tsx"] : ["tsx", "ts", "jsx", "js"],
   agentRules: false,
   poweredByHeader: false,
   // A static export has no server to send headers; the API sends them instead.

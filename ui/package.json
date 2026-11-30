@@ -8,6 +8,7 @@
     "build:bundle": "node scripts/build-bundle.mjs",
     "start": "next start",
     "lint": "eslint .",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

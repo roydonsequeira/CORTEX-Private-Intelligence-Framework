@@ -1,8 +1,10 @@
 # Design note: the interface
 
-Status: design, 27 Nov 2026. None of this is built yet. The UI in `ui/` is
-still the 1.x agent console; the pages below replace it. The rules this design
-makes visible (I1 to I11) are in [the inbox design note](inbox.md).
+Status: design, 27 Nov 2026. Since 29 Nov the tokens, fonts, icons and
+components below are built in `ui/` (see [Where it lives](#where-it-lives));
+the pages and the navigation aren't yet, and the UI in `ui/` is still the 1.x
+agent console, which the pages below replace. The rules this design makes
+visible (I1 to I11) are in [the inbox design note](inbox.md).
 
 Anyone building or changing a page reads this note first. A page that needs an
 exception writes it in `docs/design/pages/<page>.md`, and that file wins over
@@ -167,28 +169,42 @@ whether the ledger's chain of hashes is intact.
 | `red-wash` | `#FAE8E6` | `#3D2725` | Behind revealed hidden text and confusable characters |
 | `violet` | `#4F468F` | `#BCB4F2` | Links, postmarks, the focus ring, values marked in their source |
 | `violet-wash` | `#EEECF8` | `#2F2C47` | Behind values marked in their source; a postmark under the pointer |
+| `on-ink` | `#F6F7F4` | `#1C2321` | Text on `ink`: the primary button |
+| `on-red` | `#FFFFFF` | `#1C2321` | Text on `red`: the destructive button |
 
 Red and violet are the only accents, and each has one job: red means something
 needs you, and violet means evidence or a way to reach it. The dark theme keeps
-the same roles with lighter, less saturated accents.
+the same roles with lighter, less saturated accents. Three more tokens are not
+colours of their own: `hover` (`ink` at 5%, `#E6EBE8` at 6% in the dark), the
+scrim, and the shadow of floating surfaces.
 
 Contrast, computed with the WCAG 2.2 formula from the values above. Text needs
-4.5:1; borders and focus rings that identify a control need 3:1.
+4.5:1; borders, focus rings and other parts that identify a control or show a
+state need 3:1. `npm run check:contrast` in `ui/` checks every row against the
+tokens and fails if one falls short or no longer matches this table.
 
-| Pair | Use | Light | Dark |
-|---|---|---|---|
-| `ink` on `paper` | Body text | 15.03 | 13.27 |
-| `ink` on `letter` | Email text | 16.17 | 11.71 |
-| `ink-2` on `paper` | Secondary text | 6.78 | 7.66 |
-| `ink-2` on `letter` | Header field names in the envelope | 7.29 | 6.76 |
-| `red` on `paper` | Warnings | 6.08 | 8.22 |
-| `red` on `red-wash` | A confusable character | 5.52 | 7.12 |
-| `violet` on `paper` | Links and postmarks | 7.50 | 8.35 |
-| `violet` on `violet-wash` | A postmark under the pointer | 6.91 | 6.96 |
-| `ink` on `violet-wash` | A value marked in its source | 13.85 | 11.08 |
-| `paper` on `ink` | Primary button | 15.03 | 13.27 |
-| `edge` on `paper` | Control borders (3:1) | 3.56 | 4.48 |
-| `edge` on `letter` | Control borders on a raised surface (3:1) | 3.83 | 3.95 |
+| Pair | Use | Needs | Light | Dark |
+|---|---|---|---|---|
+| `ink` on `paper` | Body text | 4.5 | 15.03 | 13.27 |
+| `ink` on `letter` | Email text in the envelope | 4.5 | 16.17 | 11.71 |
+| `ink` on `violet-wash` | A value marked in its source | 4.5 | 13.85 | 11.08 |
+| `ink` on `red-wash` | Hidden text, revealed | 4.5 | 13.66 | 11.49 |
+| `ink-2` on `paper` | Secondary text | 4.5 | 6.78 | 7.66 |
+| `ink-2` on `letter` | Header field names in the envelope; placeholders | 4.5 | 7.29 | 6.76 |
+| `red` on `paper` | Warnings and field errors | 4.5 | 6.08 | 8.22 |
+| `red` on `letter` | A link's real domain when it differs | 4.5 | 6.54 | 7.25 |
+| `red` on `red-wash` | A confusable character | 4.5 | 5.52 | 7.12 |
+| `violet` on `paper` | Links and postmarks | 4.5 | 7.50 | 8.35 |
+| `violet` on `letter` | Links on a raised surface | 4.5 | 8.06 | 7.36 |
+| `violet` on `violet-wash` | A postmark under the pointer | 4.5 | 6.91 | 6.96 |
+| `on-ink` on `ink` | Primary button | 4.5 | 15.03 | 13.27 |
+| `on-red` on `red` | Destructive button | 4.5 | 6.54 | 8.22 |
+| `edge` on `paper` | Control borders | 3 | 3.56 | 4.48 |
+| `edge` on `letter` | Control borders on a raised surface | 3 | 3.83 | 3.95 |
+| `violet` on `paper` | Focus ring and postmark border | 3 | 7.50 | 8.35 |
+| `violet` on `letter` | Focus ring on a raised surface | 3 | 8.06 | 7.36 |
+| `red` on `letter` | The red flag on the envelope's band | 3 | 6.54 | 7.25 |
+| `ink` on `rule` | A progress bar's fill on its track | 3 | 10.27 | 8.63 |
 
 ### Type
 
@@ -211,9 +227,13 @@ capitals, and the interface uses no italics.
 The fonts are variable WOFF2 files under the SIL Open Font License: Next and
 Mono at weights 200 to 800, and Source Serif 4 at 200 to 900 with its optical
 size fixed at 14. Six files cover Latin and Latin Extended, 174,728 bytes in
-all. Other scripts fall back to the system's fonts (Nirmala UI on Windows, Noto
-on Linux), so a Hindi email still renders. Text shows at once in a fallback face
-and swaps when the font loads.
+all, and a page downloads only the subsets its text uses (₹ is in Latin
+Extended). Other scripts fall back to the system's fonts (Nirmala UI on
+Windows, Noto on Linux), so a Hindi email still renders. Text shows at once in
+a fallback face and swaps when the font loads. For Next and Source Serif 4 the
+fallback is the system's Arial or Times New Roman, resized to the font's
+measurements, so the swap barely moves the text; Mono falls back to the
+system's monospace font, so code and addresses keep their columns.
 
 ### Space, shape and depth
 
@@ -279,7 +299,22 @@ layer (`<dialog>` opened with `showModal()`).
 | Dialog | Only for approvals and destructive confirmations. Focus starts on the least risky button. |
 | Toast | Announced politely, never takes focus, and stays up for 5 s, or until dismissed when it holds an action. |
 | Progress | A determinate bar with the count in words beside it ("Read 4,120 of 8,412 emails"). No spinners for anything that has a count, and no shimmer. |
-| Icons | Phosphor (MIT), regular weight, 20 px, bundled. An icon next to its own label is hidden from screen readers; an icon-only button has a text label. |
+| Icons | Phosphor 2.1.1 (MIT), regular weight, 20 px. The paths of the icons in use are copied into the UI, so no icon package is installed and nothing is fetched. An icon next to its own label is hidden from screen readers; an icon-only button has a text label. |
+
+## Where it lives
+
+- Tokens for both themes: `ui/src/styles/tokens.css`. Page-wide rules such as
+  the focus ring: `base.css`. The components' styles: `components.css`.
+- The components: `ui/src/components/`, one file each for Button, Field,
+  OutsideText (with Address), Postmark, Envelope, Table, Notice, Progress,
+  Sheet, ConfirmDialog and Toast, and the icons in `icons.tsx`.
+- The fonts: `ui/src/app/fonts.ts` loads the files in `ui/src/app/fonts/`.
+  Their licences, and the icons', ship in `ui/public/licenses/`.
+- The source sheet's place in the URL: `ui/src/lib/useSourceParam.ts`.
+- Every component with sample data: the page `/design` under `npm run dev`.
+  The package build leaves it out.
+- The 1.x console keeps its own dark styles in `ui/src/styles/console.css`,
+  scoped to `.console`, until it moves onto these.
 
 ## How the rules look
 

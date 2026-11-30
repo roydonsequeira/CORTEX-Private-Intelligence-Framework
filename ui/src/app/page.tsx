@@ -21,7 +21,7 @@ export default function Home() {
   }
 
   return (
-    <div className="flex h-screen bg-ground text-ink">
+    <div className="console flex h-screen bg-ground text-ink">
       <MemoryPanel sessionId={sessionId} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AgentOutput events={events} isStreaming={isStreaming} onRun={runExample} />

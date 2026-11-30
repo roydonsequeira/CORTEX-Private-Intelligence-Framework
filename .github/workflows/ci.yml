@@ -57,6 +57,9 @@ jobs:
         run: npm ci
       - working-directory: ui
         run: npm run lint
+      # Every colour pair in docs/design/ui.md, against the tokens.
+      - working-directory: ui
+        run: npm run check:contrast
       - working-directory: ui
         run: npm run typecheck
       - working-directory: ui

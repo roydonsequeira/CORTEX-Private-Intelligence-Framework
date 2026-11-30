@@ -62,6 +62,19 @@ async def test_the_ui_is_served_with_its_security_headers(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+async def test_the_bundled_fonts_are_sent_as_woff2(tmp_path: Path) -> None:
+    web_dir = _bundle(tmp_path)
+    media = web_dir / "_next" / "static" / "media"
+    media.mkdir()
+    (media / "atkinson_hyperlegible_next_latin.woff2").write_bytes(b"wOF2")
+    async with _client(_app_with_ui(web_dir)) as client:
+        font = await client.get("/_next/static/media/atkinson_hyperlegible_next_latin.woff2")
+
+    assert font.status_code == 200
+    assert font.headers["content-type"] == "font/woff2"
+
+
+@pytest.mark.asyncio
 async def test_a_link_to_a_page_or_a_refresh_on_it_finds_the_page(tmp_path: Path) -> None:
     async with _client(_app_with_ui(_bundle(tmp_path))) as client:
         responses = [await client.get(path) for path in ("/audit", "/audit/", "/audit.html")]
