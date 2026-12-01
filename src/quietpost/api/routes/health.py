@@ -18,7 +18,11 @@ class HealthResponse(BaseModel):
     ollama: bool
     chromadb: bool
     uptime_seconds: float
+    # The chat model, for the UI's Fast choice and the label on its answers.
     model: str | None = None
+    # The model the Reasoning choice uses: reasoning_model, or chat_model when
+    # that isn't set.
+    reasoning_model: str | None = None
     missing_models: list[str] = Field(default_factory=list)
 
 
@@ -55,5 +59,6 @@ async def health(request: Request) -> HealthResponse:
         chromadb=chromadb,
         uptime_seconds=time.monotonic() - request.app.state.started_at,
         model=settings.chat_model if settings else None,
+        reasoning_model=settings.configured_models["reasoning_model"] if settings else None,
         missing_models=missing,
     )

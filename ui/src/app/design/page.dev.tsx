@@ -19,7 +19,7 @@ import { Progress } from "@/components/Progress";
 import { Finding, Findings, Sheet, ShownAsText } from "@/components/Sheet";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "@/components/Table";
 import { Toaster, toast } from "@/components/Toast";
-import { useSourceParam } from "@/lib/useSourceParam";
+import { useSourceParam } from "@/lib/useSheetParam";
 
 type Source = { title: string; findings: ReactNode; email: EmailView; after?: ReactNode };
 

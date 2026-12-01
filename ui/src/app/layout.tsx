@@ -4,7 +4,7 @@ import { fontVariables } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Quietpost",
+  title: { default: "Quietpost", template: "%s – Quietpost" },
   description: "A private AI chief of staff that runs on your own machine."
 };
 

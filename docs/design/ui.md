@@ -1,10 +1,11 @@
 # Design note: the interface
 
 Status: design, 27 Nov 2026. Since 29 Nov the tokens, fonts, icons and
-components below are built in `ui/` (see [Where it lives](#where-it-lives));
-the pages and the navigation aren't yet, and the UI in `ui/` is still the 1.x
-agent console, which the pages below replace. The rules this design makes
-visible (I1 to I11) are in [the inbox design note](inbox.md).
+components below are built in `ui/`, and since 30 Nov the navigation and two
+pages: Agent, the 1.x console's chat moved onto the components, and the first
+part of Trust (see [Where it lives](#where-it-lives)). Today, Audit, Ask,
+Settings and Welcome aren't built yet. The rules this design makes visible (I1
+to I11) are in [the inbox design note](inbox.md).
 
 Anyone building or changing a page reads this note first. A page that needs an
 exception writes it in `docs/design/pages/<page>.md`, and that file wins over
@@ -82,12 +83,17 @@ Four rules follow from this:
 | Trust | Every outbound connection, what Quietpost can and can't do, the last attack drill, memory facts with their sources | No; the drill needs one |
 | Settings | Mailbox, model server, data folder and its disk encryption, appearance, keyboard shortcuts | No |
 | Welcome | The first run: try the demo, import a Google Takeout file, or connect over IMAP | No |
+| Agent | The tool-using chat from 1.x: files in the workspace folder, a code sandbox, the calculator, web pages. It never sees mail ([ADR-006](../architecture-decisions/ADR-006-no-tools-while-reading-mail.md)). | Yes |
 
 Navigation is a left rail at 1024 px and wider, and a bar at the bottom of the
 screen below that. Both list Today, Audit, Ask and Trust with an icon and a
-label. Settings sits at the foot of the rail, and on narrow screens behind an
-icon button in the top bar. The current page is marked with `aria-current`, a
-heavier weight and a raised surface, not with colour alone.
+label. Agent and Settings sit at the foot of the rail, apart from the inbox
+pages: Ask reads mail and has no tools, while the agent has tools and never
+sees mail, and two places that each state their rule keep that difference
+visible. On narrow screens a menu button in the top bar lists every page. The
+current page is marked with `aria-current`, a heavier weight and a raised
+surface, not with colour alone. A page is listed only once it is built, so the
+bottom bar appears with the second inbox page.
 
 ```
 Laptop, 1024 px and wider                Phone, below 1024 px
@@ -99,7 +105,7 @@ Laptop, 1024 px and wider                Phone, below 1024 px
 | Ask        | on you, the longest... |  |                        |
 | Trust      |                        |  | 7 people are waiting   |
 |            | People waiting on you  |  | on you, ...            |
-|            | |# Priya Raman  12 days|  |                        |
+| Agent      | |# Priya Raman  12 days|  |                        |
 | Settings   | |# Lease renewal [14 N]|  |                        |
 | Mailbox    |                        |  +-----------------------+
 | Model      |                        |  | Today Audit  Ask Trust |
@@ -111,9 +117,11 @@ use or "None running", and how many connections left the computer today, which
 links to the Trust page.
 
 Every page has its own URL (`/today`, `/audit`, `/ask`, `/trust`,
-`/settings`, `/welcome`). A source email opens in a sheet over the current
-page, with its own URL (`?source=<message id>`), so the browser's Back button
-closes it and a link can point at it. The sheet comes in from the right on
+`/settings`, `/welcome`, `/agent`); until Today is built, `/` shows the
+agent. A source email opens in a sheet over the current page, with its own URL
+(`?source=<message id>`), so the browser's Back button closes it and a link can
+point at it. The steps behind an agent's answer open the same way
+(`?steps=<n>`). The sheet comes in from the right on
 screens 768 px and wider and fills the screen below that. Dialogs are used only
 for approvals and for confirming a destructive action. Toasts report a result
 and never ask a question.
@@ -310,11 +318,17 @@ layer (`<dialog>` opened with `showModal()`).
   Sheet, ConfirmDialog and Toast, and the icons in `icons.tsx`.
 - The fonts: `ui/src/app/fonts.ts` loads the files in `ui/src/app/fonts/`.
   Their licences, and the icons', ship in `ui/public/licenses/`.
-- The source sheet's place in the URL: `ui/src/lib/useSourceParam.ts`.
+- A sheet's place in the URL (`?source=`, `?steps=`): `ui/src/lib/useSheetParam.ts`.
+- The shell (rail, top bar, menu, bottom bar, skip link): `AppShell.tsx`.
+  Which pages it lists: `ui/src/lib/pages.ts`. The pages are under
+  `ui/src/app/(app)/`, and their parts under `ui/src/components/agent/` and
+  `ui/src/components/trust/`.
+- The conversation with the agent lives above the pages
+  (`ui/src/lib/agentSession.tsx`), so moving to another page doesn't end it.
+- The favicon: `ui/src/app/icon.svg`, with `favicon.ico` drawn from the same
+  shape for browsers that ask for that file.
 - Every component with sample data: the page `/design` under `npm run dev`.
   The package build leaves it out.
-- The 1.x console keeps its own dark styles in `ui/src/styles/console.css`,
-  scoped to `.console`, until it moves onto these.
 
 ## How the rules look
 
@@ -392,6 +406,7 @@ blocks the microphone, the button says how to allow it for this site.
 | Ask | Example questions that use no outside text | "Searching 8,412 emails", then "Writing the answer with qwen2.5:7b", with Stop | The model server's reply, and what to do | The box is off, with the reason and how to set up a model |
 | Trust | "No connections have left this computer." | None; everything is local | A broken ledger chain says which entry doesn't match the one before it | The attack drill is off with the reason; the rest works |
 | Settings | Not applicable | Saving shows on the button | Next to the field, with how to fix it | The model section says what it looked for and where |
+| Agent | Examples that go into the message box, for you to send | What it's doing ("Running python_exec"), with Show steps | The API's reply, and Try again | The rail says "None running"; a message gets the model server's error |
 | Welcome | Not applicable | The first read's progress | IMAP: the server's reply and the app-password guide. A file that isn't `.mbox`: what was found instead | Says once that the audit works without a model |
 
 ## Writing for the interface

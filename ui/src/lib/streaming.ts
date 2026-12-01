@@ -39,7 +39,7 @@ export function useAgentStream(initialSessionId: string | null = null): StreamSt
       abortRef.current = controller;
       setIsStreaming(true);
       setError(null);
-      append({ type: "user", value: message });
+      append({ type: "user", value: message, capability });
       let received = false;
       let finished = false;
 
