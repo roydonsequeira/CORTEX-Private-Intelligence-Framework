@@ -152,6 +152,12 @@ def test_text_is_cut_at_the_limit_on_a_character_boundary() -> None:
     assert parsed.text_truncated
 
 
+def test_text_cut_at_a_space_has_no_trailing_space() -> None:
+    # Found by the property tests: "0 0" cut at 2 bytes was "0 ".
+    parsed = parse_message(b"\n0 0", Limits(max_text_bytes=2))
+    assert parsed.text == "0"
+
+
 def test_oversized_message_keeps_only_its_size() -> None:
     parsed = parse_message(eml("plain.eml"), Limits(max_message_bytes=100))
     assert parsed.problems == ["size"] and parsed.subject == ""
