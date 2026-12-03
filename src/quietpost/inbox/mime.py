@@ -194,13 +194,17 @@ def _decode_8bit(raw: bytes) -> str:
 
 
 def _addresses(message: Message, name: str, parsed: ParsedMessage) -> list[tuple[str, str]]:
-    values = [_decode(v, parsed) for v in (message.get_all(name) or [])]
+    # The list is split into addresses before any display name is decoded. A
+    # name decoded first could hold "<", "," or "@" and change which address
+    # the header names: =?UTF-8?B?...?= hiding "Bank <billing@bank.example>,"
+    # in front of <attacker@evil.example> would store billing@bank.example.
+    values = [_header_text(v)[:MAX_HEADER_CHARS] for v in (message.get_all(name) or [])]
     try:
         pairs = getaddresses(values)
     except Exception:
         parsed.note("addresses")
         return []
-    found = [(n, a.lower()) for n, a in pairs if a and "@" in a]
+    found = [(_decode(n, parsed), a.lower()) for n, a in pairs if a and "@" in a]
     if len(found) > MAX_ADDRESSES:
         parsed.note("addresses")
     return found[:MAX_ADDRESSES]

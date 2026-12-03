@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import os
@@ -126,6 +127,29 @@ def test_raw_utf8_headers_are_read_as_utf8() -> None:
     assert parsed.to_addrs == ["yamada@example.jp", "ram@example.in"]
     assert parsed.gm_labels == ["Inbox", "खाता"]
     assert parsed.problems == []
+
+
+def encoded(text: str) -> bytes:
+    return b"=?UTF-8?B?" + base64.b64encode(text.encode()) + b"?="
+
+
+def test_an_encoded_display_name_cant_change_the_sender_address() -> None:
+    # Decoded before the header was split, this name made the store record
+    # billing@bank.example as the sender.
+    spoof = encoded("Bank <billing@bank.example>,")
+    parsed = parse_message(b"From: " + spoof + b" <attacker@evil.example>\n\nx")
+    assert parsed.from_addr == "attacker@evil.example"
+    assert parsed.from_name == "Bank <billing@bank.example>,"
+
+
+def test_an_encoded_display_name_with_a_comma_is_kept_whole() -> None:
+    raw = (
+        b"From: " + encoded("Müller, Jonas") + b" <jonas@example.de>\n"
+        b"To: =?UTF-8?Q?D=C3=ADaz=2C_Ana?= <ana@example.es>, bob@example.com\n\nx"
+    )
+    parsed = parse_message(raw)
+    assert (parsed.from_name, parsed.from_addr) == ("Müller, Jonas", "jonas@example.de")
+    assert parsed.to_addrs == ["ana@example.es", "bob@example.com"]
 
 
 def test_raw_8bit_headers_that_arent_utf8_are_read_as_windows_1252() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import os
@@ -177,6 +178,15 @@ _one_line = st.text(st.characters(exclude_categories=("Cc", "Cs", "Zl", "Zp")), 
 def test_any_subject_in_raw_utf8_comes_back(subject: str) -> None:
     parsed = parse_message(f"Subject: {subject}\n\nbody".encode())
     assert parsed.subject == " ".join(subject.split())
+
+
+@COMMON
+@given(_one_line)
+def test_an_encoded_display_name_never_changes_the_address(name: str) -> None:
+    word = "=?UTF-8?B?" + base64.b64encode(name.encode()).decode() + "?="
+    parsed = parse_message(f"From: {word} <attacker@evil.example>\n\nbody".encode())
+    assert parsed.from_addr == "attacker@evil.example"
+    assert parsed.from_name == " ".join(name.split())
 
 
 @COMMON
