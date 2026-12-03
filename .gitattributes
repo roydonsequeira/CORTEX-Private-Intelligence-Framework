@@ -4,3 +4,6 @@
 *.sh text eol=lf
 Makefile text eol=lf
 Dockerfile text eol=lf
+# Test emails keep their exact bytes: sizes and line ends are part of what the
+# tests check, and one holds Latin-1 bytes.
+*.eml -text

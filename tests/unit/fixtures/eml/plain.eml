@@ -1,0 +1,14 @@
+X-GM-THRID: 1790012345678901234
+X-Gmail-Labels: Inbox,Opened,Category Personal
+Message-ID: <plain-1@example.org>
+Date: Tue, 3 Nov 2026 09:15:00 +0530
+From: Asha Rao <Asha.Rao@Example.org>
+To: You <you@example.com>, team@example.com
+Cc: "Lee, Sam" <sam@example.net>
+Subject: Lunch on Friday?
+Authentication-Results: mx.google.com; spf=pass smtp.mailfrom=example.org; dkim=pass header.i=@example.org
+Content-Type: text/plain; charset=utf-8
+
+Are you free for lunch on Friday at 1?
+
+From the new place near the station, the one with the dosa.

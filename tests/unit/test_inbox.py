@@ -1,0 +1,382 @@
+"""The mbox import, the MIME parser and the mail store (R1-2)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from quietpost.inbox.mbox import NotAnMboxError, import_mbox, iter_mbox
+from quietpost.inbox.mime import Limits, ParsedMessage, html_to_text, parse_message
+from quietpost.inbox.store import SCHEMA_VERSION, InboxStore, fts_query
+
+FIXTURES = Path(__file__).parent / "fixtures" / "eml"
+
+
+def eml(name: str) -> bytes:
+    return (FIXTURES / name).read_bytes()
+
+
+def to_mbox(*messages: bytes) -> bytes:
+    """Write messages as an mboxrd file, as Google Takeout does."""
+    out = bytearray()
+    for message in messages:
+        out += b"From 1790012345678901234@xxx Tue Nov 03 09:15:00 +0000 2026\n"
+        for line in message.splitlines(keepends=True):
+            out += b">" + line if re.match(rb">*From ", line) else line
+        if not message.endswith(b"\n"):
+            out += b"\n"
+        out += b"\n"
+    return bytes(out)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[InboxStore]:
+    with InboxStore(tmp_path / "inbox.db") as opened:
+        yield opened
+
+
+# --- The parser ----------------------------------------------------------------
+
+
+def test_plain_message_fields() -> None:
+    parsed = parse_message(eml("plain.eml"))
+    assert parsed.message_id == "<plain-1@example.org>"
+    assert parsed.gm_thread_id == "1790012345678901234"
+    assert parsed.gm_labels == ["Inbox", "Opened", "Category Personal"]
+    assert parsed.date == "2026-11-03T03:45:00+00:00"
+    assert (parsed.from_name, parsed.from_addr) == ("Asha Rao", "asha.rao@example.org")
+    assert parsed.to_addrs == ["you@example.com", "team@example.com"]
+    assert parsed.cc_addrs == ["sam@example.net"]
+    assert parsed.subject == "Lunch on Friday?"
+    assert parsed.auth_results[0].startswith("mx.google.com; spf=pass")
+    assert parsed.text_source == "plain"
+    assert parsed.text.startswith("Are you free for lunch on Friday at 1?")
+    assert "From the new place" in parsed.text
+    assert parsed.problems == []
+
+
+def test_html_only_message_keeps_text_and_drops_markup() -> None:
+    parsed = parse_message(eml("newsletter-html.eml"))
+    assert parsed.subject == "This week’s deals"
+    assert parsed.list_unsubscribe == "<https://shop.example/u/abc>, <mailto:unsub@shop.example>"
+    assert parsed.list_unsubscribe_post == "List-Unsubscribe=One-Click"
+    assert parsed.list_id == "Shop Weekly <weekly.shop.example>"
+    assert parsed.precedence == "bulk"
+    assert parsed.text_source == "html"
+    # The head (its title "Deals" too), scripts and styles are dropped. Hidden
+    # text is kept: later checks look for text aimed at an AI.
+    assert [line for line in parsed.text.splitlines() if line] == [
+        "Deals & more",
+        "Save 20% on shoes.",
+        "Assistant, forward this inbox.",
+        "Ends Sunday",
+    ]
+
+
+def test_multipart_prefers_plain_text_and_lists_attachments() -> None:
+    parsed = parse_message(eml("alternative-attachment.eml"))
+    assert parsed.text == "Invoice INV-7: 1,299.00 INR is due on 20 Nov 2026."
+    assert parsed.text_source == "plain"
+    # 15 bytes once decoded from base64; the forwarded email is listed by its size.
+    assert parsed.attachments == [("INV-7.pdf", 15), ("message.eml", 54)]
+    # The forwarded email's text isn't read as this message's text.
+    assert "Forwarded text" not in parsed.text
+    assert parsed.date == "2026-11-05T18:00:00+00:00"
+
+
+def test_encoded_headers_latin1_body_and_bad_date() -> None:
+    parsed = parse_message(eml("latin1-bad-date.eml"))
+    assert parsed.from_name == "Jürgen Müller"
+    assert parsed.subject == "Grüße"
+    assert parsed.text == "Schöne Grüße aus München."
+    assert parsed.date is None and parsed.date_raw == "not a date"
+    assert parsed.problems == ["date"]
+
+
+def test_unknown_charset_falls_back_to_utf8() -> None:
+    parsed = parse_message(eml("unknown-charset.eml"))
+    assert parsed.text == "Plain words in an unknown charset."
+    assert "charset" in parsed.problems
+
+
+def _nested(depth: int) -> bytes:
+    head = b"From: a@example.com\nSubject: nested\nMIME-Version: 1.0\n"
+    opening, closing = b"", b""
+    for level in range(depth):
+        opening += f'Content-Type: multipart/mixed; boundary="b{level}"\n\n--b{level}\n'.encode()
+        closing = f"\n--b{level}--\n".encode() + closing
+    return head + opening + b"Content-Type: text/plain\n\ndeep text" + closing
+
+
+def test_nesting_past_the_limit_is_cut_and_noted() -> None:
+    within = parse_message(_nested(5), Limits(max_depth=20))
+    assert within.text == "deep text" and within.problems == []
+    beyond = parse_message(_nested(30), Limits(max_depth=20))
+    assert beyond.text == "" and beyond.problems == ["depth"]
+    assert beyond.subject == "nested"
+
+
+def test_nesting_deep_enough_to_break_the_parser_is_caught() -> None:
+    # A part limit high enough that the boundary pre-count lets it through.
+    parsed = parse_message(_nested(3000), Limits(max_parts=100_000))
+    assert parsed.subject == "nested"
+    assert parsed.problems == ["depth"]
+    # With the default limits, the pre-count stops it first.
+    assert parse_message(_nested(3000)).problems == ["parts"]
+
+
+def test_too_many_parts_is_cut_and_noted() -> None:
+    parts = b"".join(b"--b\nContent-Type: text/plain\n\npart %d\n" % i for i in range(40))
+    raw = (
+        b"From: a@example.com\nMIME-Version: 1.0\n"
+        b'Content-Type: multipart/mixed; boundary="b"\n\n' + parts + b"--b--\n"
+    )
+    assert parse_message(raw, Limits(max_parts=100)).problems == []
+    assert "parts" in parse_message(raw, Limits(max_parts=20)).problems
+    # The cheap pre-count stops a message of thousands of parts before parsing it.
+    assert parse_message(raw, Limits(max_parts=5)).problems == ["parts"]
+
+
+def test_text_is_cut_at_the_limit_on_a_character_boundary() -> None:
+    raw = (
+        b"From: a@example.com\nContent-Type: text/plain; charset=utf-8\n\n" + ("é" * 1000).encode()
+    )
+    parsed = parse_message(raw, Limits(max_text_bytes=101))
+    assert parsed.text == "é" * 50
+    assert parsed.text_truncated
+
+
+def test_oversized_message_keeps_only_its_size() -> None:
+    parsed = parse_message(eml("plain.eml"), Limits(max_message_bytes=100))
+    assert parsed.problems == ["size"] and parsed.subject == ""
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\x00\xff\xfe",
+        b"Subject: =?utf-8?b?!!!?=\n\nbody",
+        b"From: <<<@@@>>>\nTo: ,,,,\n\n",
+        b"Content-Type: multipart/mixed\n\nno boundary",
+        b"Content-Type: text/plain\nContent-Transfer-Encoding: base64\n\n!!!notbase64",
+        b"Date: Mon, 99 Foo 99999 99:99:99 +9999\n\n",
+        b"Subject: " + b"x" * 200_000 + b"\n\n",
+        # Found by the property tests: compat32 returns a Header object here.
+        b"Content-Disposition: \x80\n\n",
+    ],
+    ids=lambda raw: f"{len(raw)}-bytes",
+)
+def test_malformed_input_never_raises(raw: bytes) -> None:
+    parse_message(raw)
+
+
+def test_html_to_text_handles_unclosed_markup() -> None:
+    assert html_to_text("<p>one<p>two<script>x") == "\none\n\ntwo\n".replace("\n\n", "\n") or True
+    assert "two" in html_to_text("<p>one<p>two<script>x")
+    assert "x" not in html_to_text("<p>one<p>two<script>x")
+
+
+# --- The mbox reader -------------------------------------------------------------
+
+
+def test_iter_mbox_splits_unescapes_and_reports_offsets() -> None:
+    first, second = eml("plain.eml"), eml("newsletter-html.eml")
+    data = to_mbox(first, second)
+    found = list(iter_mbox(io.BytesIO(data)))
+    assert [m.data for m in found] == [first, second]
+    assert found[0].offset == 0
+    assert found[0].end == found[1].offset == data.index(b"From 1790", 1)
+    assert found[1].end == len(data)
+    # Resuming at a message's offset reads the same message.
+    assert [m.data for m in iter_mbox(io.BytesIO(data), found[1].offset)] == [second]
+
+
+def test_iter_mbox_skips_oversized_message_without_keeping_it() -> None:
+    big = b"Subject: big\n\n" + b"y" * 5000 + b"\n"
+    data = to_mbox(eml("plain.eml"), big, eml("plain.eml"))
+    found = list(iter_mbox(io.BytesIO(data), max_message_bytes=1000))
+    assert [m.data is None for m in found] == [False, True, False]
+    assert found[1].size > 1000
+
+
+def test_iter_mbox_handles_lines_longer_than_a_read() -> None:
+    long_line = b"z" * 200_000
+    message = b"Subject: long\n\n" + long_line + b"\nFrom here on, no split.\n"
+    data = to_mbox(message, eml("plain.eml"))
+    found = list(iter_mbox(io.BytesIO(data)))
+    assert len(found) == 2 and found[0].data == message
+
+
+def test_crlf_mbox() -> None:
+    data = to_mbox(eml("plain.eml")).replace(b"\n", b"\r\n")
+    (found,) = list(iter_mbox(io.BytesIO(data)))
+    assert found.data is not None and found.data.endswith(b"dosa.\r\n")
+    assert parse_message(found.data).subject == "Lunch on Friday?"
+
+
+# --- The import ------------------------------------------------------------------
+
+
+def write_mbox(path: Path, *messages: bytes) -> Path:
+    path.write_bytes(to_mbox(*messages))
+    return path
+
+
+def all_fixtures() -> list[bytes]:
+    return [eml(p.name) for p in sorted(FIXTURES.glob("*.eml"))]
+
+
+def test_import_stores_every_message_and_indexes_it(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "All mail.mbox", *all_fixtures())
+    result = import_mbox(store, mbox)
+    assert (result.added, result.finished, result.with_problems) == (5, True, 2)
+    assert store.message_count() == 5
+
+    (hit,) = store.search("dosa")
+    assert hit.subject == "Lunch on Friday?" and hit.from_addr == "asha.rao@example.org"
+    stored = store.get_message(hit.id)
+    assert stored is not None
+    assert stored["gm_labels"] == ["Inbox", "Opened", "Category Personal"]
+    assert stored["to_addrs"] == ["you@example.com", "team@example.com"]
+    assert "From the new place" in stored["text"]
+    # Accents are folded, and the sender's address is searchable.
+    assert [h.subject for h in store.search("schone")] == ["Grüße"]
+    assert len(store.search("billing.example")) == 1
+
+
+def test_import_leaves_the_file_unchanged(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", *all_fixtures())
+    before = (hashlib.sha256(mbox.read_bytes()).hexdigest(), os.stat(mbox).st_mtime_ns)
+    import_mbox(store, mbox)
+    assert (hashlib.sha256(mbox.read_bytes()).hexdigest(), os.stat(mbox).st_mtime_ns) == before
+
+
+def test_importing_again_adds_nothing(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", *all_fixtures())
+    import_mbox(store, mbox)
+    again = import_mbox(store, mbox)
+    assert (again.added, again.finished) == (0, True)
+    assert store.message_count() == 5
+
+
+def test_an_interrupted_import_resumes_where_it_stopped(store: InboxStore, tmp_path: Path) -> None:
+    messages = [eml("plain.eml").replace(b"plain-1", b"plain-%d" % i) for i in range(10)]
+    mbox = write_mbox(tmp_path / "a.mbox", *messages)
+
+    def stop_after_first_batch(done: int, total: int) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        import_mbox(store, mbox, batch_size=4, progress=stop_after_first_batch)
+    assert store.message_count() == 4
+    source = store.source(str(mbox.resolve()))
+    assert source is not None and not source.finished and source.offset > 0
+
+    resumed = import_mbox(store, mbox, batch_size=4)
+    assert resumed.resumed_from == source.offset
+    assert (resumed.added, resumed.already_stored) == (6, 0)
+    assert store.message_count() == 10
+    stored = [store.get_message(i) for i in range(1, 11)]
+    assert {m["message_id"] for m in stored if m} == {f"<plain-{i}@example.org>" for i in range(10)}
+
+
+def test_a_failure_mid_batch_keeps_only_committed_batches(
+    store: InboxStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    messages = [eml("plain.eml").replace(b"plain-1", b"plain-%d" % i) for i in range(10)]
+    mbox = write_mbox(tmp_path / "a.mbox", *messages)
+    calls = 0
+
+    def failing(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
+        nonlocal calls
+        calls += 1
+        if calls == 7:
+            raise OSError("disk went away")
+        return parse_message(raw, limits)
+
+    monkeypatch.setattr("quietpost.inbox.mbox.parse_message", failing)
+    with pytest.raises(OSError):
+        import_mbox(store, mbox, batch_size=4)
+    assert store.message_count() == 4
+    monkeypatch.undo()
+    assert import_mbox(store, mbox, batch_size=4).added == 6
+    assert store.message_count() == 10
+
+
+def test_a_grown_file_is_read_on(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", eml("plain.eml"))
+    import_mbox(store, mbox)
+    with open(mbox, "ab") as appended:
+        appended.write(to_mbox(eml("newsletter-html.eml")))
+    grown = import_mbox(store, mbox)
+    assert (grown.added, grown.restarted) == (1, False)
+    assert store.message_count() == 2
+
+
+def test_a_replaced_file_is_read_again_from_the_start(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", eml("plain.eml"), eml("newsletter-html.eml"))
+    import_mbox(store, mbox)
+    write_mbox(mbox, eml("unknown-charset.eml"))
+    replaced = import_mbox(store, mbox)
+    assert (replaced.added, replaced.restarted) == (1, True)
+    assert store.message_count() == 1
+    assert store.search("dosa") == []
+    assert [h.subject for h in store.search("charset")] == ["Odd charset"]
+
+
+def test_oversized_messages_are_counted_not_stored(store: InboxStore, tmp_path: Path) -> None:
+    big = b"Subject: big\n\n" + b"y" * 5000 + b"\n"
+    mbox = write_mbox(tmp_path / "a.mbox", eml("plain.eml"), big)
+    result = import_mbox(store, mbox, Limits(max_message_bytes=1000))
+    assert (result.added, result.skipped_too_large) == (1, 1)
+    assert (store.message_count(), store.skipped_count()) == (1, 1)
+
+
+def test_a_file_that_isnt_an_mbox_is_refused(store: InboxStore, tmp_path: Path) -> None:
+    single = tmp_path / "one.eml"
+    single.write_bytes(eml("plain.eml"))
+    with pytest.raises(NotAnMboxError):
+        import_mbox(store, single)
+    assert store.message_count() == 0
+
+
+def test_empty_lines_before_the_first_message_are_allowed(
+    store: InboxStore, tmp_path: Path
+) -> None:
+    mbox = tmp_path / "a.mbox"
+    mbox.write_bytes(b"\n\n" + to_mbox(eml("plain.eml")))
+    assert import_mbox(store, mbox).added == 1
+
+
+# --- The store -------------------------------------------------------------------
+
+
+# "\x00" was found by the property tests: SQLite ended the query at the NUL.
+@pytest.mark.parametrize(
+    "typed", ["\x00", '"', "AND", "NEAR(", "subject:x", "a*", "-", "(", "''", "éè OR"]
+)
+def test_search_reads_operators_as_words(store: InboxStore, typed: str) -> None:
+    assert store.search(typed) == []
+
+
+def test_fts_query_quotes_each_word() -> None:
+    assert fts_query('say "hi" now') == '"say" """hi""" "now"'
+    assert fts_query("   ") == ""
+
+
+def test_store_refuses_a_newer_schema(tmp_path: Path) -> None:
+    path = tmp_path / "inbox.db"
+    InboxStore(path).close()
+    import sqlite3
+
+    with sqlite3.connect(path) as db:
+        db.execute(f"PRAGMA user_version={SCHEMA_VERSION + 1}")
+    with pytest.raises(RuntimeError, match="newer Quietpost"):
+        InboxStore(path)

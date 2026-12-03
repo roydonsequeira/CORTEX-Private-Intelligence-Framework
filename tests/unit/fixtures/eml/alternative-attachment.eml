@@ -1,0 +1,34 @@
+Message-ID: <inv-7@billing.example>
+Date: Thu, 5 Nov 2026 10:00:00 -0800
+From: billing@billing.example
+To: you@example.com
+Subject: Your invoice INV-7
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset=utf-8
+
+Invoice INV-7: 1,299.00 INR is due on 20 Nov 2026.
+--inner
+Content-Type: text/html; charset=utf-8
+
+<p>Invoice INV-7: <b>1,299.00 INR</b> is due on 20 Nov 2026.</p>
+--inner--
+--outer
+Content-Type: application/pdf; name="INV-7.pdf"
+Content-Disposition: attachment; filename="INV-7.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IK
+--outer
+Content-Type: message/rfc822
+
+From: someone@example.org
+Subject: forwarded
+
+Forwarded text that is not read.
+--outer--
