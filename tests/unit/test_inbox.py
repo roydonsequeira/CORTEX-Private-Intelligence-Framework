@@ -83,8 +83,12 @@ def test_multipart_prefers_plain_text_and_lists_attachments() -> None:
     parsed = parse_message(eml("alternative-attachment.eml"))
     assert parsed.text == "Invoice INV-7: 1,299.00 INR is due on 20 Nov 2026."
     assert parsed.text_source == "plain"
-    # 15 bytes once decoded from base64; the forwarded email is listed by its size.
-    assert parsed.attachments == [("INV-7.pdf", 15), ("message.eml", 54)]
+    # The PDF is 15 bytes once decoded from base64. The forwarded email is its own
+    # 78 bytes: two headers, the blank line and one line of text. (Found by CI: the
+    # size was once the length of a list's repr, which holds a memory address.)
+    forwarded = b"From: someone@example.org\nSubject: forwarded\n\nForwarded text that is not read."
+    assert parsed.attachments == [("INV-7.pdf", 15), ("message.eml", len(forwarded))]
+    assert len(forwarded) == 78
     # The forwarded email's text isn't read as this message's text.
     assert "Forwarded text" not in parsed.text
     assert parsed.date == "2026-11-05T18:00:00+00:00"
@@ -380,9 +384,11 @@ def test_fts_query_quotes_each_word() -> None:
 def test_store_refuses_a_newer_schema(tmp_path: Path) -> None:
     path = tmp_path / "inbox.db"
     InboxStore(path).close()
+    import contextlib
     import sqlite3
 
-    with sqlite3.connect(path) as db:
+    # closing(): a sqlite3 connection's own context manager commits but doesn't close.
+    with contextlib.closing(sqlite3.connect(path)) as db:
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION + 1}")
     with pytest.raises(RuntimeError, match="newer Quietpost"):
         InboxStore(path)

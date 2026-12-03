@@ -220,7 +220,9 @@ def _read_body(message: Message, parsed: ParsedMessage, limits: Limits) -> None:
             children = part.get_payload()
             if isinstance(children, list):
                 # Reversed, so the stack pops them in document order.
-                stack.extend((child, depth + 1) for child in reversed(children))
+                stack.extend(
+                    (child, depth + 1) for child in reversed(children) if isinstance(child, Message)
+                )
             continue
         if _is_attachment(part):
             _add_attachment(part, parsed)
@@ -265,12 +267,22 @@ def _add_attachment(part: Message, parsed: ParsedMessage, name_fallback: str = "
     except Exception:
         name = ""
     name = _decode(name, parsed)[:MAX_FILENAME_CHARS] if name else name_fallback
+    parsed.attachments.append((name, _attachment_size(part)))
+
+
+def _attachment_size(part: Message) -> int:
+    """An attachment's size once decoded; an attached email's size as written out."""
     try:
         payload = part.get_payload(decode=True)
-        size = len(payload) if isinstance(payload, bytes) else len(str(part.get_payload()))
+        if isinstance(payload, bytes):
+            return len(payload)
+        # A message/rfc822 part holds the attached email already parsed.
+        inner = part.get_payload()
+        if isinstance(inner, list):
+            return sum(len(m.as_bytes()) for m in inner if isinstance(m, Message))
     except Exception:
-        size = 0
-    parsed.attachments.append((name, size))
+        pass
+    return 0
 
 
 def _part_text(part: Message, parsed: ParsedMessage, max_bytes: int) -> str:
