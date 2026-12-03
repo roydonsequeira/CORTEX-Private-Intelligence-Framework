@@ -1,7 +1,9 @@
 # Design note: the inbox features
 
-Status: design, 26 Nov 2026. None of this is built yet;
-[THREAT_MODEL.md](../../THREAT_MODEL.md) covers what is. This note says what
+Status: design, 26 Nov 2026. The `.mbox` import, the parser and the mail store
+are built (`src/quietpost/inbox/`, 3 Dec 2026), with no command or page that
+calls them yet; the rest isn't built.
+[THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
 
@@ -94,13 +96,18 @@ can't skip it.
 
 ## Limits on hostile mail
 
-Each limit is a setting. The defaults below are proposals, tested with
-oversized fixtures when the parser is built.
+The limits are in `Limits` in `inbox/mime.py`, with the defaults below, and
+are tested with oversized and deeply nested messages. They become settings when
+the import gets a command or a page.
 
 - A message over 50 MB is skipped and counted, not parsed.
-- The parser stops after 20 levels of MIME nesting or 500 parts.
-- At most 1 MB of text is kept per message. The Reader gets what fits in the
-  model's context, and its result records when the text was cut.
+- The parser stops after 20 levels of MIME nesting or 500 parts. Before it
+  builds the message, it counts the lines that look like MIME boundaries and
+  stops at four times the part limit, so a message of many tiny parts never
+  becomes hundreds of thousands of objects.
+- At most 1 MB of text is kept per message, cut on a character boundary. The
+  Reader gets what fits in the model's context, and its result records when the
+  text was cut.
 
 ## The rules
 

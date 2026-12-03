@@ -64,6 +64,7 @@ dev = [
     "ruff>=0.17.2,<1.0",
     "mypy>=2.4.0,<3.0",
     "pytest-cov>=7.1.0,<8.0",
+    "hypothesis>=6.170.27,<7",
     "types-pyyaml",
     "types-jsonschema",
 ]

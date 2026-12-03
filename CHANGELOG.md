@@ -38,6 +38,14 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   fact or a tool's output.
 - `GET /health` also names the model the Reasoning choice uses
   (`reasoning_model`), so the UI can label answers written with it.
+- `quietpost.inbox`: an import of mbox files, such as a Google Takeout export,
+  into a SQLite store (`inbox.db`) with a full-text index. The file is read where
+  it is and never changed. Progress is saved every 500 messages, so a stopped
+  import resumes where it stopped, and importing the same file again adds
+  nothing. Each message is parsed within limits: one over 50 MB is counted and
+  skipped, the parser stops at 20 levels of MIME nesting or 500 parts, and at
+  most 1 MB of text is kept. Nothing calls it yet: a command and a page come
+  with the audit.
 
 ### Changed
 
