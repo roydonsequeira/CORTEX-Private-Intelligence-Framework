@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC
 from email import policy
-from email.header import decode_header, make_header
+from email.header import Header, decode_header, make_header
 from email.message import Message
 from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
@@ -98,9 +98,13 @@ def parse_message(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
         # Each header is read defensively; this is the backstop.
         parsed.note("headers")
 
-    # Count boundary-like lines before building the tree: a 50 MB message of
-    # tiny parts would otherwise become hundreds of thousands of objects.
-    if _count_up_to(_BOUNDARY_LINE, raw, 4 * limits.max_parts) >= 4 * limits.max_parts:
+    # Count boundary-like lines before building the tree of a message with
+    # parts: 50 MB of tiny parts would otherwise become hundreds of thousands of
+    # objects. A message of one part is never split, whatever its lines hold.
+    if (
+        _has_parts(headers)
+        and _count_up_to(_BOUNDARY_LINE, raw, 4 * limits.max_parts) >= 4 * limits.max_parts
+    ):
         parsed.note("parts")
         return parsed
     try:
@@ -116,6 +120,13 @@ def parse_message(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
     except Exception:
         parsed.note("body")
     return parsed
+
+
+def _has_parts(headers: Message) -> bool:
+    try:
+        return headers.get_content_maintype() in ("multipart", "message")
+    except Exception:
+        return True
 
 
 def _count_up_to(pattern: re.Pattern[bytes], data: bytes, stop: int) -> int:
@@ -137,14 +148,49 @@ def _header(message: Message, name: str, parsed: ParsedMessage) -> str:
 
 
 def _decode(value: object, parsed: ParsedMessage) -> str:
-    text = str(value)[:MAX_HEADER_CHARS]
-    try:
-        decoded = str(make_header(decode_header(text)))
-    except Exception:
-        parsed.note("header-encoding")
-        decoded = text
+    text = _header_text(value)[:MAX_HEADER_CHARS]
+    if "=?" in text:
+        # RFC 2047 encoded words.
+        try:
+            text = str(make_header(decode_header(text)))
+        except Exception:
+            parsed.note("header-encoding")
     # Folded headers keep their line breaks; a stored value is one line.
-    return " ".join(decoded.split())
+    return " ".join(text.split())
+
+
+def _header_text(value: object) -> str:
+    """A header's value as text, with raw 8-bit bytes read as UTF-8.
+
+    Under compat32, a header that holds raw 8-bit bytes comes back as a `Header`
+    object, and str() of it turns each such byte into U+FFFD. RFC 6532 allows raw
+    UTF-8 in headers, so the bytes are read as UTF-8, or as Windows-1252 when
+    they aren't valid UTF-8.
+    """
+    if not isinstance(value, Header):
+        return str(value)
+    out: list[str] = []
+    try:
+        for chunk, charset in decode_header(value):
+            if isinstance(chunk, str):
+                out.append(chunk)
+            elif charset in (None, "unknown-8bit", "us-ascii"):
+                out.append(_decode_8bit(chunk))
+            else:
+                try:
+                    out.append(chunk.decode(charset, errors="replace"))
+                except LookupError:
+                    out.append(_decode_8bit(chunk))
+    except Exception:
+        return str(value)
+    return "".join(out)
+
+
+def _decode_8bit(raw: bytes) -> str:
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
 
 
 def _addresses(message: Message, name: str, parsed: ParsedMessage) -> list[tuple[str, str]]:
@@ -262,12 +308,25 @@ def _add_attachment(part: Message, parsed: ParsedMessage, name_fallback: str = "
     if len(parsed.attachments) >= MAX_ATTACHMENTS:
         parsed.note("attachments")
         return
-    try:
-        name = part.get_filename() or ""
-    except Exception:
-        name = ""
-    name = _decode(name, parsed)[:MAX_FILENAME_CHARS] if name else name_fallback
+    name = _filename(part, parsed) or name_fallback
     parsed.attachments.append((name, _attachment_size(part)))
+
+
+def _filename(part: Message, parsed: ParsedMessage) -> str:
+    """An attachment's file name, with raw 8-bit bytes read as in `_header_text`."""
+    # The headers go into an empty message as text, so the standard library
+    # parses the parameters, RFC 2231 names included, from the right characters.
+    holder = Message()
+    for header in ("Content-Disposition", "Content-Type"):
+        values = part.get_all(header)
+        if values:
+            holder[header] = _header_text(values[0])[:MAX_HEADER_CHARS]
+    try:
+        name = holder.get_filename() or ""
+    except Exception:
+        parsed.note("filename")
+        return ""
+    return _decode(name, parsed)[:MAX_FILENAME_CHARS] if name else ""
 
 
 def _attachment_size(part: Message) -> int:

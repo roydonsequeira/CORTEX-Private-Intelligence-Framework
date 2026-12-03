@@ -140,6 +140,46 @@ def test_import_never_crashes_on_any_file(data: bytes) -> None:
 
 
 @COMMON
+@given(st.binary(max_size=2048))
+def test_import_never_crashes_on_any_mbox(data: bytes) -> None:
+    # Unlike random bytes, a file that starts with "From " reaches the parser.
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "a.mbox"
+        path.write_bytes(b"From x\n" + data)
+        with InboxStore(Path(folder) / "inbox.db") as store:
+            assert import_mbox(store, path).finished
+            assert store.message_count() + store.skipped_count() >= 1
+
+
+_raw_value = st.binary(max_size=60).map(lambda b: b.replace(b"\n", b"").replace(b"\r", b""))
+
+
+@COMMON
+@given(st.lists(st.tuples(_header_name, _raw_value), max_size=8), st.binary(max_size=500))
+def test_messages_with_raw_8bit_headers_are_stored(
+    headers: list[tuple[str, bytes]], body: bytes
+) -> None:
+    message = b"".join(name.encode() + b": " + value + b"\n" for name, value in headers)
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "a.mbox"
+        path.write_bytes(to_mbox(message + b"\n" + body))
+        with InboxStore(Path(folder) / "inbox.db") as store:
+            assert import_mbox(store, path).added == 1
+
+
+# Text a header can hold on one line: no control characters, lone surrogates or
+# line separators, and no "=?", which starts an RFC 2047 encoded word.
+_one_line = st.text(st.characters(exclude_categories=("Cc", "Cs", "Zl", "Zp")), max_size=60)
+
+
+@COMMON
+@given(_one_line.filter(lambda text: "=?" not in text))
+def test_any_subject_in_raw_utf8_comes_back(subject: str) -> None:
+    parsed = parse_message(f"Subject: {subject}\n\nbody".encode())
+    assert parsed.subject == " ".join(subject.split())
+
+
+@COMMON
 @given(st.text(max_size=40))
 def test_search_never_raises(typed: str) -> None:
     with tempfile.TemporaryDirectory() as folder, InboxStore(Path(folder) / "i.db") as store:

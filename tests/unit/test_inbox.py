@@ -109,6 +109,43 @@ def test_unknown_charset_falls_back_to_utf8() -> None:
     assert "charset" in parsed.problems
 
 
+def test_raw_utf8_headers_are_read_as_utf8() -> None:
+    # RFC 6532 allows raw UTF-8 in headers. compat32 hands such a header back as a
+    # Header object whose str() turned every non-ASCII byte into U+FFFD.
+    raw = (
+        "Subject: Grüße aus München\n"
+        "From: Jürgen Müller <jm@example.de>\n"
+        'To: 山田 <yamada@example.jp>, "राम" <ram@example.in>\n'
+        "X-Gmail-Labels: Inbox,खाता\n"
+        "\n"
+        "hallo\n"
+    ).encode()
+    parsed = parse_message(raw)
+    assert parsed.subject == "Grüße aus München"
+    assert (parsed.from_name, parsed.from_addr) == ("Jürgen Müller", "jm@example.de")
+    assert parsed.to_addrs == ["yamada@example.jp", "ram@example.in"]
+    assert parsed.gm_labels == ["Inbox", "खाता"]
+    assert parsed.problems == []
+
+
+def test_raw_8bit_headers_that_arent_utf8_are_read_as_windows_1252() -> None:
+    parsed = parse_message(b"Subject: caf\xe9 cr\xe8me \x93quoted\x94\n\nx")
+    assert parsed.subject == "café crème “quoted”"
+
+
+def test_attachment_names_in_each_encoding() -> None:
+    raw = (
+        "Content-Type: multipart/mixed; boundary=b\n\n"
+        '--b\nContent-Disposition: attachment; filename="résumé.pdf"\n\nxx\n'
+        "--b\nContent-Disposition: attachment; "
+        "filename*=utf-8''%E0%A4%B0%E0%A4%BE%E0%A4%AE.txt\n\nyy\n"
+        '--b\nContent-Type: application/pdf; name="=?utf-8?q?caf=C3=A9.pdf?="\n\nzz\n'
+        "--b--\n"
+    ).encode()
+    parsed = parse_message(raw)
+    assert [name for name, _ in parsed.attachments] == ["résumé.pdf", "राम.txt", "café.pdf"]
+
+
 def _nested(depth: int) -> bytes:
     head = b"From: a@example.com\nSubject: nested\nMIME-Version: 1.0\n"
     opening, closing = b"", b""
@@ -133,6 +170,13 @@ def test_nesting_deep_enough_to_break_the_parser_is_caught() -> None:
     assert parsed.problems == ["depth"]
     # With the default limits, the pre-count stops it first.
     assert parse_message(_nested(3000)).problems == ["parts"]
+
+
+def test_a_one_part_message_is_never_stopped_by_the_part_count() -> None:
+    # 3,000 lines that look like MIME boundaries, in a message that has no parts.
+    parsed = parse_message(b"Subject: log\n\n" + b"--x\n" * 3000)
+    assert parsed.text == "\n".join(["--x"] * 3000)
+    assert parsed.problems == []
 
 
 def test_too_many_parts_is_cut_and_noted() -> None:
