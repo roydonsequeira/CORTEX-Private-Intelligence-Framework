@@ -52,7 +52,9 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   as a Takeout-style mbox file, and `labels.json` with what each message is and
   the subscriptions, bills, threads waiting on a reply and newsletters never
   opened that the audit should find. The same seed gives the same bytes. Every
-  address and link is under `.example`. See `docs/design/demo-mailbox.md`.
+  address and link is under `.example`. Phishing and injected instructions carry
+  the dates and headers of the mail they imitate, and a test checks that no
+  header feature picks them out. See `docs/design/demo-mailbox.md`.
 
 ### Changed
 

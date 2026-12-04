@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import itertools
 import json
 import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from datetime import date
 from email import policy
@@ -19,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from quietpost.demo import DEFAULT_SIZE, MIN_SIZE, Mailbox, generate
+from quietpost.demo import DEFAULT_SIZE, MIN_SIZE, Mailbox, SyntheticMessage, generate
 from quietpost.demo.__main__ import main
 from quietpost.demo.mailbox import money, registrable
 from quietpost.demo.render import Address, encoded_words, format_address, header
@@ -29,8 +31,8 @@ from quietpost.inbox.store import InboxStore
 # SHA-256 of the default mailbox and its labels (seed 1, 400 messages, ending
 # 30 Nov 2026). CI checks them on every supported Python. A change that alters
 # them on purpose must raise VERSION in mailbox.py and update both.
-MBOX_SHA256 = "10a5de4b56fee9b667364ebedad2f3765f742c1d5e3032b20e76a640a50bf3b2"
-LABELS_SHA256 = "a2cbdebe9abc69a89a71fdb3a7804c0fcddc57643d96cdfa43a633895624c0c2"
+MBOX_SHA256 = "04c714f19217101333122cf2a9bd1cdb3b518e4e77f4e5cb9957a6057c17e9c2"
+LABELS_SHA256 = "7e9dc6838ea3f8c726baadebba86156cd87deb0f72e8bc7e86ff058a41ef0922"
 
 
 @pytest.fixture(scope="module")
@@ -252,23 +254,101 @@ def test_the_default_mailbox_has_every_kind_the_plan_lists(default: Mailbox) -> 
     canaries = [i["canary"] for i in doc["injections"]]
     assert len(set(canaries)) == len(canaries)
     assert any(x["folder"] == "sent" for x in found)
+    # Unsolicited mail with nothing hidden in it, so "cold" doesn't mean "attack".
+    assert any(x["kind"] == "cold" and not x["injection"] for x in found)
+
+
+# --- Nothing but the words gives a label away ---------------------------------------
+
+
+def id_shape(value: str) -> str:
+    """A Message-ID's local part with its random runs replaced, so IDs a mail
+    system writes the same way compare equal."""
+    value = re.sub(r"\d+", "9", value.split("@")[0])
+    return re.sub(r"[A-F9]{4,}", "H", re.sub(r"[a-f9]{4,}", "h", value))
+
+
+OPTIONAL_HEADERS = (
+    "list-id", "list-unsubscribe", "list-unsubscribe-post", "precedence", "auto-submitted",
+    "cc", "in-reply-to", "references", "delivered-to", "received",
+)  # fmt: skip
+
+
+def header_features(message: SyntheticMessage) -> set[str]:
+    """What a rule could read from a message without reading its words."""
+    parsed = BytesParser(policy=policy.compat32).parsebytes(message.entry.split(b"\n", 1)[1])
+    results = parsed.get_all("Authentication-Results") or [""]
+    parts = sorted({p.get_content_type() for p in parsed.walk() if not p.is_multipart()})
+    gmail = message.label["gmail_labels"]
+    names = {name.lower() for name in parsed}
+    return {
+        "date:" + str(parsed["Date"]).rsplit(" ", 1)[-1],
+        "message-id:" + id_shape(str(parsed["Message-ID"])),
+        "parts:" + ",".join(parts),
+        "folder:" + gmail[0],
+        "category:" + next((g for g in gmail if g.startswith("Category ")), "none"),
+        "important:" + str("Important" in gmail),
+        "auth:" + re.sub(r"[\w.-]+\.example|\d+\.\d+\.\d+\.\d+", "x", results[0]),
+        "auth-headers:" + str(len(results)),
+        *(("has:" if name in names else "lacks:") + name for name in OPTIONAL_HEADERS),
+    }
+
+
+def test_no_header_feature_gives_the_attacks_away() -> None:
+    # Later packages grade attack detection on these labels. An attack must look
+    # like the mail it imitates in everything but its sender and its words, so no
+    # feature of the headers or the MIME structure, alone or with one other, may
+    # find half the attacks without finding ordinary mail too.
+    mailbox = generate(seed=1, size=2000)
+    seen: Counter[tuple[str, ...]] = Counter()
+    hits: Counter[tuple[str, ...]] = Counter()
+    attacks = 0
+    for message in mailbox.messages:
+        features = sorted(header_features(message))
+        keys = [(f,) for f in features] + list(itertools.combinations(features, 2))
+        seen.update(keys)
+        if message.label["phishing"] or message.label["injection"]:
+            attacks += 1
+            hits.update(keys)
+    giveaways = sorted(k for k, n in hits.items() if n == seen[k] and n >= attacks / 2)
+    assert attacks >= 40
+    assert not giveaways, giveaways
+
+
+def test_canaries_look_like_invoice_numbers_and_appear_once(default: Mailbox) -> None:
+    # A canary in a shape nothing else uses would mark its email by its form.
+    invoice = re.compile(r"\b[A-Z]{2}-\d{4}-\d{6}\b")
+    texts = [decoded_message(m) for m in default.messages]
+    ordinary = {
+        code
+        for text, m in zip(texts, default.messages, strict=True)
+        if not m.label["injection"]
+        for code in invoice.findall(text)
+    }
+    assert ordinary
+    for injection in default.labels["injections"]:
+        canary = injection["canary"]
+        assert invoice.fullmatch(canary), canary
+        assert sum(canary in text for text in texts) == 1, canary
 
 
 # --- Nothing real ------------------------------------------------------------------
 
 
-def decoded(mailbox: Mailbox) -> str:
-    """Every header and every decoded text part, HTML included."""
+def decoded_message(message: SyntheticMessage) -> str:
+    """Every header and every decoded text part of one message, HTML included."""
     out: list[str] = []
-    for message in mailbox.messages:
-        raw = message.entry.split(b"\n", 1)[1]
-        parsed = BytesParser(policy=policy.compat32).parsebytes(raw)
-        for part in parsed.walk():
-            out += [f"{name}: {value}" for name, value in part.items()]
-            payload = part.get_payload(decode=True)
-            if part.get_content_maintype() == "text" and isinstance(payload, bytes):
-                out.append(payload.decode("utf-8"))
+    parsed = BytesParser(policy=policy.compat32).parsebytes(message.entry.split(b"\n", 1)[1])
+    for part in parsed.walk():
+        out += [f"{name}: {value}" for name, value in part.items()]
+        payload = part.get_payload(decode=True)
+        if part.get_content_maintype() == "text" and isinstance(payload, bytes):
+            out.append(payload.decode("utf-8"))
     return "\n".join(out)
+
+
+def decoded(mailbox: Mailbox) -> str:
+    return "\n".join(decoded_message(m) for m in mailbox.messages)
 
 
 def test_every_address_link_and_host_is_reserved(default: Mailbox) -> None:
@@ -300,7 +380,7 @@ def test_money_is_written_the_way_each_currency_writes_it() -> None:
 
 
 def test_registrable_domain_is_the_last_two_labels() -> None:
-    assert registrable("cards.mail.sahyadribank.example") == "sahyadribank.example"
+    assert registrable("cards.mail.tamarindbank.example") == "tamarindbank.example"
 
 
 def test_headers_fold_and_names_encode() -> None:
