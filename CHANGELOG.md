@@ -46,6 +46,15 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   skipped, the parser stops at 20 levels of MIME nesting or 500 parts, and at
   most 1 MB of text is kept. Nothing calls it yet: a command and a page come
   with the audit.
+- `quietpost.demo`: a synthetic mailbox for the demo, the tests and the evals,
+  with a label for every message. `python -m quietpost.demo --out DIR` writes a
+  year of mail for a made-up person (400 messages by default, any size from 250)
+  as a Takeout-style mbox file, and `labels.json` with what each message is and
+  the subscriptions, bills, threads waiting on a reply and newsletters never
+  opened that the audit should find. The same seed gives the same bytes. Every
+  address and link is under `.example`. Phishing and injected instructions carry
+  the dates and headers of the mail they imitate, and a test checks that no
+  header feature picks them out. See `docs/design/demo-mailbox.md`.
 
 ### Changed
 
@@ -59,6 +68,12 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Building the UI bundle on Windows put the pages' prefetch data in folders the
   browser never asked for, so each prefetch got a 404. Next.js keeps Windows
   path separators in those file names; the build now renames the files.
+- The mail store recorded the wrong sender when a display name was encoded
+  (RFC 2047) and held "<", "," or "@" once decoded. The parser decoded the whole
+  From, To or Cc value before splitting it into addresses, so an encoded name
+  that decodes to `Bank <billing@bank.example>,` in front of
+  `<attacker@evil.example>` was stored as sent by billing@bank.example. Names
+  are now decoded after the split. Nothing called the import yet.
 
 ## [2.0.0a1] - 2026-11-15
 
