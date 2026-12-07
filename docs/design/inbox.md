@@ -1,8 +1,9 @@
 # Design note: the inbox features
 
 Status: design, 26 Nov 2026. The `.mbox` import, the parser and the mail store
-are built (`src/quietpost/inbox/`, 3 Dec 2026), with no command or page that
-calls them yet; the rest isn't built.
+are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
+(`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)). No
+command or page calls them yet; the rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -33,11 +34,11 @@ folder, except the email chunks for Ask, which go into Chroma.
 
 | Data | Why it's kept |
 |---|---|
-| One row per message: where it came from (the `.mbox` file and byte offset, or the IMAP folder, its UIDVALIDITY and the UID), the Message-ID, thread, date, sender, recipients and subject, the list headers (`List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`), the receiving server's `Authentication-Results`, the size, and the names and sizes of attachments | Every analysis, and the link from each figure back to its email |
+| One row per message: where it came from (the `.mbox` file and byte offset, or the IMAP folder, its UIDVALIDITY and the UID), the Message-ID, thread, date, sender, recipients and subject, the list headers (`List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`) and `Auto-Submitted`, the `Authentication-Results` headers in order, up to 20, the size, and the names and sizes of attachments | Every analysis, and the link from each figure back to its email |
 | The message's text: the plain-text part, or the text of the HTML part with the markup removed | Search, the Reader, Ask, and showing the email |
 | A full-text index (SQLite FTS5) over sender, subject and text | Search and Ask |
 | Sync state: for each IMAP folder its UIDVALIDITY and the highest UID read, and for each `.mbox` file its path, size and the offset reached | Resuming an import or a sync without reading everything again |
-| Signals per message (bulk sender, replied to, lookalike domain, account email, text aimed at an AI) and the audit's results | The audit |
+| Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)), and the audit's results | The audit |
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
 | A copy of the public breach catalogue, with the date it was downloaded | Matching breaches on this machine |
 | The network ledger: one row per outbound connection (time, host, port, purpose). Each row holds the hash of the row before it, so an edit to an earlier row shows. | The Trust page |

@@ -60,6 +60,8 @@ class ParsedMessage:
     list_unsubscribe_post: str = ""
     list_id: str = ""
     precedence: str = ""
+    # RFC 3834: "auto-generated" or "auto-replied" on mail no person wrote.
+    auto_submitted: str = ""
     auth_results: list[str] = field(default_factory=list)
     attachments: list[tuple[str, int]] = field(default_factory=list)
     text: str = ""
@@ -223,6 +225,7 @@ def _read_headers(message: Message, parsed: ParsedMessage) -> None:
     parsed.list_unsubscribe_post = _header(message, "List-Unsubscribe-Post", parsed)
     parsed.list_id = _header(message, "List-Id", parsed)
     parsed.precedence = _header(message, "Precedence", parsed)
+    parsed.auto_submitted = _header(message, "Auto-Submitted", parsed)
     parsed.auth_results = [
         _decode(v, parsed) for v in (message.get_all("Authentication-Results") or [])
     ][:20]

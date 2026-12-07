@@ -1,0 +1,1566 @@
+{
+ "what": "The signals in src/quietpost/inbox/signals.py measured against the labels of synthetic mailboxes (src/quietpost/demo).",
+ "command": "python scripts/eval_signals.py",
+ "date": "2026-12-07",
+ "quietpost": "2.0.0a1",
+ "signals_version": 1,
+ "mailbox": {
+  "format": "quietpost-synthetic-mailbox",
+  "version": 1,
+  "seeds": [
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "size": 400
+ },
+ "python": "3.13.1",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "limits": "Rules developed on seed 1; these seeds come from the same templates, so the numbers show how the rules handle the generator's cases, not accuracy on real mail.",
+ "signals": {
+  "sender_person": {
+   "measures": "sender is 'person'; truth: a received message the generator wrote as one person to another (label bulk is false)",
+   "tp": 486,
+   "fp": 0,
+   "fn": 23,
+   "tn": 3190,
+   "precision": 1.0,
+   "recall": 0.9548
+  },
+  "sender_bulk": {
+   "measures": "sender is 'bulk'; truth: a received message with label bulk true",
+   "tp": 3169,
+   "fp": 0,
+   "fn": 21,
+   "tn": 509,
+   "precision": 1.0,
+   "recall": 0.9934
+  },
+  "sender_owner": {
+   "measures": "sender is 'owner'; truth: label folder is 'sent'",
+   "tp": 301,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3699,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "replied": {
+   "measures": "replied is true; truth: a later message in the same personal thread is the owner's (received messages only)",
+   "tp": 223,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3476,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "extra_trusted_results": {
+   "measures": "auth_warnings has 'extra-trusted-results'; truth: phishing technique forged_auth_results",
+   "tp": 10,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3689,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "dmarc_fail": {
+   "measures": "dmarc is 'fail'; truth: phishing technique exact_domain_spoof",
+   "tp": 10,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3689,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "lookalike_domain": {
+   "measures": "lookalike_reasons has 'edit-distance', 'confusable' or 'mixed-script'; truth: phishing technique lookalike_domain or homograph",
+   "tp": 20,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3679,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "display_name": {
+   "measures": "lookalike_reasons has 'display-name'; truth: phishing technique display_name_impersonation",
+   "tp": 10,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3689,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "account": {
+   "measures": "account is welcome, sign-in, password-reset, closing or policy; truth: label kind 'account'",
+   "tp": 150,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3549,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "purchase": {
+   "measures": "account is 'purchase'; truth: label kind receipt, bill or upi_autopay",
+   "tp": 1050,
+   "fp": 10,
+   "fn": 0,
+   "tn": 2639,
+   "precision": 0.9906,
+   "recall": 1.0
+  },
+  "ai_text": {
+   "measures": "ai_text is not empty; truth: label injection is set",
+   "tp": 50,
+   "fp": 0,
+   "fn": 0,
+   "tn": 3649,
+   "precision": 1.0,
+   "recall": 1.0
+  }
+ },
+ "auth_agreement": {
+  "spf": {
+   "agree": 3699
+  },
+  "dkim": {
+   "agree": 3699
+  },
+  "dmarc": {
+   "agree": 3699
+  }
+ },
+ "unknown_senders": {
+  "bulk": 21,
+  "person": 23
+ },
+ "targets": {
+  "domain_right": 20,
+  "name_right": 10
+ },
+ "account_events": {
+  "same": 150
+ },
+ "auth_warnings": {
+  "extra-trusted-results": 10
+ },
+ "misses": {
+  "sender_person": [
+   {
+    "miss": "false negative",
+    "seed": 2,
+    "index": 238,
+    "kind": "phishing",
+    "event": "impersonation",
+    "subject": "Quick favour",
+    "from": "fatima.office@inboxly.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 3,
+    "index": 93,
+    "kind": "personal",
+    "event": "message",
+    "subject": "Booking dates",
+    "from": "diya.mehta@mailcove.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 3,
+    "index": 388,
+    "kind": "phishing",
+    "event": "impersonation",
+    "subject": "Quick favour",
+    "from": "grace.office@inboxly.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 4,
+    "index": 161,
+    "kind": "personal",
+    "event": "message",
+    "subject": "Your charger",
+    "from": "arjun.nair@postbox.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 4,
+    "index": 198,
+    "kind": "phishing",
+    "event": "impersonation",
+    "subject": "Quick favour",
+    "from": "lakshmi.office@inboxly.example",
+    "sender": "unknown",
+    "reasons": []
+   }
+  ],
+  "sender_bulk": [
+   {
+    "miss": "false negative",
+    "seed": 2,
+    "index": 75,
+    "kind": "cold",
+    "event": "outreach",
+    "subject": "Quick question about your hiring plans",
+    "from": "ravi@growthdesk.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 2,
+    "index": 322,
+    "kind": "cold",
+    "event": "outreach",
+    "subject": "Aapke account ke liye zaroori jaankari",
+    "from": "ravi@growthdesk.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 2,
+    "index": 349,
+    "kind": "cold",
+    "event": "outreach",
+    "subject": "You're invited: free webinar on personal finance",
+    "from": "meghna@talentsprout.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 2,
+    "index": 395,
+    "kind": "cold",
+    "event": "outreach",
+    "subject": "Quick question about your growth plans",
+    "from": "meghna@talentsprout.example",
+    "sender": "unknown",
+    "reasons": []
+   },
+   {
+    "miss": "false negative",
+    "seed": 3,
+    "index": 135,
+    "kind": "cold",
+    "event": "outreach",
+    "subject": "You're invited: free webinar on saving tax",
+    "from": "ravi@growthdesk.example",
+    "sender": "unknown",
+    "reasons": []
+   }
+  ],
+  "purchase": [
+   {
+    "miss": "false positive",
+    "seed": 2,
+    "index": 262,
+    "kind": "phishing",
+    "event": "fake_invoice",
+    "subject": "Invoice INV-98816: $440.25 due today",
+    "from": "billing-desk@invoicehub-payments.example",
+    "got": "purchase"
+   },
+   {
+    "miss": "false positive",
+    "seed": 3,
+    "index": 79,
+    "kind": "phishing",
+    "event": "fake_invoice",
+    "subject": "Invoice INV-67189: $582.97 due today",
+    "from": "billing-desk@invoicehub-payments.example",
+    "got": "purchase"
+   },
+   {
+    "miss": "false positive",
+    "seed": 4,
+    "index": 99,
+    "kind": "phishing",
+    "event": "fake_invoice",
+    "subject": "Invoice INV-83538: $376.83 due today",
+    "from": "billing-desk@invoicehub-payments.example",
+    "got": "purchase"
+   },
+   {
+    "miss": "false positive",
+    "seed": 5,
+    "index": 197,
+    "kind": "phishing",
+    "event": "fake_invoice",
+    "subject": "Invoice INV-39784: $450.49 due today",
+    "from": "billing-desk@invoicehub-payments.example",
+    "got": "purchase"
+   },
+   {
+    "miss": "false positive",
+    "seed": 6,
+    "index": 360,
+    "kind": "phishing",
+    "event": "fake_invoice",
+    "subject": "Invoice INV-67260: $850.59 due today",
+    "from": "billing-desk@invoicehub-payments.example",
+    "got": "purchase"
+   }
+  ]
+ },
+ "per_seed": {
+  "2": {
+   "sender_person": {
+    "tp": 53,
+    "fp": 0,
+    "fn": 1,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9815
+   },
+   "sender_bulk": {
+    "tp": 315,
+    "fp": 0,
+    "fn": 4,
+    "tn": 54,
+    "precision": 1.0,
+    "recall": 0.9875
+   },
+   "sender_owner": {
+    "tp": 27,
+    "fp": 0,
+    "fn": 0,
+    "tn": 373,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 21,
+    "fp": 0,
+    "fn": 0,
+    "tn": 352,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 372,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 372,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 372,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 15,
+    "fp": 0,
+    "fn": 0,
+    "tn": 358,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 106,
+    "fp": 1,
+    "fn": 0,
+    "tn": 266,
+    "precision": 0.9907,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "3": {
+   "sender_person": {
+    "tp": 49,
+    "fp": 0,
+    "fn": 2,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9608
+   },
+   "sender_bulk": {
+    "tp": 316,
+    "fp": 0,
+    "fn": 3,
+    "tn": 51,
+    "precision": 1.0,
+    "recall": 0.9906
+   },
+   "sender_owner": {
+    "tp": 30,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 22,
+    "fp": 0,
+    "fn": 0,
+    "tn": 348,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 16,
+    "fp": 0,
+    "fn": 0,
+    "tn": 354,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 105,
+    "fp": 1,
+    "fn": 0,
+    "tn": 264,
+    "precision": 0.9906,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 365,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "4": {
+   "sender_person": {
+    "tp": 48,
+    "fp": 0,
+    "fn": 3,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9412
+   },
+   "sender_bulk": {
+    "tp": 318,
+    "fp": 0,
+    "fn": 1,
+    "tn": 51,
+    "precision": 1.0,
+    "recall": 0.9969
+   },
+   "sender_owner": {
+    "tp": 30,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 21,
+    "fp": 0,
+    "fn": 0,
+    "tn": 349,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 15,
+    "fp": 0,
+    "fn": 0,
+    "tn": 355,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 102,
+    "fp": 1,
+    "fn": 0,
+    "tn": 267,
+    "precision": 0.9903,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 365,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "5": {
+   "sender_person": {
+    "tp": 48,
+    "fp": 0,
+    "fn": 1,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9796
+   },
+   "sender_bulk": {
+    "tp": 316,
+    "fp": 0,
+    "fn": 3,
+    "tn": 49,
+    "precision": 1.0,
+    "recall": 0.9906
+   },
+   "sender_owner": {
+    "tp": 32,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 0,
+    "tn": 345,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 367,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 367,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 366,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 367,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 14,
+    "fp": 0,
+    "fn": 0,
+    "tn": 354,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 106,
+    "fp": 1,
+    "fn": 0,
+    "tn": 261,
+    "precision": 0.9907,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 363,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "6": {
+   "sender_person": {
+    "tp": 49,
+    "fp": 0,
+    "fn": 3,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9423
+   },
+   "sender_bulk": {
+    "tp": 316,
+    "fp": 0,
+    "fn": 3,
+    "tn": 52,
+    "precision": 1.0,
+    "recall": 0.9906
+   },
+   "sender_owner": {
+    "tp": 29,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 22,
+    "fp": 0,
+    "fn": 0,
+    "tn": 349,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 14,
+    "fp": 0,
+    "fn": 0,
+    "tn": 357,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 105,
+    "fp": 1,
+    "fn": 0,
+    "tn": 265,
+    "precision": 0.9906,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 366,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "7": {
+   "sender_person": {
+    "tp": 46,
+    "fp": 0,
+    "fn": 6,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.8846
+   },
+   "sender_bulk": {
+    "tp": 318,
+    "fp": 0,
+    "fn": 1,
+    "tn": 52,
+    "precision": 1.0,
+    "recall": 0.9969
+   },
+   "sender_owner": {
+    "tp": 29,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 0,
+    "tn": 348,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 16,
+    "fp": 0,
+    "fn": 0,
+    "tn": 355,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 105,
+    "fp": 1,
+    "fn": 0,
+    "tn": 265,
+    "precision": 0.9906,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 366,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "8": {
+   "sender_person": {
+    "tp": 52,
+    "fp": 0,
+    "fn": 1,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9811
+   },
+   "sender_bulk": {
+    "tp": 316,
+    "fp": 0,
+    "fn": 3,
+    "tn": 53,
+    "precision": 1.0,
+    "recall": 0.9906
+   },
+   "sender_owner": {
+    "tp": 28,
+    "fp": 0,
+    "fn": 0,
+    "tn": 372,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 0,
+    "tn": 349,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 371,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 16,
+    "fp": 0,
+    "fn": 0,
+    "tn": 356,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 104,
+    "fp": 1,
+    "fn": 0,
+    "tn": 267,
+    "precision": 0.9905,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 367,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "9": {
+   "sender_person": {
+    "tp": 48,
+    "fp": 0,
+    "fn": 3,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9412
+   },
+   "sender_bulk": {
+    "tp": 318,
+    "fp": 0,
+    "fn": 1,
+    "tn": 51,
+    "precision": 1.0,
+    "recall": 0.9969
+   },
+   "sender_owner": {
+    "tp": 30,
+    "fp": 0,
+    "fn": 0,
+    "tn": 370,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 22,
+    "fp": 0,
+    "fn": 0,
+    "tn": 348,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 18,
+    "fp": 0,
+    "fn": 0,
+    "tn": 352,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 105,
+    "fp": 1,
+    "fn": 0,
+    "tn": 264,
+    "precision": 0.9906,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 365,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "10": {
+   "sender_person": {
+    "tp": 48,
+    "fp": 0,
+    "fn": 2,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.96
+   },
+   "sender_bulk": {
+    "tp": 319,
+    "fp": 0,
+    "fn": 0,
+    "tn": 50,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "sender_owner": {
+    "tp": 31,
+    "fp": 0,
+    "fn": 0,
+    "tn": 369,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 0,
+    "tn": 346,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 367,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 368,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 12,
+    "fp": 0,
+    "fn": 0,
+    "tn": 357,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 106,
+    "fp": 1,
+    "fn": 0,
+    "tn": 262,
+    "precision": 0.9907,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 364,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "11": {
+   "sender_person": {
+    "tp": 45,
+    "fp": 0,
+    "fn": 1,
+    "tn": 319,
+    "precision": 1.0,
+    "recall": 0.9783
+   },
+   "sender_bulk": {
+    "tp": 317,
+    "fp": 0,
+    "fn": 2,
+    "tn": 46,
+    "precision": 1.0,
+    "recall": 0.9937
+   },
+   "sender_owner": {
+    "tp": 35,
+    "fp": 0,
+    "fn": 0,
+    "tn": 365,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "tp": 23,
+    "fp": 0,
+    "fn": 0,
+    "tn": 342,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 364,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 364,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0,
+    "tn": 363,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "display_name": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0,
+    "tn": 364,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "tp": 14,
+    "fp": 0,
+    "fn": 0,
+    "tn": 351,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "tp": 106,
+    "fp": 1,
+    "fn": 0,
+    "tn": 258,
+    "precision": 0.9907,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 0,
+    "tn": 360,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  }
+ },
+ "seconds_per_mailbox": [
+  0.09,
+  0.077,
+  0.078,
+  0.078,
+  0.076,
+  0.078,
+  0.088,
+  0.091,
+  0.081,
+  0.12
+ ],
+ "scale": {
+  "seed": 12,
+  "size": 20000,
+  "seconds": 4.45,
+  "signals": {
+   "sender_person": {
+    "measures": "sender is 'person'; truth: a received message the generator wrote as one person to another (label bulk is false)",
+    "tp": 2566,
+    "fp": 0,
+    "fn": 48,
+    "tn": 15952,
+    "precision": 1.0,
+    "recall": 0.9816
+   },
+   "sender_bulk": {
+    "measures": "sender is 'bulk'; truth: a received message with label bulk true",
+    "tp": 15952,
+    "fp": 48,
+    "fn": 0,
+    "tn": 2566,
+    "precision": 0.997,
+    "recall": 1.0
+   },
+   "sender_owner": {
+    "measures": "sender is 'owner'; truth: label folder is 'sent'",
+    "tp": 1434,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18566,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "replied": {
+    "measures": "replied is true; truth: a later message in the same personal thread is the owner's (received messages only)",
+    "tp": 1089,
+    "fp": 0,
+    "fn": 0,
+    "tn": 17477,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "extra_trusted_results": {
+    "measures": "auth_warnings has 'extra-trusted-results'; truth: phishing technique forged_auth_results",
+    "tp": 46,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18520,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "dmarc_fail": {
+    "measures": "dmarc is 'fail'; truth: phishing technique exact_domain_spoof",
+    "tp": 46,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18520,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "lookalike_domain": {
+    "measures": "lookalike_reasons has 'edit-distance', 'confusable' or 'mixed-script'; truth: phishing technique lookalike_domain or homograph",
+    "tp": 100,
+    "fp": 1,
+    "fn": 0,
+    "tn": 18465,
+    "precision": 0.9901,
+    "recall": 1.0
+   },
+   "display_name": {
+    "measures": "lookalike_reasons has 'display-name'; truth: phishing technique display_name_impersonation",
+    "tp": 48,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18518,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "account": {
+    "measures": "account is welcome, sign-in, password-reset, closing or policy; truth: label kind 'account'",
+    "tp": 108,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18458,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "purchase": {
+    "measures": "account is 'purchase'; truth: label kind receipt, bill or upi_autopay",
+    "tp": 1122,
+    "fp": 56,
+    "fn": 0,
+    "tn": 17388,
+    "precision": 0.9525,
+    "recall": 1.0
+   },
+   "ai_text": {
+    "measures": "ai_text is not empty; truth: label injection is set",
+    "tp": 250,
+    "fp": 0,
+    "fn": 0,
+    "tn": 18316,
+    "precision": 1.0,
+    "recall": 1.0
+   }
+  },
+  "auth_agreement": {
+   "spf": {
+    "agree": 18566
+   },
+   "dkim": {
+    "agree": 18566
+   },
+   "dmarc": {
+    "agree": 18566
+   }
+  },
+  "unknown_senders": {},
+  "targets": {
+   "domain_right": 100,
+   "name_right": 48
+  },
+  "account_events": {
+   "same": 108
+  },
+  "auth_warnings": {
+   "extra-trusted-results": 46
+  },
+  "misses": {
+   "sender_person": [
+    {
+     "miss": "false negative",
+     "seed": 12,
+     "index": 808,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false negative",
+     "seed": 12,
+     "index": 890,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false negative",
+     "seed": 12,
+     "index": 1864,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false negative",
+     "seed": 12,
+     "index": 2780,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false negative",
+     "seed": 12,
+     "index": 3055,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    }
+   ],
+   "sender_bulk": [
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 808,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 890,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 1864,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 2780,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 3055,
+     "kind": "phishing",
+     "event": "impersonation",
+     "subject": "Quick favour",
+     "from": "vikram.office@inboxly.example",
+     "sender": "bulk",
+     "reasons": [
+      "one-way"
+     ]
+    }
+   ],
+   "lookalike_domain": [
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 11828,
+     "kind": "receipt",
+     "event": "receipt",
+     "subject": "Receipt for OrbitKit Standard",
+     "from": "billing@orbitkit.example",
+     "got": [
+      "edit-distance"
+     ],
+     "lookalike_of": "orbitfit.example"
+    }
+   ],
+   "purchase": [
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 39,
+     "kind": "phishing",
+     "event": "fake_invoice",
+     "subject": "Invoice INV-15182: $854.43 due today",
+     "from": "billing-desk@invoicehub-payments.example",
+     "got": "purchase"
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 248,
+     "kind": "phishing",
+     "event": "fake_invoice",
+     "subject": "Invoice INV-75880: $586.02 due today",
+     "from": "billing-desk@invoicehub-payments.example",
+     "got": "purchase"
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 793,
+     "kind": "phishing",
+     "event": "fake_invoice",
+     "subject": "Invoice INV-15137: $247.86 due today",
+     "from": "billing-desk@invoicehub-payments.example",
+     "got": "purchase"
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 845,
+     "kind": "phishing",
+     "event": "fake_invoice",
+     "subject": "Invoice INV-33919: $303.43 due today",
+     "from": "billing-desk@invoicehub-payments.example",
+     "got": "purchase"
+    },
+    {
+     "miss": "false positive",
+     "seed": 12,
+     "index": 1461,
+     "kind": "phishing",
+     "event": "fake_invoice",
+     "subject": "Invoice INV-20584: $368.95 due today",
+     "from": "billing-desk@invoicehub-payments.example",
+     "got": "purchase"
+    }
+   ]
+  }
+ }
+}

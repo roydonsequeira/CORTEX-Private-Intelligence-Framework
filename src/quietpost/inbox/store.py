@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -17,7 +18,7 @@ from typing import Any
 
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS messages (
   list_unsubscribe_post TEXT NOT NULL,
   list_id TEXT NOT NULL,
   precedence TEXT NOT NULL,
+  auto_submitted TEXT NOT NULL DEFAULT '',
   auth_results TEXT NOT NULL,
   size INTEGER NOT NULL,
   attachments TEXT NOT NULL,
@@ -89,6 +91,25 @@ CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
   INSERT INTO messages_fts(messages_fts, rowid, from_name, from_addr, subject, text)
   VALUES ('delete', old.id, old.from_name, old.from_addr, old.subject, old.text);
 END;
+
+-- What plain code finds in each message (inbox/signals.py). Some signals depend
+-- on the whole mailbox, such as whether the owner replied, so all of them are
+-- computed again after an import. Lists are JSON arrays of reason names.
+CREATE TABLE IF NOT EXISTS signals (
+  message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  sender TEXT NOT NULL,
+  sender_reasons TEXT NOT NULL,
+  replied INTEGER,
+  spf TEXT NOT NULL,
+  dkim TEXT NOT NULL,
+  dmarc TEXT NOT NULL,
+  auth_warnings TEXT NOT NULL,
+  lookalike_of TEXT NOT NULL,
+  lookalike_reasons TEXT NOT NULL,
+  account TEXT NOT NULL,
+  ai_text TEXT NOT NULL
+);
 """
 
 
@@ -149,6 +170,13 @@ class InboxStore:
                 f"this one reads schema {SCHEMA_VERSION}."
             )
         with self._db:
+            # Schema 1 (R1-2) had no auto_submitted column. Its messages keep ""
+            # there; importing the file into a new store fills it.
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(messages)")}
+            if columns and "auto_submitted" not in columns:
+                self._db.execute(
+                    "ALTER TABLE messages ADD COLUMN auto_submitted TEXT NOT NULL DEFAULT ''"
+                )
             self._db.executescript(_SCHEMA)
             self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
@@ -238,8 +266,9 @@ class InboxStore:
               source_id, source_offset, message_id, in_reply_to, refs, gm_thread_id,
               gm_labels, date, date_raw, from_name, from_addr, to_addrs, cc_addrs,
               subject, list_unsubscribe, list_unsubscribe_post, list_id, precedence,
-              auth_results, size, attachments, text, text_source, text_truncated, problems
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              auto_submitted, auth_results, size, attachments, text, text_source,
+              text_truncated, problems
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 source_id,
@@ -260,6 +289,7 @@ class InboxStore:
                 message.list_unsubscribe_post,
                 message.list_id,
                 message.precedence,
+                message.auto_submitted,
                 _json(message.auth_results),
                 message.size,
                 _json(message.attachments),
@@ -331,6 +361,117 @@ class InboxStore:
             )
             for row in rows
         ]
+
+    def iter_messages(self, columns: tuple[str, ...]) -> Iterator[dict[str, Any]]:
+        """Every message's `columns`, in the order they were stored, one at a time.
+
+        List fields come back decoded. `id` is always included.
+        """
+        unknown = set(columns) - _COLUMNS
+        if unknown:
+            raise ValueError(f"no such message columns: {sorted(unknown)}")
+        names = ["id", *(c for c in columns if c != "id")]
+        # Rows are fetched as the caller asks for them, so memory stays near one
+        # message. Don't write through this store until the loop ends.
+        cursor = self._db.execute(f"SELECT {', '.join(names)} FROM messages ORDER BY id")
+        try:
+            for row in cursor:
+                found = dict(row)
+                for name in _JSON_COLUMNS & found.keys():
+                    found[name] = json.loads(found[name])
+                yield found
+        finally:
+            cursor.close()
+
+    # --- Signals --------------------------------------------------------------
+
+    def replace_signals(self, rows: Iterable[dict[str, Any]]) -> int:
+        """Replace every stored signal with `rows`, in one transaction. Commits.
+
+        Each row holds the columns of the signals table; list values are stored as
+        JSON. Returns the number of rows written.
+        """
+        written = 0
+        with self._db:
+            self._db.execute("DELETE FROM signals")
+            for row in rows:
+                values = [
+                    _json(row[name]) if name in _SIGNAL_LISTS else row[name]
+                    for name in _SIGNAL_COLUMNS
+                ]
+                self._db.execute(
+                    f"INSERT INTO signals ({', '.join(_SIGNAL_COLUMNS)}) "
+                    f"VALUES ({', '.join('?' * len(_SIGNAL_COLUMNS))})",
+                    values,
+                )
+                written += 1
+        return written
+
+    def get_signals(self, message_id: int) -> dict[str, Any] | None:
+        """The signals stored for one message, with list fields decoded."""
+        row = self._db.execute(
+            "SELECT * FROM signals WHERE message_id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        found = dict(row)
+        for name in _SIGNAL_LISTS:
+            found[name] = json.loads(found[name])
+        if found["replied"] is not None:
+            found["replied"] = bool(found["replied"])
+        return found
+
+
+_COLUMNS = frozenset(
+    {
+        "id",
+        "source_id",
+        "source_offset",
+        "message_id",
+        "in_reply_to",
+        "refs",
+        "gm_thread_id",
+        "gm_labels",
+        "date",
+        "date_raw",
+        "from_name",
+        "from_addr",
+        "to_addrs",
+        "cc_addrs",
+        "subject",
+        "list_unsubscribe",
+        "list_unsubscribe_post",
+        "list_id",
+        "precedence",
+        "auto_submitted",
+        "auth_results",
+        "size",
+        "attachments",
+        "text",
+        "text_source",
+        "text_truncated",
+        "problems",
+    }
+)
+_JSON_COLUMNS = frozenset(
+    {"gm_labels", "to_addrs", "cc_addrs", "auth_results", "attachments", "problems"}
+)
+_SIGNAL_COLUMNS = (
+    "message_id",
+    "version",
+    "sender",
+    "sender_reasons",
+    "replied",
+    "spf",
+    "dkim",
+    "dmarc",
+    "auth_warnings",
+    "lookalike_of",
+    "lookalike_reasons",
+    "account",
+    "ai_text",
+)
+_SIGNAL_LISTS = frozenset({"sender_reasons", "auth_warnings", "lookalike_reasons", "ai_text"})
 
 
 def _json(value: object) -> str:

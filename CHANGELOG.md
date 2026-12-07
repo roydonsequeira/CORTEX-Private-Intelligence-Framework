@@ -55,6 +55,18 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   address and link is under `.example`. Phishing and injected instructions carry
   the dates and headers of the mail they imitate, and a test checks that no
   header feature picks them out. See `docs/design/demo-mailbox.md`.
+- `quietpost.inbox.signals`: what plain code finds in each stored message, with
+  no model and no network. It says whether a person you write to or a mailing
+  system sent it, whether you replied, what the receiving server's SPF, DKIM
+  and DMARC checks found, and whether the sender added a results header of its
+  own. It flags a domain one letter off a domain you know or spelled with
+  letters from another script, a contact's name on a stranger's address, account
+  and purchase emails, and text that gives orders to an AI. The results are kept
+  in the mail store, which now also keeps each message's `Auto-Submitted` header
+  (schema 2; a schema 1 store gains the column, empty for mail already
+  imported). `evidence/signals.json`, written by `scripts/eval_signals.py`,
+  measures each signal against the synthetic mailbox's labels. Nothing calls it
+  yet: the audit will. See `docs/design/signals.md`.
 
 ### Changed
 
