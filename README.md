@@ -333,9 +333,10 @@ Open work is tracked in [issues](https://github.com/roydonsequeira/CORTEX-Privat
 ## Further reading
 
 - [Architecture decisions](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/docs/architecture-decisions): why not LangChain, why ChromaDB, why SSE, why LATS, and for the inbox features a read-only mailbox, no tools for a model reading email, and encryption at rest.
-- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. Not built yet.
+- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store and the signals are built; no command or page uses them yet.
 - [Design note for the interface](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/ui.md): the pages, the colours, type and motion, and how text from an email is kept apart from Quietpost's own words. Not built yet.
 - [Design note for the synthetic mailbox](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/demo-mailbox.md): a labelled year of made-up mail from a seed, for the demo, the tests and the evals.
+- [Design note for the signals](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/signals.md): what plain code finds in each message, how each rule was measured, and where it fails.
 - [Live battery](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/evals/live_battery): the cases, how to run them on isolated data, and the results for each release.
 - [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md): every fix, with the failure that prompted it.
 - [RELEASING.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/RELEASING.md): how a release is built, checked and published to PyPI with signed attestations.
