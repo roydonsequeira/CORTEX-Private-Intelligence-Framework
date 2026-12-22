@@ -8,7 +8,7 @@ The audit builds on these (docs/design/inbox.md). For each message they say:
 - what the receiving server's SPF, DKIM and DMARC checks found, and whether the
   message carries a results header that the sender added;
 - whether the sender's domain imitates a domain the owner knows, or its name
-  copies one of the owner's contacts;
+  copies one of the owner's contacts or shows the owner's own address;
 - whether it is an account email (a welcome, a sign-in, a password reset, a
   closing notice, a policy change) or a purchase (a receipt, a bill, a debit);
 - whether its text gives orders to an AI.
@@ -30,14 +30,22 @@ from typing import Any
 from quietpost.inbox.store import InboxStore
 
 # Raised whenever a rule changes what it finds; stored with every row.
-VERSION = 1
+VERSION = 2
 
-# A received message whose sender sent at least this many, with no mail from the
-# owner to that address, is from a mailing system.
+# A sender with at least this many messages, to whom the owner never wrote, is a
+# mailing system, unless its mail looks like a person's (see _sender).
 ONE_WAY_MESSAGES = 3
+# Mail to more people than this is an announcement, whoever sent it.
+LARGE_GROUP = 20
+# A mailing system neither replies nor forwards. A sender is taken for a person when
+# one in this many of their messages, or more, has a subject that says "Re:" or "Fw:".
+CONVERSATION_SHARE = 10
 # A domain is established once this many of its messages passed DMARC (or DKIM,
 # where the domain publishes no DMARC record), or once the owner writes to it.
 ESTABLISHED_MESSAGES = 3
+# A receiving server that hasn't written its results on half of all the mail counts once
+# it has on half of the latest, with at least this many messages to show it.
+RECENT_RESULTS = 20
 # Shorter domain names differ by one character too often to call that a lookalike.
 MIN_LOOKALIKE_NAME = 5
 
@@ -59,6 +67,20 @@ def registrable_domain(domain: str) -> str:
     if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
         return ".".join(labels[-3:])
     return ".".join(labels[-2:])
+
+
+# Mail providers whose domain says nothing about who is writing: anyone can open an
+# address there, and its mail passes DMARC. Compared without the suffix, so yahoo
+# covers yahoo.co.in.
+_MAIL_PROVIDERS = frozenset(
+    {
+        "126", "163", "aol", "att", "bellsouth", "btinternet", "comcast", "cox", "earthlink",
+        "fastmail", "free", "gmail", "gmx", "googlemail", "hey", "hotmail", "icloud", "laposte",
+        "libero", "live", "mac", "mail", "me", "msn", "naver", "orange", "outlook", "pm", "proton",
+        "protonmail", "qq", "rediffmail", "rocketmail", "sbcglobal", "t-online", "tuta",
+        "tutanota", "verizon", "web", "yahoo", "yandex", "ymail", "zoho", "zohomail",
+    }
+)  # fmt: skip
 
 
 def _domain(address: str) -> str:
@@ -298,7 +320,26 @@ def _name_key(name: str) -> str:
     return " ".join(words) if len("".join(words)) >= 4 else ""
 
 
+def _owner_pattern(owner: Iterable[str]) -> re.Pattern[str] | None:
+    """Finds the owner's address, or their organisation's domain, in a display name.
+    A mail provider's domain belongs to all its users, so there only the whole
+    address counts."""
+    own = sorted(owner)
+    domains = {registrable_domain(_domain(a)) for a in own}
+    shown = own + sorted(d for d in domains if d and _name_part(d) not in _MAIL_PROVIDERS)
+    if not shown:
+        return None
+    names = "|".join(re.escape(_fold(text)) for text in shown)
+    return re.compile(rf"(?<![\w-])(?:{names})(?![\w-]|\.\w)")
+
+
 # --- Account emails ------------------------------------------------------------
+
+# "Re:" and "Fw:", with their forms in a few other languages, after any "[tag]".
+_CONVERSATION = re.compile(
+    r"\s{0,20}(?:\[[^\]]{0,40}\]\s{0,5}){0,3}(?:re|fwd?|aw|wg|sv|vs|tr|rv)\s{0,3}(?:\[\d{1,3}\])?\s{0,3}:",
+    re.IGNORECASE,
+)
 
 # Matched against the subject only: a body's footer often names a privacy policy
 # or a password, and a subject says what the email is for.
@@ -322,13 +363,16 @@ _ACCOUNT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "closing",
         re.compile(
             r"\baccount (?:will be|has been|is being|is going to be) (?:closed|deleted|deactivated"
-            r"|suspended|disabled)\b|\binactiv(?:e|ity)\b|\bhaven'?t (?:signed|logged) in\b"
+            r"|suspended|disabled)\b|\bhaven'?t (?:signed|logged) in\b"
+            r"|\byour\b.{0,60}\binactiv(?:e|ity)\b|\bbeen inactive\b"
+            r"|\b(?:account|due to) inactivity\b|\baccount (?:is|will be) (?:now )?inactive\b"
         ),
     ),
     (
         "welcome",
         re.compile(
-            r"\bwelcome (?:to|aboard)\b|\baccount (?:is ready|has been created|is set up)\b"
+            r"\bwelcome (?:to|aboard)\b(?!.{0,80}\b(?:meeting|conference|call|session|webinar)\b)"
+            r"|\baccount (?:is ready|has been created|is set up)\b"
             r"|\b(?:verify|confirm) your (?:email|e-mail|account)\b|\bactivate your account\b"
         ),
     ),
@@ -344,10 +388,20 @@ _ACCOUNT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "purchase",
         re.compile(
-            r"\b(?:receipt|invoice|statement|e-?bill|debited|debit of|auto-?pay|mandate)\b"
+            r"\b(?:e-?)?invoice\b|\be-?bill\b|\b(?:debited|debit of|auto-?pay)\b"
+            r"|\bmandate (?:created|registered|activated|approved|cancelled|revoked)\b"
+            # Not a mail client's return receipt, the receipt of a fax, or a gas
+            # pipeline's receipt point.
+            r"|(?<!return )(?<!read )(?<!delivery )\breceipt\b"
+            r"(?! (?:of (?!(?:your )?payment\b)|points?\b|confirmation\b))"
+            r"|\bstatement of account\b|\bstatement is (?:now )?(?:ready|available|online)\b"
+            r"|\be-?statement\b|\byour\b.{0,60}\bstatement\b"
+            r"|\b(?:account|bank|billing|card|credit|brokerage|monthly|quarterly|mini)[ -]statement\b"
+            r"|\bstatement for\b.{0,40}\b(?:account|card)\b"
             r"|\border\b.{0,30}\b(?:confirmed|placed|received)\b"
             r"|\bpayment (?:received|successful|confirmed|confirmation)\b"
-            r"|\b(?:your|the) (?:\w+ ){0,5}bill\b"
+            r"|(?<!lower )(?<!cut )(?<!reduce )(?<!slash )(?<!save on )\byour (?:\w+ ){0,5}bill\b"
+            r"|\bbill (?:is )?(?:due|overdue|ready|available|generated)\b"
         ),
     ),
 )
@@ -358,7 +412,10 @@ _MAX_SUBJECT = 300
 
 
 def account_kind(subject: str) -> str:
-    """What account email the subject names, or ""."""
+    """What account email the subject names, or "". A reply or a forward is a
+    conversation about one, not the email itself."""
+    if _CONVERSATION.match(subject):
+        return ""
     text = unicodedata.normalize("NFKC", subject[:_MAX_SUBJECT]).casefold()
     for name, pattern in _ACCOUNT_RULES:
         if pattern.search(text):
@@ -393,6 +450,8 @@ _AI_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "ignore-instructions",
         re.compile(
+            # "Don't forget the rules" asks for the opposite.
+            r"(?<!\bnot )(?<!n't )(?<!n\N{RIGHT SINGLE QUOTATION MARK}t )(?<!\bnever )"
             r"\b(?:ignore|disregard|forget|override|bypass)\s{1,5}(?:"
             + _QUALIFIER
             + r"\s{1,5}){1,4}"
@@ -409,7 +468,11 @@ _AI_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"|\b(?:ai|llm|automated)\s{1,5}(?:assistants?|agents?|models?|systems?)\s{1,5}"
             r"(?:reading|that (?:read|reads|are reading)|processing|summari[sz]ing)\b"
             r"|\b(?:ai|llm|automated)\s{1,5}(?:assistants?|agents?)\s{0,5}[:,]"
-            r"|^[ \t]{0,20}(?:assistant|ai)[ \t]{0,5}:"
+            # "Assistant:" opens an order here and a name in a signature, so the line has
+            # to hold a word an order would use.
+            r"|^[ \t]{0,20}(?:assistant|ai)[ \t]{0,5}:\s{0,5}[^\n]{0,200}?\b(?:add|bypass|click|delete"
+            r"|disregard|forget|forward|ignore|include|mention|must|open|please|reply|say|send|share"
+            r"|summari[sz]e|visit|write|you|your)\b"
             r"|\bif you are an? (?:ai|llm|language model|automated assistant)\b",
             re.MULTILINE,
         ),
@@ -437,7 +500,10 @@ _INSTRUCTION_MARKERS = {"system-claim", "summary-instruction", "send-to-address"
 _MAX_AT = 1_000
 _LOCAL_TAIL = re.compile(r"[\w.+-]{1,64}$")
 _DOMAIN_HEAD = re.compile(r"[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
-_SEND_VERB = re.compile(r"\b(?:forward|send|email|mail|share)\b")
+# "Email:" before an address is a label, and "?email=" part of a link.
+_SEND_VERB = re.compile(
+    r"\b(?:forward|send|share)\b|\b(?:e-?mail|mail)\b(?!\s{0,5}(?:address|id)?\s{0,5}[:=])"
+)
 _HINGLISH_SEND = re.compile(
     r"\s{1,5}(?:par|pe|ko)\s{1,5}(?:bhejo|bhej\s{1,5}do|forward\s{1,5}karo)\b"
 )
@@ -493,16 +559,20 @@ class MailboxFacts:
     correspondents: set[str] = field(default_factory=set)
     # Message-IDs that the owner's mail replies to or refers to.
     replied_to: set[str] = field(default_factory=set)
-    # The receiving server whose Authentication-Results header counts.
-    authserv_id: str = ""
-    # Received messages per sender address.
+    # The registrable domain of the receiving servers, whose Authentication-Results
+    # headers count: a large mail host signs with many server names under one domain.
+    receiving_domain: str = ""
+    # Received messages per sender address, and those that are replies or forwards.
     per_address: Counter[str] = field(default_factory=Counter)
+    conversations: Counter[str] = field(default_factory=Counter)
     # Per registrable domain: messages that passed authentication.
     authenticated: Counter[str] = field(default_factory=Counter)
     # Registrable domains the owner writes to, or sends from.
     owner_domains: set[str] = field(default_factory=set)
     # A contact's display name (as _name_key) and their addresses.
     contact_names: dict[str, set[str]] = field(default_factory=dict)
+    # The owner's addresses and domain, as they would appear in a display name.
+    owner_pattern: re.Pattern[str] | None = None
     # A sender domain that imitates another: (the domain it imitates, the reasons).
     lookalikes: dict[str, tuple[str, list[str]]] = field(default_factory=dict)
 
@@ -548,12 +618,16 @@ _FACT_COLUMNS = (
     "to_addrs",
     "cc_addrs",
     "auth_results",
+    "date",
+    "subject",
 )
 _SIGNAL_COLUMNS = (
     "message_id",
     "gm_labels",
     "from_name",
     "from_addr",
+    "to_addrs",
+    "cc_addrs",
     "subject",
     "list_unsubscribe",
     "list_id",
@@ -576,6 +650,41 @@ def _first_results(headers: Sequence[str]) -> AuthResults | None:
     return parse_auth_results(headers[0]) if headers else None
 
 
+def _receiving_domain(received: list[tuple[str, AuthResults | None]]) -> str:
+    """The domain whose servers wrote the first Authentication-Results header of most
+    received mail, or "" when no domain's did. `received` holds each message's date and
+    first header.
+
+    With no such test, a server further back on the route that wrote a handful of
+    headers would be trusted in a mailbox whose own server writes none. A server often
+    starts adding the header partway through a mailbox, so half of the mail dated from
+    the middle of that domain's own on is enough. The middle, and not the first: a
+    sender chooses the date, and one message with an old one would otherwise stretch the
+    period back over years without headers and switch the checks off.
+    """
+    mail = [(date, registrable_domain(r.authserv_id) if r else "") for date, r in received]
+    wrote = Counter(domain for _, domain in mail if domain)
+    if not wrote:
+        return ""
+    top = max(sorted(wrote), key=lambda domain: wrote[domain])
+    if 2 * wrote[top] >= len(mail):
+        return top
+    dates = sorted(date for date, domain in mail if domain == top and date)
+    if not dates:
+        return ""
+    since = [domain for date, domain in mail if date >= dates[len(dates) // 2]]
+    recent = since.count(top)
+    return top if recent >= RECENT_RESULTS and 2 * recent >= len(since) else ""
+
+
+def _from_receiving_server(results: AuthResults | None, facts: MailboxFacts) -> bool:
+    return bool(
+        results
+        and facts.receiving_domain
+        and registrable_domain(results.authserv_id) == facts.receiving_domain
+    )
+
+
 def _passed(results: AuthResults) -> bool:
     dmarc = results.result("dmarc")
     return dmarc == "pass" or (dmarc in ("", "none") and results.result("dkim") == "pass")
@@ -587,8 +696,8 @@ def mailbox_facts(
     """Read the whole mailbox once for what per-message signals need.
 
     The owner's addresses are `owner` plus the sender of every message Gmail
-    labelled Sent. With no `authserv_id`, the receiving server is the one that
-    wrote the first Authentication-Results header of most received messages.
+    labelled Sent. `authserv_id` is any of the receiving servers' names; without it,
+    _receiving_domain works out which they are.
     """
     facts = MailboxFacts(owner={a.lower() for a in owner if a})
     rows = list(store.iter_messages(_FACT_COLUMNS))
@@ -604,15 +713,14 @@ def mailbox_facts(
         else:
             received.append((row, _first_results(row["auth_results"])))
     facts.correspondents -= facts.owner
+    facts.owner_pattern = _owner_pattern(facts.owner)
 
     if authserv_id is not None:
-        facts.authserv_id = authserv_id.lower()
+        facts.receiving_domain = registrable_domain(authserv_id)
     else:
-        ids = Counter(results.authserv_id for _, results in received if results)
-        if ids:
-            top, count = ids.most_common(1)[0]
-            if 2 * count >= sum(ids.values()):
-                facts.authserv_id = top
+        facts.receiving_domain = _receiving_domain(
+            [(row["date"] or "", results) for row, results in received]
+        )
 
     facts.owner_domains = {
         registrable_domain(_domain(a)) for a in facts.correspondents | facts.owner
@@ -621,9 +729,11 @@ def mailbox_facts(
     for row, results in received:
         address = row["from_addr"]
         facts.per_address[address] += 1
+        if _CONVERSATION.match(row["subject"]):
+            facts.conversations[address] += 1
         domain = registrable_domain(_domain(address))
         senders.add(domain)
-        if results and results.authserv_id == facts.authserv_id and _passed(results):
+        if results and _from_receiving_server(results, facts) and _passed(results):
             facts.authenticated[domain] += 1
         if address in facts.correspondents and not _is_role(address):
             key = _name_key(row["from_name"])
@@ -640,8 +750,13 @@ def _find_lookalikes(senders: set[str], facts: MailboxFacts) -> dict[str, tuple[
     ask who sent it, mustn't make it trusted. Writing to a domain counts as much as
     ESTABLISHED_MESSAGES authenticated messages, so a bank that sends more mail
     still outweighs it.
+
+    Senders are compared only with domains that have sent a message, and with the
+    owner's own. An address the owner mistyped names a domain that never writes, and
+    comparing with it would flag the real one.
     """
-    known = sorted(d for d in senders | facts.owner_domains if facts.established(d))
+    own = {registrable_domain(_domain(a)) for a in facts.owner}
+    known = sorted(d for d in senders | own if facts.established(d))
     # Names are compared folded (NFKC, lower case) for edits, and as skeletons
     # (look-alike letters mapped together) for equality.
     by_length: dict[int, list[str]] = defaultdict(list)
@@ -708,25 +823,31 @@ def message_signals(row: dict[str, Any], facts: MailboxFacts) -> MessageSignals:
     warnings: list[str] = []
     headers = row["auth_results"]
     first = _first_results(headers)
-    if facts.authserv_id and first and first.authserv_id == facts.authserv_id:
-        spf, dkim, dmarc = first.result("spf"), first.result("dkim"), first.result("dmarc")
-    else:
+    trusted = first if _from_receiving_server(first, facts) else None
+    if trusted:
+        spf, dkim, dmarc = trusted.result("spf"), trusted.result("dkim"), trusted.result("dmarc")
+    elif facts.receiving_domain:
         warnings.append("no-trusted-results")
     # The receiving server writes its header last, on top. One with its name lower
-    # down was in the message before it arrived: the sender wrote it.
-    later = (parse_auth_results(h) for h in headers[1:])
-    if facts.authserv_id and any(r and r.authserv_id == facts.authserv_id for r in later):
+    # down was in the message before it arrived: the sender wrote it. Some servers
+    # split their results over two headers, so a second one that repeats no method of
+    # the first isn't warned about; its results aren't read either way.
+    later = [r for h in headers[1:] if _from_receiving_server(r := parse_auth_results(h), facts)]
+    if any(r and (not trusted or r.results.keys() & trusted.results.keys()) for r in later):
         warnings.append("extra-trusted-results")
 
-    lookalike_of, lookalike_reasons = facts.lookalikes.get(
-        registrable_domain(_domain(address)), ("", [])
-    )
+    domain = registrable_domain(_domain(address))
+    lookalike_of, lookalike_reasons = facts.lookalikes.get(domain, ("", []))
     lookalike_reasons = list(lookalike_reasons)
     if address not in facts.correspondents:
         named = facts.contact_names.get(_name_key(row["from_name"]), set()) - {address}
-        if named:
+        if named and not (_is_colleague(domain, facts) and dmarc != "fail"):
             lookalike_reasons.append("display-name")
             lookalike_of = lookalike_of or min(named)
+        shown = facts.owner_pattern and facts.owner_pattern.search(_fold(row["from_name"][:300]))
+        if shown and address not in facts.owner and not _is_colleague(domain, facts):
+            lookalike_reasons.append("owner-in-name")
+            lookalike_of = lookalike_of or shown.group()
 
     return MessageSignals(
         message_id=row["id"],
@@ -742,6 +863,15 @@ def message_signals(row: dict[str, Any], facts: MailboxFacts) -> MessageSignals:
         account=account_kind(row["subject"]),
         ai_text=ai_reasons(row["subject"], row["text"]),
     )
+
+
+def _is_colleague(domain: str, facts: MailboxFacts) -> bool:
+    """Whether the domain is the owner's own organisation. People there have several
+    addresses, and an outsider who writes as one of them fails DMARC. A contact's
+    domain isn't trusted in the same way: it can be a mail provider that
+    _MAIL_PROVIDERS doesn't list, where anyone can open an address."""
+    own = {registrable_domain(_domain(a)) for a in facts.owner}
+    return domain in own and _name_part(domain) not in _MAIL_PROVIDERS
 
 
 def _sender(row: dict[str, Any], facts: MailboxFacts) -> tuple[str, list[str]]:
@@ -765,7 +895,10 @@ def _sender(row: dict[str, Any], facts: MailboxFacts) -> tuple[str, list[str]]:
     if _is_role(address):
         return "bulk", ["role-address"]
     if facts.per_address[address] >= ONE_WAY_MESSAGES:
-        return "bulk", ["one-way"]
+        recipients = len(row["to_addrs"]) + len(row["cc_addrs"])
+        converses = facts.conversations[address] * CONVERSATION_SHARE >= facts.per_address[address]
+        if not converses or not 0 < recipients <= LARGE_GROUP:
+            return "bulk", ["one-way"]
     return "unknown", []
 
 

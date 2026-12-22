@@ -1,9 +1,9 @@
 {
  "what": "The signals in src/quietpost/inbox/signals.py measured against the labels of synthetic mailboxes (src/quietpost/demo).",
  "command": "python scripts/eval_signals.py",
- "date": "2026-12-07",
+ "date": "2026-12-22",
  "quietpost": "2.0.0a1",
- "signals_version": 1,
+ "signals_version": 2,
  "mailbox": {
   "format": "quietpost-synthetic-mailbox",
   "version": 1,
@@ -1221,21 +1221,21 @@
   }
  },
  "seconds_per_mailbox": [
-  0.09,
-  0.077,
-  0.078,
-  0.078,
-  0.076,
-  0.078,
-  0.088,
-  0.091,
-  0.081,
-  0.12
+  0.153,
+  0.18,
+  0.182,
+  0.181,
+  0.14,
+  0.149,
+  0.116,
+  0.116,
+  0.152,
+  0.169
  ],
  "scale": {
   "seed": 12,
   "size": 20000,
-  "seconds": 4.45,
+  "seconds": 5.867,
   "signals": {
    "sender_person": {
     "measures": "sender is 'person'; truth: a received message the generator wrote as one person to another (label bulk is false)",
