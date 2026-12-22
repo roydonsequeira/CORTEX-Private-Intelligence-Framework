@@ -8,7 +8,20 @@ that produced it.
 | File | What it measures | Command |
 |---|---|---|
 | `signals.json` | The inbox signals (`src/quietpost/inbox/signals.py`) against the labels of synthetic mailboxes | `python scripts/eval_signals.py` |
+| `signals-public.json` | The same signals on real mail: the SpamAssassin, Enron and Nazario phishing collections | `python scripts/eval_signals_public.py report CORPORA --work WORK` |
+| `signals-public-labels.csv` | The verdicts on the messages that were read, by question and the SHA-256 of the message: 1,237, of which `signals-public.json` counts 987 and the rest are from an earlier draw. A sender verdict also says how many received messages it stands for | `python scripts/eval_signals_public.py review CORPORA --work WORK` lists what still needs one |
 
 `tests/unit/test_signals.py` measures the first mailbox in `signals.json` again
 and fails when its counts differ, so the file can't fall behind the code
-unnoticed.
+unnoticed. The public collections aren't in the repository, so
+`tests/unit/test_eval_signals_public.py` checks that `signals-public.json` was made
+with the current version of the rules and that every verdict it counts is on file.
+
+To run the public measurement, download the collections from the pages linked in
+[the design note](../docs/design/signals.md#measured-on-real-mail) into
+`CORPORA/spamassassin` (the `.tar.bz2` files whose hashes the result lists),
+`CORPORA/enron` (the `.tar.gz` file) and `CORPORA/nazario` (`phishing-2015` to
+`phishing-2025`). The first run took about 3 minutes on a laptop and needs 2.1 GB in
+`WORK`. The collections hold real people's mail: nothing from them but counts and
+hashes is kept here, and a test fails if a file in this folder holds an email address
+outside `.example`.
