@@ -67,6 +67,13 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   imported). `evidence/signals.json`, written by `scripts/eval_signals.py`,
   measures each signal against the synthetic mailbox's labels. Nothing calls it
   yet: the audit will. See `docs/design/signals.md`.
+- `scripts/eval_signals_public.py` measures the signals on real mail from three
+  public collections (SpamAssassin, Enron and a phishing collection), and
+  `evidence/signals-public.json` holds the first result, with the rules unchanged.
+  Copied-name warnings were wrong on 2.2% of Enron's received mail and the other
+  signals on 0.3% or less, but none of the warnings read was right, and mail from
+  people was often called bulk. The causes and the limits are in
+  `docs/design/signals.md`.
 
 ### Changed
 

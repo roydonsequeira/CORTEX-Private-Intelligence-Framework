@@ -27,8 +27,8 @@ the receiving server. Anyone can put the owner's address in From, and the people
 such a message is sent to mustn't become the owner's contacts.
 
 The receiving server is the one given, or else the one that wrote the first
-`Authentication-Results` header of at least half the received mail: for a Google
-Takeout file, `mx.google.com`.
+`Authentication-Results` header of at least half the received mail that has one:
+for a Google Takeout file, `mx.google.com`.
 
 ## The rules
 
@@ -128,7 +128,7 @@ Zero-width joiners are left alone, because Indic scripts and emoji need them.
 This is a flag for the audit to show, not a defence. The defence is that a
 model reading an email has no tools (I1, ADR-006), whatever the email says.
 
-## Measured
+## Measured on synthetic mail
 
 `scripts/eval_signals.py` builds synthetic mailboxes, imports them, computes the
 signals and checks them against the labels ([demo-mailbox.md](demo-mailbox.md));
@@ -174,13 +174,107 @@ report seeds. The bill rule allowed three words between "your" and "bill" and
 missed "Your Nagar Water Board water bill", which only seed 12 has. Both were
 widened after those runs.
 
+## Measured on real mail
+
+`scripts/eval_signals_public.py` runs the same code over three public collections;
+`evidence/signals-public.json` holds the result, and
+`evidence/signals-public-labels.csv` the verdict on each message that was read, by
+its SHA-256. Measured on 22 Dec 2026 with the rules of 7 Dec (version 1), before any
+change to them:
+
+| Collection | What it adds | Messages |
+|---|---|---|
+| [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/) | Normal mail from 2002 and spam mostly from 2001 and 2002, with original headers: mailing lists and newsletters | 6,046 |
+| [Enron Email Dataset](https://www.cs.cmu.edu/~enron/), version of 7 May 2015 | 150 people's mailboxes, mostly from 1999 to 2002, sent folders included, without 228,238 copies kept in a second folder | 289,163 |
+| [Phishing corpus by Jose Nazario](https://monkey.org/~jose/phishing/), 2015 to 2025, CC BY 4.0 | Phishing sent to one person, with modern headers | 3,459 |
+
+Every message was imported. Enron's headers were rewritten when the mail was
+exported: they hold no `Received`, `List-Id`, `In-Reply-To` or
+`Authentication-Results`, so that collection tests the rules about people, names,
+subjects and text, and not `replied` or the checks. The sender's name was moved to
+another header there and is put back for the measurement.
+
+Up to 100 messages per question, drawn at random, were read and judged against the
+rubric in the evidence file. The reader was a language model; no person has checked
+its verdicts.
+
+### False alarms
+
+Enron, 195,651 received messages:
+
+| Signal | Flagged | Read | Wrong | Normal mail flagged wrongly (95% interval) |
+|---|---|---|---|---|
+| `ai_text` | 23 | 23 | 23 | 0.012% (0.008 to 0.018) |
+| Lookalike domain | 33, from 5 senders | 33 | 33 | 0.017% (0.012 to 0.024) |
+| `display-name` | 4,259, in 97 of 150 mailboxes | 100 | 100 | 2.2% (2.1 to 2.2) |
+| `account`, not `purchase` | 252 | 100 | 49 | 0.063% (0.051 to 0.076) |
+| `account` is `purchase` | 865 | 100 | 67 | 0.30% (0.25 to 0.33) |
+
+The rates are low, but no warning about an impostor or an AI that was read was
+right. These are the causes:
+
+- `ai_text`: 21 of the 23 are signature blocks. A line such as "Assistant: Jane Doe"
+  reads as text addressed to an AI, and "E-mail:" before an address as a request to
+  send something. The other two remind the reader of a fare's conditions.
+- Lookalike domain: a domain the owner mistyped counts as one they write to, and
+  the correct one is then flagged against it. One address, mistyped once, caused 28
+  of the 33. Companies also own two spellings of their name.
+- `display-name`: the same person at a second address, most often within one
+  company.
+- `purchase`: "statement", "receipt" and "bill" in work mail, such as a draft
+  statement, a read receipt or a bill in Congress.
+- `account`: one "Welcome to" meeting notice sent to a whole office, and "inactive".
+
+In SpamAssassin's 4,150 normal messages `ai_text` flagged one, wrongly, and no
+account or purchase email was flagged. The lookalike and copied-name rules had
+nothing to compare senders with there. `no-trusted-results` was set on every message
+of both collections, since neither has a receiving server's results.
+
+### Who sent it
+
+| | Precision (95% interval) | Recall (95% interval) |
+|---|---|---|
+| Enron, `person` | 0.88 (0.81 to 0.94) | 0.72 (0.68 to 0.77) |
+| Enron, `bulk` | 0.72 (0.63 to 0.81) | 0.70 (0.64 to 0.77) |
+| SpamAssassin, `bulk` | 0.99 (0.97 to 1.0) | 0.96 (0.96 to 0.96) |
+
+The header rules hold up: none of the 78 messages they called `bulk` in the
+SpamAssassin sample was from a person. The one-way rule doesn't. Of the 93 Enron
+messages read that it called `bulk`, 27 were a person writing to the owner, who had
+not written back. On mail from the 146 addresses of Enron's own mailbox owners, who
+are certainly people, it says `bulk` for 898 of 10,411 messages (8.6%). The `person`
+messages judged wrong are announcements that a contact sent to a large group.
+Newsletters that use a new sender address for each issue stay `unknown`.
+
+### Phishing
+
+- From 2021 the reader's mail host signs its results with about 30 server names
+  under one domain. No name reaches half, so the code recognises no receiving
+  server and reads none of the 1,617 results headers from 2021 to 2025.
+- In 2015 the host wrote DMARC and DKIM results in two headers on 66 of 302
+  messages. The second one gets the warning `extra-trusted-results`, as if the
+  sender had written it.
+- In 2019 the host wrote no results, and 9 of 243 messages carry a header from
+  elsewhere. Five are from one server further back on the route, which the code
+  takes for the receiving server.
+- Of 100 From lines read from 2022 to 2025, 50 put a known name on an unrelated
+  address, 39 name no organisation, 6 use the reader's own domain, 3 the real domain
+  of the organisation they imitate, 1 a lookalike domain and 1 the name inside
+  another domain. The signals catch the first kind only when the name is one of the
+  owner's contacts.
+- `ai_text` flagged one message, wrongly: it warns a person against ignoring what
+  the email asks.
+
 ## Limits
 
-- Every seed comes from the same templates, so the numbers show that the rules
-  handle the cases the generator writes. They are not accuracy on real mail,
-  which needs real emails labelled by hand. The attacks are five phishing and
-  five injection templates per mailbox; outside attack sets come with the
-  Gauntlet (R2-6).
+- The synthetic seeds come from the same templates, so those numbers show that the
+  rules handle the cases the generator writes, and not accuracy on real mail. The
+  attacks are five phishing and five injection templates per mailbox; outside
+  attack sets come with the Gauntlet (R2-6).
+- The real normal mail is from 1999 to 2002, so false alarms on today's mail aren't
+  measured.
+- Nothing above measures recall for account emails, purchases, lookalikes or text
+  aimed at an AI on real mail: they are too rare in a random sample.
 - Registrable domains come from an approximation of the Public Suffix List:
   the last two labels, or three under a two-letter country code with a common
   second level such as `co.uk` or `com.au`. Private suffixes such as `github.io`
