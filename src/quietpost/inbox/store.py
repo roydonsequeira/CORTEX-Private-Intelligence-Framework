@@ -472,7 +472,15 @@ class InboxStore:
 
     def catalogue(self) -> list[BreachRow]:
         return [
-            (*tuple(row)[:5], json.loads(row["data"]), bool(row["verified"]))
+            (
+                row["name"],
+                row["title"],
+                row["domain"],
+                row["breached"],
+                row["accounts"],
+                json.loads(row["data"]),
+                bool(row["verified"]),
+            )
             for row in self._db.execute(
                 "SELECT name, title, domain, breached, accounts, data, verified FROM breaches"
             )
