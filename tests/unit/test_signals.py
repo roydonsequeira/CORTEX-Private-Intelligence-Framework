@@ -20,7 +20,7 @@ from quietpost.demo import generate
 from quietpost.inbox import signals
 from quietpost.inbox.mbox import import_mbox
 from quietpost.inbox.mime import parse_message
-from quietpost.inbox.store import InboxStore
+from quietpost.inbox.store import SCHEMA_VERSION, InboxStore
 
 OWNER = "me@home.example"
 AUTHSERV = "mx.home.example"
@@ -378,13 +378,6 @@ def test_replied_follows_the_owners_references(tmp_path: Path) -> None:
 
 
 # --- Lookalike domains and copied names ------------------------------------------
-
-
-def test_registrable_domain() -> None:
-    assert signals.registrable_domain("mail.Example.co.uk.") == "example.co.uk"
-    assert signals.registrable_domain("a.b.example.com") == "example.com"
-    assert signals.registrable_domain("example.com") == "example.com"
-    assert signals.registrable_domain("sbi.co.in") == "sbi.co.in"
 
 
 @pytest.mark.parametrize(
@@ -750,7 +743,7 @@ def test_a_schema_1_store_gains_the_new_column_and_table(tmp_path: Path) -> None
         db.execute("PRAGMA user_version=1")
         db.commit()
     with InboxStore(path) as store:
-        assert store.db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert [row["auto_submitted"] for row in store.iter_messages(("auto_submitted",))] == [""]
         assert signals.refresh_signals(store) == 1
 

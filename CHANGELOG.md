@@ -79,6 +79,19 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   many server names. A new reason, `owner-in-name`, flags a display name that shows
   your own address or domain on someone else's address. The limits are in
   `docs/design/signals.md`.
+- `quietpost.audit`: the part of the audit that needs no model. It lists the people
+  who asked you for something and got no answer, with the sentence that asks; the
+  newsletters you never open; the organisations whose mail shows they have your
+  address or an account of yours; and their known breaches. The breaches come from
+  Have I Been Pwned's public catalogue, which is downloaded whole, only when asked
+  for, and compared on your machine: no address or domain is sent. On ten synthetic
+  mailboxes all 86 people it lists are right. On real mail from the Enron
+  collection 88 of 100 are, on messages read after the rules were settled. Nothing
+  calls it yet: a page comes next. See `docs/design/audit.md`.
+- The Public Suffix List ships with the package (355 KB, Mozilla Public License
+  2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
+  use it instead of their approximation (version 3). No count on the public
+  collections changed.
 
 ### Changed
 

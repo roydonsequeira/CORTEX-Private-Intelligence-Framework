@@ -1,9 +1,10 @@
 """Where a host name points: shared by web_fetch (public only) and the model
-server check (never public)."""
+server check (never public). And how HTTPS connections are verified."""
 
 import asyncio
 import ipaddress
 import socket
+import ssl
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
@@ -35,3 +36,18 @@ def is_public_address(address: IPAddress) -> bool:
     """
     mapped = getattr(address, "ipv4_mapped", None)
     return (mapped or address).is_global
+
+
+def ssl_context() -> ssl.SSLContext | bool:
+    """Verify TLS against the operating system trust store when available.
+
+    Corporate proxies and antivirus products that inspect HTTPS install their
+    root certificate in the OS store, not in certifi's bundle, so plain certifi
+    verification fails on those machines. ``truststore`` delegates to the OS.
+    """
+    try:
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:  # optional dependency or unsupported platform
+        return True

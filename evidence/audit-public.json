@@ -1,0 +1,130 @@
+{
+ "what": "The audit's list of people waiting, and its organisations, on the mailboxes of the Enron collection.",
+ "command": "python scripts/eval_audit_public.py report CORPORA --work WORK",
+ "date": "2026-12-22",
+ "quietpost": "2.0.0a1",
+ "waiting_version": 1,
+ "signals_version": 3,
+ "python": "3.13.1",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "rubric": {
+  "waiting": "right: in this message the sender asks the owner, alone or with a few others, for an answer or for something to be done. wrong: it asks for nothing (a courtesy, a joke, a rhetorical question, a notice to many people), or it asks someone else. Whether the owner answered outside the mailbox can't be seen.",
+  "waiting_new": "the same, for a sender the owner never wrote to.",
+  "left_out": "the last message of a conversation, to the owner from someone they write to, that isn't on the list. right: it should be, by the same rule. wrong: it shouldn't.",
+  "organisation": "right: an organisation, and not one of its people writing for themselves, sent this to the owner or runs the list it came through. wrong: anything else."
+ },
+ "judged_by": "One reader, a language model that followed the rubric. No person has checked the verdicts.",
+ "limits": "Office mail from 1999 to 2002, without threads, list headers or sender checks. The waiting rules join replies by subject here, which Gmail's export doesn't need.",
+ "halves": {
+  "development": {
+   "mailboxes": 69,
+   "messages": 156541,
+   "found": {
+    "left_out": 10417,
+    "organisation": 214,
+    "waiting": 1914,
+    "waiting_new": 602
+   }
+  },
+  "test": {
+   "mailboxes": 81,
+   "messages": 132622,
+   "found": {
+    "left_out": 8783,
+    "organisation": 203,
+    "waiting": 1410,
+    "waiting_new": 622
+   }
+  }
+ },
+ "read": {
+  "waiting": {
+   "1": {
+    "read": 100,
+    "right_when_read": 79,
+    "found_by_these_rules": 83,
+    "right": 72,
+    "share_right": 0.8675,
+    "interval_95": [
+     0.7781,
+     0.9244
+    ],
+    "tests_these_rules": false
+   },
+   "2": {
+    "read": 100,
+    "right_when_read": 84,
+    "found_by_these_rules": 98,
+    "right": 84,
+    "share_right": 0.8571,
+    "interval_95": [
+     0.7744,
+     0.913
+    ],
+    "tests_these_rules": false
+   },
+   "3": {
+    "read": 100,
+    "right_when_read": 88,
+    "found_by_these_rules": 100,
+    "right": 88,
+    "share_right": 0.88,
+    "interval_95": [
+     0.8019,
+     0.93
+    ],
+    "tests_these_rules": true
+   }
+  },
+  "waiting_new": {
+   "2": {
+    "read": 50,
+    "right_when_read": 37,
+    "found_by_these_rules": 42,
+    "right": 36,
+    "share_right": 0.8571,
+    "interval_95": [
+     0.7216,
+     0.9328
+    ],
+    "tests_these_rules": false
+   }
+  },
+  "left_out": {
+   "2": {
+    "read": 100,
+    "right_when_read": 4,
+    "found_by_these_rules": 99,
+    "right": 3,
+    "share_right": 0.0303,
+    "interval_95": [
+     0.0104,
+     0.0853
+    ],
+    "tests_these_rules": false
+   }
+  },
+  "organisation": {
+   "1": {
+    "read": 100,
+    "right_when_read": 99,
+    "found_by_these_rules": 100,
+    "right": 99,
+    "share_right": 0.99,
+    "interval_95": [
+     0.9455,
+     0.9982
+    ],
+    "tests_these_rules": true
+   }
+  }
+ },
+ "waiting_recall": {
+  "estimate": 0.7793,
+  "range": [
+   0.5669,
+   0.905
+  ],
+  "how": "right finds against right finds plus the asks among the messages left out, each scaled from its sample; the range takes both intervals at their worst. One of the asks left out led to a fix and is on the list now, so this errs low"
+ }
+}

@@ -38,7 +38,14 @@ published it.
 
 1. Set `version` in `pyproject.toml` in its normal form, such as `2.0.0a1` (not
    `2.0.0-alpha.1`), and move the CHANGELOG's *Unreleased* section under a heading
-   for that version and date. Merge it to `main` with CI green.
+   for that version and date. Bring the Public Suffix List up to date, from its
+   only supported address, and run `pytest tests/unit/test_domains.py`:
+
+   ```bash
+   curl --fail -o src/quietpost/data/public_suffix_list.dat https://publicsuffix.org/list/public_suffix_list.dat
+   ```
+
+   Merge it all to `main` with CI green.
 
 2. Dry run on GitHub: *Actions*, *Release*, *Run workflow*, on `main`. It builds and
    checks the files, attaches them to the run as the `dist` artifact, and publishes

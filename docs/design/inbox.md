@@ -2,8 +2,10 @@
 
 Status: design, 26 Nov 2026. The `.mbox` import, the parser and the mail store
 are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
-(`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)). No
-command or page calls them yet; the rest isn't built.
+(`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)) and the
+part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
+described in [audit.md](audit.md)). No command or page calls them yet; the rest
+isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -38,9 +40,9 @@ folder, except the email chunks for Ask, which go into Chroma.
 | The message's text: the plain-text part, or the text of the HTML part with the markup removed | Search, the Reader, Ask, and showing the email |
 | A full-text index (SQLite FTS5) over sender, subject and text | Search and Ask |
 | Sync state: for each IMAP folder its UIDVALIDITY and the highest UID read, and for each `.mbox` file its path, size and the offset reached | Resuming an import or a sync without reading everything again |
-| Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)), and the audit's results | The audit |
+| Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)). The audit's results aren't stored; they are worked out from these when asked for | The audit |
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
-| A copy of the public breach catalogue, with the date it was downloaded | Matching breaches on this machine |
+| The public breach catalogue's entries that name a site (name, domain, date, number of accounts, kinds of data), with the date it was downloaded | Matching breaches on this machine |
 | The network ledger: one row per outbound connection (time, host, port, purpose). Each row holds the hash of the row before it, so an edit to an earlier row shows. | The Trust page |
 | Proposed actions that wait for your click, and what you decided | The approval queue |
 | The results of the attack drill | The Trust page |
@@ -81,7 +83,7 @@ The proposed layout:
 ```
 src/quietpost/
   inbox/       mbox.py  imap.py  mime.py  store.py  signals.py
-  audit/       waiting.py  newsletters.py  footprint.py  breaches.py
+  audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
   reader/      reader.py  grounding.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  approvals.py  tripwires.py

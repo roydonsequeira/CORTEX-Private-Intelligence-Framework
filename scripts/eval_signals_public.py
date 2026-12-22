@@ -48,6 +48,7 @@ from email.utils import formataddr
 from pathlib import Path
 from typing import Any
 
+from quietpost.domains import registrable_domain
 from quietpost.inbox import signals as sig
 from quietpost.inbox.mbox import import_mbox, iter_mbox
 from quietpost.inbox.store import InboxStore
@@ -355,14 +356,14 @@ class Processed:
 
 
 def _registrable(address: str) -> str:
-    return sig.registrable_domain(address.rpartition("@")[2])
+    return registrable_domain(address.rpartition("@")[2])
 
 
 def _shows_another_domain(name: str, address: str) -> bool:
     """Whether the name shows a domain and none of those it shows is the sender's. A
     company's other suffix (shop.example, shop.test) counts as its own."""
     found = _SHOWN_DOMAIN.findall(unicodedata.normalize("NFKC", name[:300]).casefold())
-    shown = {sig.registrable_domain(d).split(".")[0] for d in found}
+    shown = {registrable_domain(d).split(".")[0] for d in found}
     return bool(shown) and _registrable(address).split(".")[0] not in shown
 
 
@@ -907,7 +908,7 @@ def summary(processed: list[Processed], labels: Labels) -> dict[str, Any]:
                     "with_a_results_header": sum(bool(r.server) for r in p.rows),
                     "servers_that_wrote_the_first": len({r.server for r in p.rows if r.server}),
                     "domains_of_those_servers": len(
-                        {sig.registrable_domain(r.server) for r in p.rows if r.server}
+                        {registrable_domain(r.server) for r in p.rows if r.server}
                     ),
                     "receiving_server_known": p.authserv,
                     "messages_whose_results_were_read": sum(

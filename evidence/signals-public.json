@@ -3,7 +3,7 @@
  "command": "python scripts/eval_signals_public.py report CORPORA --work WORK",
  "date": "2026-12-22",
  "quietpost": "2.0.0a1",
- "signals_version": 2,
+ "signals_version": 3,
  "python": "3.13.1",
  "platform": "Windows-11-10.0.26300-SP0",
  "sources": {
@@ -59,7 +59,7 @@
     "header-encoding": 1
    },
    "owner_messages": 93512,
-   "known_domains": 2896,
+   "known_domains": 2901,
    "known_contact_names": 11612,
    "sender": {
     "normal": {
@@ -355,7 +355,7 @@
     "date": 1
    },
    "owner_messages": 0,
-   "known_domains": 60,
+   "known_domains": 59,
    "known_contact_names": 0,
    "sender": {
     "phishing": {
