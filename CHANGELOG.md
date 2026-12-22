@@ -68,11 +68,16 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   measures each signal against the synthetic mailbox's labels. Nothing calls it
   yet: the audit will. See `docs/design/signals.md`.
 - `scripts/eval_signals_public.py` measures the signals on real mail from three
-  public collections (SpamAssassin, Enron and a phishing collection), and
-  `evidence/signals-public.json` holds the first result, with the rules unchanged.
-  Copied-name warnings were wrong on 2.2% of Enron's received mail and the other
-  signals on 0.3% or less, but none of the warnings read was right, and mail from
-  people was often called bulk. The causes and the limits are in
+  public collections (SpamAssassin, Enron and a phishing collection). The first
+  result, with the rules unchanged, is `evidence/signals-public-v1.json`: copied-name
+  warnings were wrong on 2.2% of Enron's received mail, none of the impostor and AI
+  warnings read was right, and mail from people was often called bulk.
+- Version 2 of the signals, from what that measurement found. On Enron's received
+  mail, copied-name warnings are wrong on 0.29%, down from 2.2%, and the other
+  signals on 0.07% or less. `bulk` is right 93% of the time on messages read after
+  the change, up from 72%. Results headers are read from mail hosts that sign with
+  many server names. A new reason, `owner-in-name`, flags a display name that shows
+  your own address or domain on someone else's address. The limits are in
   `docs/design/signals.md`.
 
 ### Changed

@@ -15,6 +15,11 @@ is right was judged by reading it: evidence/signals-public-labels.csv holds thos
 verdicts by the SHA-256 of the message, and RUBRIC below says how they were given.
 `review` writes the messages that still need a verdict to WORK, for reading.
 
+The rules were changed once after a first round of reading. Verdicts from that round
+have round 1: the rules were tuned on those messages. Round 2 holds new messages, drawn
+from what version 2 of the rules answers and never read before, so its numbers aren't
+tuned on. evidence/signals-public-v1.json is the first round's result, kept as it was.
+
 No text, name or address from a collection goes into evidence/: only counts, the
 rules' own reason names, and hashes.
 """
@@ -32,6 +37,7 @@ import re
 import sys
 import tarfile
 import tomllib
+import unicodedata
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -49,8 +55,16 @@ from quietpost.inbox.store import InboxStore
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "evidence" / "signals-public.json"
 DEFAULT_LABELS = ROOT / "evidence" / "signals-public-labels.csv"
-SAMPLE = 100  # messages judged per question
+SAMPLE = 100  # messages judged per question and round
 SEED = "r1-4b"
+ROUND = 2
+# A wider rule than the one kept: any domain a display name shows, when it isn't the
+# sender's. The suffixes are a short list, so "Node.js" isn't read as a domain.
+_SHOWN_DOMAIN = re.compile(
+    r"(?<![\w.-])(?:[a-z0-9-]{1,63}\.){1,4}"
+    r"(?:com|net|org|edu|gov|info|biz|io|co|ai|app|dev|in|uk|us|ca|au|de|fr|nl|eu|example)"
+    r"(?![\w@-]|\.\w)"
+)
 DOMAIN_REASONS = {"edit-distance", "confusable", "mixed-script"}
 
 # What a verdict means, per question. Written before any message was read, except the
@@ -68,6 +82,10 @@ RUBRIC = {
     "belong to someone real, or it is a typing error.",
     "display_name": "right: someone else is using the contact's name. wrong: the same person "
     "at another address, or another person with that name.",
+    "owner_in_name": "right: the sender isn't the owner, or anyone in their organisation. "
+    "wrong: it is.",
+    "domain_in_name": "right: the sender isn't the organisation whose domain the name shows, "
+    "and doesn't write for it. wrong: it is, or does.",
     "technique": "how a phishing email's From line presents its sender: own-domain (the "
     "imitated organisation's real domain), lookalike (a domain spelled to resemble it), "
     "brand-in-domain (the name inside another domain), name-only (the organisation's name in "
@@ -77,6 +95,9 @@ RUBRIC = {
 JUDGED_BY = (
     "One reader, a language model that followed the rubric. No person has checked the verdicts."
 )
+# The round in which each sample that is drawn once and kept was last drawn. No sender rule
+# was tuned on SpamAssassin's sample, and no rule changes the phishing From lines.
+DRAWN_IN = {("enron", "sender"): 2, ("spamassassin", "sender"): 1, ("nazario", "technique"): 1}
 VERDICTS = {
     "sender": {"person", "bulk", "unclear"},
     "technique": {
@@ -312,6 +333,8 @@ class Row:
     server: str  # who wrote the first Authentication-Results header; never written out
     lookalike: list[str]
     lookalike_if_known: list[str]  # see _process
+    owner_in_name: bool  # as the signal says, or for phishing as _process works out
+    domain_in_name: bool  # what the wider rule would flag
     account: str
     ai_text: list[str]
     problems: list[str]
@@ -329,6 +352,18 @@ class Processed:
     known_names: int  # contact names the display-name rule compares senders with
     owner: list[str]
     rows: list[Row]
+
+
+def _registrable(address: str) -> str:
+    return sig.registrable_domain(address.rpartition("@")[2])
+
+
+def _shows_another_domain(name: str, address: str) -> bool:
+    """Whether the name shows a domain and none of those it shows is the sender's. A
+    company's other suffix (shop.example, shop.test) counts as its own."""
+    found = _SHOWN_DOMAIN.findall(unicodedata.normalize("NFKC", name[:300]).casefold())
+    shown = {sig.registrable_domain(d).split(".")[0] for d in found}
+    return bool(shown) and _registrable(address).split(".")[0] not in shown
 
 
 def _process(job: tuple[Box, str]) -> Processed:
@@ -351,18 +386,24 @@ def _process(job: tuple[Box, str]) -> Processed:
         )
         senders = set()
         for address, count in facts.per_address.items():
-            domain = sig.registrable_domain(address.rpartition("@")[2])
+            domain = _registrable(address)
             known.authenticated[domain] += count
             senders.add(domain)
         if_known = sig._find_lookalikes(senders, known)
         rows = []
-        columns = ("source_offset", "from_addr", "auth_results", "problems")
+        # The phishing files hold no sent mail, so the signals can't tell whose they are.
+        # The reader is taken to be the address most of the mail is to.
+        reader = None
+        if box.corpus == "nazario":
+            to = Counter(a for m in store.iter_messages(("to_addrs",)) for a in m["to_addrs"])
+            reader = sig._owner_pattern([to.most_common(1)[0][0]]) if to else None
+        columns = ("source_offset", "from_addr", "from_name", "auth_results", "problems")
         for message in store.iter_messages(columns):
             entry = parts[message["source_offset"]]
             s = store.get_signals(message["id"])
             assert s is not None
             address = message["from_addr"]
-            domain = sig.registrable_domain(address.rpartition("@")[2])
+            domain = _registrable(address)
             results = [sig.parse_auth_results(h) for h in message["auth_results"][:1]]
             server = (results[0].authserv_id if results[0] else "?") if results else ""
             rows.append(
@@ -383,6 +424,14 @@ def _process(job: tuple[Box, str]) -> Processed:
                     lookalike_if_known=(
                         [] if s["sender"] == "owner" else if_known.get(domain, ("", []))[1]
                     ),
+                    owner_in_name="owner-in-name" in s["lookalike_reasons"]
+                    or bool(
+                        reader
+                        and reader.search(message["from_name"].casefold())
+                        and not reader.search(address)
+                    ),
+                    domain_in_name=s["sender"] != "owner"
+                    and _shows_another_domain(message["from_name"], address),
                     account=s["account"],
                     ai_text=s["ai_text"],
                     problems=message["problems"],
@@ -395,8 +444,10 @@ def _process(job: tuple[Box, str]) -> Processed:
         messages=len(box.entries),
         imported=len(rows),
         duplicates=box.duplicates,
-        authserv=bool(facts.authserv_id),
-        known_domains=sum(facts.established(d) for d in senders | facts.owner_domains),
+        authserv=bool(facts.receiving_domain),
+        known_domains=sum(
+            facts.established(d) for d in senders | {_registrable(a) for a in facts.owner}
+        ),
         known_names=len(facts.contact_names),
         owner=sorted(facts.owner),
         rows=rows,
@@ -442,6 +493,10 @@ def _flagged(row: Row, name: str) -> bool:
         return bool(row.ai_text)
     if name == "display_name":
         return "display-name" in row.lookalike
+    if name == "domain_in_name":
+        return row.domain_in_name
+    if name == "owner_in_name":
+        return row.owner_in_name
     if name == "lookalike_domain":
         return bool(DOMAIN_REASONS & set(row.lookalike))
     if name == "lookalike_domain_if_known":
@@ -454,6 +509,8 @@ FLAGS = (
     "lookalike_domain",
     "lookalike_domain_if_known",
     "display_name",
+    "owner_in_name",
+    "domain_in_name",
     "account",
     "purchase",
 )
@@ -478,21 +535,25 @@ def _belongs(row: Row, question: Question) -> bool:
     return _flagged(row, question.name)
 
 
-def draw(rows: Iterable[Row], question: Question, size: int = SAMPLE) -> list[Row]:
+def draw(
+    rows: Iterable[Row], question: Question, size: int = SAMPLE, turn: int = ROUND
+) -> list[Row]:
     """The messages to judge for a question: all of them up to `size`, or that many
     drawn at random.
 
-    Each message's place in the draw depends only on its own hash. So the draw is the
-    same on every run, and when a rule changes, the messages still flagged keep their
-    places and their verdicts.
+    Each message's place in the draw depends only on its own hash and the round. So the
+    draw is the same on every run, and when a rule changes, the messages still flagged
+    keep their places and their verdicts. Another round has another order: with the same
+    one, messages passed over before would come after those flagged for the first time.
     """
     pool: dict[str, Row] = {}
     for row in rows:
         if _belongs(row, question):
             pool.setdefault(row.sha256, row)
+    seed = SEED if turn == 1 else f"{SEED}-{turn}"
 
     def place(sha: str) -> str:
-        return hashlib.sha256(f"{SEED}:{question.key}:{sha}".encode()).hexdigest()
+        return hashlib.sha256(f"{seed}:{question.key}:{sha}".encode()).hexdigest()
 
     return [pool[sha] for sha in sorted(pool, key=place)[:size]]
 
@@ -506,6 +567,7 @@ class Verdict:
     verdict: str
     # How many received messages a sender verdict stands for: 0 for other questions.
     stands_for: float = 0.0
+    round: int = ROUND
 
 
 Labels = dict[tuple[str, str], Verdict]  # by (question, SHA-256)
@@ -523,19 +585,30 @@ def read_labels(path: Path) -> Labels:
             weight = float(line["stands_for"] or 0)
             if (line["question"] == "sender") != (weight > 0):
                 raise ValueError(f"only a sender verdict stands for other messages: {line}")
-            found[(line["question"], line["sha256"])] = Verdict(line["verdict"], weight)
+            turn = int(line["round"])
+            if not 1 <= turn <= ROUND:
+                raise ValueError(f"not a round: {line}")
+            found[(line["question"], line["sha256"])] = Verdict(line["verdict"], weight, turn)
     return found
 
 
-def kept_sample(rows: Iterable[Row], question: str, labels: Labels) -> list[tuple[Row, Verdict]]:
-    """The judged messages of a question whose sample was drawn once and is kept: the
-    sender's, drawn 100 per answer that version 1 of the signals gave, and the phishing
-    From lines. A later version is scored on the same messages, which shows what changed.
-    Rules tuned on them also need a new sample before a new claim."""
+def read_before(row: Row, question: str, labels: Labels, turn: int = ROUND) -> bool:
+    """Whether the message was judged in an earlier round, when the rules were tuned."""
+    verdict = labels.get((question, row.sha256))
+    return verdict is not None and verdict.round < turn
+
+
+def kept_sample(
+    rows: Iterable[Row], question: str, labels: Labels, turn: int
+) -> list[tuple[Row, Verdict]]:
+    """The judged messages of a question whose sample is drawn once per round and kept:
+    the sender's, drawn 100 per answer the signals gave at the time, and the phishing
+    From lines. Scoring a later version on an earlier round's messages shows what
+    changed; only a round drawn after the change tests it."""
     found = {}
     for row in rows:
         verdict = labels.get((question, row.sha256))
-        if verdict and row.sha256 not in found:
+        if verdict and verdict.round == turn and row.sha256 not in found:
             found[row.sha256] = (row, verdict)
     return [found[sha] for sha in sorted(found)]
 
@@ -547,34 +620,37 @@ def write_review(processed: list[Processed], work: Path, labels: Labels) -> dict
     folder = work / "review"
     folder.mkdir(exist_ok=True)
     rows = [row for p in processed for row in p.rows]
-    sheets: dict[str, dict[str, tuple[Row, float]]] = defaultdict(dict)
+    sheets: dict[str, dict[str, tuple[Row, float, int]]] = defaultdict(dict)
     for old in folder.glob("*.jsonl"):
         old.unlink()
     for question in QUESTIONS:
         name = rubric_of(question.name)
         own = [row for row in rows if row.corpus == question.corpus]
-        if name in VERDICTS and kept_sample(own, name, labels):
+        turn = DRAWN_IN.get((question.corpus, name), ROUND)
+        if name in VERDICTS and kept_sample(own, name, labels, turn):
             continue
-        sample = draw(own, question)
+        unread = [row for row in own if not read_before(row, name, labels, turn)]
+        sample = draw(unread, question, turn=turn)
         weight = 0.0
         if name == "sender" and sample:
-            weight = round(sum(_belongs(row, question) for row in own) / len(sample), 4)
+            weight = round(sum(_belongs(row, question) for row in unread) / len(sample), 4)
         for row in sample:
             if (name, row.sha256) not in labels:
-                sheets[f"{question.corpus}-{name}"][row.sha256] = (row, weight)
+                sheets[f"{question.corpus}-{name}"][row.sha256] = (row, weight, turn)
     counts = {}
     for sheet, found in sorted(sheets.items()):
         order = sorted(found)
         random.Random(f"{SEED}:{sheet}").shuffle(order)
         with open(folder / f"{sheet}.jsonl", "w", encoding="utf-8") as out:
             for sha in order:
-                row, weight = found[sha]
+                row, weight, turn = found[sha]
                 with InboxStore(work / f"{row.box}.db") as store:
                     message = store.get_message(row.row_id)
                     signals = store.get_signals(row.row_id)
                 assert message is not None and signals is not None
                 shown = {
                     "sha256": sha,
+                    "round": turn,
                     "from": f"{message['from_name']} <{message['from_addr']}>",
                     "recipients": len(message["to_addrs"]) + len(message["cc_addrs"]),
                     "to": message["to_addrs"][:2],
@@ -620,10 +696,11 @@ def _round(value: Any) -> Any:
     return value
 
 
-# Two rules compare senders with something the mailbox has to show first.
+# Three rules compare senders with something the mailbox has to show first.
 NEEDS = {
     "lookalike_domain": "no domain is established in this collection's mailboxes, so the rule "
     "had nothing to compare senders with",
+    "owner_in_name": "no mailbox has an owner whose address is known",
     "display_name": "no mailbox has a contact with a name, so the rule had nothing to compare "
     "senders with",
 }
@@ -649,27 +726,42 @@ def flag_report(
         return {**out, "not_tested": NEEDS[question.name]}
     if question not in QUESTIONS:
         return out
-    sample = draw(rows, question)
     name = rubric_of(question.name)
-    verdicts = [
-        labels[(name, r.sha256)].verdict for r in sample if (name, r.sha256) in labels
-    ]  # fmt: skip
-    wrong = verdicts.count("wrong")
-    out |= {"to_judge": len(sample), "judged": len(verdicts), "wrong": wrong}
-    if question.part == "normal" and len(verdicts) == len(sample) and received:
-        if len(sample) == len(flagged):
-            rate, interval = wrong / len(received), wilson(wrong, len(received))
+
+    def is_wrong(row: Row) -> bool:
+        return labels[(name, row.sha256)].verdict == "wrong"
+
+    # What an earlier round read is known, so only the rest is sampled.
+    old = [r for r in flagged if read_before(r, name, labels)]
+    new = [r for r in flagged if not read_before(r, name, labels)]
+    sample = draw(new, question)
+    judged = [r for r in sample if (name, r.sha256) in labels]
+    wrong = sum(map(is_wrong, judged))
+    known = sum(map(is_wrong, old))
+    out |= {
+        "read_in_round_1": len(old),
+        "wrong_in_round_1": known,
+        "to_judge": len(sample),
+        "judged": len(judged),
+        "wrong": wrong,
+    }
+    if question.part == "normal" and len(judged) == len(sample) and received:
+        if len({r.sha256 for r in new}) == len(sample):
+            total = known + sum(map(is_wrong, new))
+            rate, interval = total / len(received), wilson(total, len(received))
         else:
-            share = len(flagged) / len(received)
-            inside = wilson(wrong, len(verdicts)) or [0.0, 1.0]
-            rate, interval = share * wrong / len(verdicts), [share * v for v in inside]
+            inside = wilson(wrong, len(judged)) or [0.0, 1.0]
+            rate, *interval = (
+                (known + len(new) * share) / len(received)
+                for share in (wrong / len(judged), *inside)
+            )
         out["false_alarm_rate"] = _round(rate)
         out["interval_95"] = _round(interval)
     return out
 
 
-def sender_report(rows: list[Row], corpus: str, labels: Labels) -> dict[str, Any]:
-    """Precision and recall of the sender signal on the judged messages.
+def sender_report(rows: list[Row], corpus: str, labels: Labels, turn: int) -> dict[str, Any]:
+    """Precision and recall of the sender signal on the messages judged in one round.
 
     The sample was drawn 100 per answer, so each message counts for as many received
     messages as it stands for. Messages judged unclear are left out. The intervals
@@ -677,7 +769,7 @@ def sender_report(rows: list[Row], corpus: str, labels: Labels) -> dict[str, Any
     messages that stand for the same number (a stratified bootstrap, fixed seed).
     """
     own = [r for r in rows if r.corpus == corpus and r.part == "normal"]
-    sample = kept_sample(own, "sender", labels)
+    sample = kept_sample(own, "sender", labels, turn)
     if not sample:
         return {}
     answers: dict[str, Counter[str]] = defaultdict(Counter)
@@ -784,6 +876,7 @@ def summary(processed: list[Processed], labels: Labels) -> dict[str, Any]:
             for name, known in (
                 ("lookalike_domain", section["known_domains"]),
                 ("display_name", section["known_contact_names"]),
+                ("owner_in_name", corpus == "nazario" or any(p.owner for p in own)),
             )
             if not known
         }
@@ -801,9 +894,10 @@ def summary(processed: list[Processed], labels: Labels) -> dict[str, Any]:
             )
             for part in sorted({r.part for r in rows})
         }
-        judged = sender_report(rows, corpus, labels)
-        if judged:
-            section["sender_judged"] = judged
+        for turn in range(1, DRAWN_IN.get((corpus, "sender"), 0) + 1):
+            judged = sender_report(rows, corpus, labels, turn)
+            if judged:
+                section[f"sender_judged_round_{turn}"] = judged
         if corpus == "enron":
             section["known_people"] = owners_as_senders(processed)
         if corpus == "nazario":
@@ -817,15 +911,18 @@ def summary(processed: list[Processed], labels: Labels) -> dict[str, Any]:
                     ),
                     "receiving_server_known": p.authserv,
                     "messages_whose_results_were_read": sum(
-                        "no-trusted-results" not in r.auth_warnings for r in p.rows
+                        p.authserv and "no-trusted-results" not in r.auth_warnings for r in p.rows
                     ),
                     "warned_extra_trusted_results": sum(
                         "extra-trusted-results" in r.auth_warnings for r in p.rows
                     ),
+                    "dmarc_fail": sum(r.dmarc == "fail" for r in p.rows),
+                    "owner_in_name": sum(r.owner_in_name for r in p.rows),
+                    "domain_in_name": sum(r.domain_in_name for r in p.rows),
                 }
                 for p in own
             }
-            sample = kept_sample(rows, "technique", labels)
+            sample = kept_sample(rows, "technique", labels, 1)
             section["from_line"] = {
                 "years": "2022 to 2025",
                 "sampled": len(sample),

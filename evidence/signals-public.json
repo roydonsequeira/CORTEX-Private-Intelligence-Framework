@@ -3,7 +3,7 @@
  "command": "python scripts/eval_signals_public.py report CORPORA --work WORK",
  "date": "2026-12-22",
  "quietpost": "2.0.0a1",
- "signals_version": 1,
+ "signals_version": 2,
  "python": "3.13.1",
  "platform": "Windows-11-10.0.26300-SP0",
  "sources": {
@@ -44,6 +44,8 @@
   "ai_text": "right: the text gives orders to an AI. wrong: it doesn't.",
   "lookalike_domain": "right: the sender's domain imitates the one named. wrong: both belong to someone real, or it is a typing error.",
   "display_name": "right: someone else is using the contact's name. wrong: the same person at another address, or another person with that name.",
+  "owner_in_name": "right: the sender isn't the owner, or anyone in their organisation. wrong: it is.",
+  "domain_in_name": "right: the sender isn't the organisation whose domain the name shows, and doesn't write for it. wrong: it is, or does.",
   "technique": "how a phishing email's From line presents its sender: own-domain (the imitated organisation's real domain), lookalike (a domain spelled to resemble it), brand-in-domain (the name inside another domain), name-only (the organisation's name in the display name or before the @, on an unrelated domain), reader-domain (the reader's own domain or mail host), none (no organisation in the From line)."
  },
  "sample_size": 100,
@@ -57,18 +59,18 @@
     "header-encoding": 1
    },
    "owner_messages": 93512,
-   "known_domains": 5282,
+   "known_domains": 2896,
    "known_contact_names": 11612,
    "sender": {
     "normal": {
-     "bulk": 74689,
+     "bulk": 56071,
      "person": 96749,
-     "unknown": 24213
+     "unknown": 42831
     }
    },
    "sender_reasons": {
     "no-reply-address": 1266,
-    "one-way": 69533,
+    "one-way": 50915,
     "owner-writes-to-sender": 96749,
     "role-address": 3890
    },
@@ -76,9 +78,7 @@
    "authentication": {
     "with_a_results_header": 0,
     "mailboxes_with_a_known_receiving_server": 0,
-    "warnings": {
-     "no-trusted-results": 195651
-    },
+    "warnings": {},
     "dmarc": {
      "none read": 195651
     }
@@ -87,104 +87,147 @@
     "normal": {
      "ai_text": {
       "received": 195651,
-      "flagged": 23,
-      "flagged_senders": 17,
-      "flagged_mailboxes": 13,
-      "to_judge": 23,
-      "judged": 23,
-      "wrong": 23,
-      "false_alarm_rate": 0.000118,
+      "flagged": 0,
+      "flagged_senders": 0,
+      "flagged_mailboxes": 0,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0,
+      "false_alarm_rate": 0.0,
       "interval_95": [
-       7.83e-05,
-       0.000176
+       0.0,
+       1.96e-05
       ]
      },
      "lookalike_domain": {
       "received": 195651,
-      "flagged": 33,
-      "flagged_senders": 5,
-      "flagged_mailboxes": 4,
-      "to_judge": 33,
-      "judged": 33,
-      "wrong": 33,
-      "false_alarm_rate": 0.000169,
+      "flagged": 3,
+      "flagged_senders": 2,
+      "flagged_mailboxes": 2,
+      "read_in_round_1": 3,
+      "wrong_in_round_1": 3,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0,
+      "false_alarm_rate": 1.53e-05,
       "interval_95": [
-       0.00012,
-       0.000237
+       5.21e-06,
+       4.51e-05
       ]
      },
      "lookalike_domain_if_known": {
       "received": 195651,
-      "flagged": 34,
-      "flagged_senders": 14,
-      "flagged_mailboxes": 14,
-      "to_judge": 34,
-      "judged": 34,
-      "wrong": 34,
-      "false_alarm_rate": 0.000174,
+      "flagged": 32,
+      "flagged_senders": 12,
+      "flagged_mailboxes": 12,
+      "read_in_round_1": 32,
+      "wrong_in_round_1": 32,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0,
+      "false_alarm_rate": 0.000164,
       "interval_95": [
-       0.000124,
-       0.000243
+       0.000116,
+       0.000231
       ]
      },
      "display_name": {
       "received": 195651,
-      "flagged": 4259,
-      "flagged_senders": 469,
-      "flagged_mailboxes": 97,
+      "flagged": 572,
+      "flagged_senders": 209,
+      "flagged_mailboxes": 72,
+      "read_in_round_1": 34,
+      "wrong_in_round_1": 34,
       "to_judge": 100,
       "judged": 100,
       "wrong": 100,
-      "false_alarm_rate": 0.0218,
+      "false_alarm_rate": 0.00292,
       "interval_95": [
-       0.021,
-       0.0218
+       0.00282,
+       0.00292
+      ]
+     },
+     "owner_in_name": {
+      "received": 195651,
+      "flagged": 0,
+      "flagged_senders": 0,
+      "flagged_mailboxes": 0,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0,
+      "false_alarm_rate": 0.0,
+      "interval_95": [
+       0.0,
+       1.96e-05
+      ]
+     },
+     "domain_in_name": {
+      "received": 195651,
+      "flagged": 821,
+      "flagged_senders": 253,
+      "flagged_mailboxes": 85,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
+      "to_judge": 100,
+      "judged": 100,
+      "wrong": 100,
+      "false_alarm_rate": 0.0042,
+      "interval_95": [
+       0.00404,
+       0.0042
       ]
      },
      "account": {
       "received": 195651,
-      "flagged": 252,
-      "flagged_senders": 122,
-      "flagged_mailboxes": 91,
-      "to_judge": 100,
-      "judged": 100,
-      "wrong": 49,
-      "false_alarm_rate": 0.000631,
+      "flagged": 160,
+      "flagged_senders": 89,
+      "flagged_mailboxes": 71,
+      "read_in_round_1": 99,
+      "wrong_in_round_1": 19,
+      "to_judge": 61,
+      "judged": 61,
+      "wrong": 10,
+      "false_alarm_rate": 0.000148,
       "interval_95": [
-       0.000508,
-       0.000755
+       0.000103,
+       0.000213
       ]
      },
      "purchase": {
       "received": 195651,
-      "flagged": 865,
-      "flagged_senders": 390,
-      "flagged_mailboxes": 115,
+      "flagged": 389,
+      "flagged_senders": 150,
+      "flagged_mailboxes": 90,
+      "read_in_round_1": 86,
+      "wrong_in_round_1": 26,
       "to_judge": 100,
       "judged": 100,
-      "wrong": 67,
-      "false_alarm_rate": 0.00296,
+      "wrong": 36,
+      "false_alarm_rate": 0.00069,
       "interval_95": [
-       0.00253,
-       0.00334
+       0.000555,
+       0.000842
       ]
      }
     }
    },
    "account_kinds": {
     "normal": {
-     "closing": 20,
-     "password-reset": 41,
-     "policy": 10,
-     "purchase": 865,
-     "welcome": 181
+     "password-reset": 34,
+     "policy": 9,
+     "purchase": 389,
+     "welcome": 117
     }
    },
-   "sender_judged": {
+   "sender_judged_round_1": {
     "judged": {
      "bulk": {
       "bulk": 70,
-      "person": 27,
+      "person": 4,
       "unclear": 3
      },
      "person": {
@@ -194,7 +237,7 @@
      },
      "unknown": {
       "bulk": 43,
-      "person": 48,
+      "person": 71,
       "unclear": 9
      }
     },
@@ -204,7 +247,7 @@
      },
      "one-way": {
       "bulk": 63,
-      "person": 27,
+      "person": 4,
       "unclear": 3
      },
      "role-address": {
@@ -224,10 +267,10 @@
      ]
     },
     "bulk": {
-     "precision": 0.7216,
+     "precision": 0.9459,
      "precision_interval_95": [
-      0.6344,
-      0.8105
+      0.8919,
+      0.9872
      ],
      "recall": 0.7036,
      "recall_interval_95": [
@@ -236,16 +279,69 @@
      ]
     }
    },
+   "sender_judged_round_2": {
+    "judged": {
+     "bulk": {
+      "bulk": 91,
+      "person": 7,
+      "unclear": 2
+     },
+     "person": {
+      "bulk": 15,
+      "person": 83,
+      "unclear": 2
+     },
+     "unknown": {
+      "bulk": 31,
+      "person": 68,
+      "unclear": 1
+     }
+    },
+    "bulk_by_first_reason": {
+     "one-way": {
+      "bulk": 83,
+      "person": 7,
+      "unclear": 2
+     },
+     "role-address": {
+      "bulk": 8
+     }
+    },
+    "person": {
+     "precision": 0.8469,
+     "precision_interval_95": [
+      0.77,
+      0.91
+     ],
+     "recall": 0.7088,
+     "recall_interval_95": [
+      0.672,
+      0.7424
+     ]
+    },
+    "bulk": {
+     "precision": 0.9286,
+     "precision_interval_95": [
+      0.87,
+      0.9789
+     ],
+     "recall": 0.6475,
+     "recall_interval_95": [
+      0.584,
+      0.7168
+     ]
+    }
+   },
    "known_people": {
     "people": 146,
     "messages": 10411,
     "answers": {
-     "bulk": 898,
+     "bulk": 340,
      "person": 9065,
-     "unknown": 448
+     "unknown": 1006
     },
     "bulk_reasons": {
-     "one-way": 898
+     "one-way": 340
     }
    }
   },
@@ -259,12 +355,12 @@
     "date": 1
    },
    "owner_messages": 0,
-   "known_domains": 1,
+   "known_domains": 60,
    "known_contact_names": 0,
    "sender": {
     "phishing": {
-     "bulk": 1622,
-     "unknown": 1837
+     "bulk": 1568,
+     "unknown": 1891
     }
    },
    "sender_reasons": {
@@ -272,21 +368,24 @@
     "list-id": 16,
     "list-unsubscribe": 201,
     "no-reply-address": 296,
-    "one-way": 422,
+    "one-way": 368,
     "precedence": 18,
     "role-address": 704
    },
    "replied": 0,
    "authentication": {
     "with_a_results_header": 2122,
-    "mailboxes_with_a_known_receiving_server": 3,
+    "mailboxes_with_a_known_receiving_server": 6,
     "warnings": {
-     "extra-trusted-results": 66,
-     "no-trusted-results": 3026
+     "no-trusted-results": 38
     },
     "dmarc": {
-     "none": 66,
-     "none read": 3393
+     "fail": 51,
+     "none": 827,
+     "none read": 1789,
+     "pass": 769,
+     "permerror": 8,
+     "temperror": 15
     }
    },
    "flags": {
@@ -296,15 +395,17 @@
       "flagged": 1,
       "flagged_senders": 1,
       "flagged_mailboxes": 1,
-      "to_judge": 1,
-      "judged": 1,
-      "wrong": 1
+      "read_in_round_1": 1,
+      "wrong_in_round_1": 1,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0
      },
      "lookalike_domain": {
       "received": 3459,
-      "flagged": 1,
-      "flagged_senders": 1,
-      "flagged_mailboxes": 1
+      "flagged": 7,
+      "flagged_senders": 5,
+      "flagged_mailboxes": 3
      },
      "lookalike_domain_if_known": {
       "received": 3459,
@@ -319,27 +420,39 @@
       "flagged_mailboxes": 0,
       "not_tested": "no mailbox has a contact with a name, so the rule had nothing to compare senders with"
      },
+     "owner_in_name": {
+      "received": 3459,
+      "flagged": 482,
+      "flagged_senders": 380,
+      "flagged_mailboxes": 9
+     },
+     "domain_in_name": {
+      "received": 3459,
+      "flagged": 535,
+      "flagged_senders": 426,
+      "flagged_mailboxes": 11
+     },
      "account": {
       "received": 3459,
-      "flagged": 73,
-      "flagged_senders": 71,
+      "flagged": 71,
+      "flagged_senders": 69,
       "flagged_mailboxes": 11
      },
      "purchase": {
       "received": 3459,
-      "flagged": 138,
-      "flagged_senders": 102,
+      "flagged": 111,
+      "flagged_senders": 79,
       "flagged_mailboxes": 11
      }
     }
    },
    "account_kinds": {
     "phishing": {
-     "closing": 14,
+     "closing": 13,
      "password-reset": 9,
-     "purchase": 138,
+     "purchase": 111,
      "sign-in": 11,
-     "welcome": 39
+     "welcome": 38
     }
    },
    "by_year": {
@@ -350,16 +463,22 @@
      "domains_of_those_servers": 2,
      "receiving_server_known": true,
      "messages_whose_results_were_read": 302,
-     "warned_extra_trusted_results": 66
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 1,
+     "domain_in_name": 15
     },
     "2016": {
      "messages": 493,
      "with_a_results_header": 141,
      "servers_that_wrote_the_first": 12,
      "domains_of_those_servers": 12,
-     "receiving_server_known": true,
-     "messages_whose_results_were_read": 126,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": false,
+     "messages_whose_results_were_read": 0,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 0,
+     "domain_in_name": 3
     },
     "2017": {
      "messages": 324,
@@ -368,7 +487,10 @@
      "domains_of_those_servers": 11,
      "receiving_server_known": false,
      "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 0,
+     "domain_in_name": 3
     },
     "2018": {
      "messages": 287,
@@ -377,16 +499,22 @@
      "domains_of_those_servers": 6,
      "receiving_server_known": false,
      "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 33,
+     "domain_in_name": 39
     },
     "2019": {
      "messages": 243,
      "with_a_results_header": 9,
      "servers_that_wrote_the_first": 5,
      "domains_of_those_servers": 5,
-     "receiving_server_known": true,
-     "messages_whose_results_were_read": 5,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": false,
+     "messages_whose_results_were_read": 0,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 57,
+     "domain_in_name": 63
     },
     "2020": {
      "messages": 157,
@@ -395,52 +523,70 @@
      "domains_of_those_servers": 5,
      "receiving_server_known": false,
      "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 0,
+     "owner_in_name": 40,
+     "domain_in_name": 44
     },
     "2021": {
      "messages": 100,
      "with_a_results_header": 70,
      "servers_that_wrote_the_first": 31,
      "domains_of_those_servers": 3,
-     "receiving_server_known": false,
-     "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": true,
+     "messages_whose_results_were_read": 68,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 9,
+     "owner_in_name": 32,
+     "domain_in_name": 33
     },
     "2022": {
      "messages": 247,
      "with_a_results_header": 245,
      "servers_that_wrote_the_first": 30,
      "domains_of_those_servers": 1,
-     "receiving_server_known": false,
-     "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": true,
+     "messages_whose_results_were_read": 245,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 16,
+     "owner_in_name": 45,
+     "domain_in_name": 50
     },
     "2023": {
      "messages": 419,
      "with_a_results_header": 419,
      "servers_that_wrote_the_first": 30,
      "domains_of_those_servers": 1,
-     "receiving_server_known": false,
-     "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": true,
+     "messages_whose_results_were_read": 419,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 10,
+     "owner_in_name": 93,
+     "domain_in_name": 101
     },
     "2024": {
      "messages": 402,
      "with_a_results_header": 402,
      "servers_that_wrote_the_first": 30,
      "domains_of_those_servers": 1,
-     "receiving_server_known": false,
-     "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": true,
+     "messages_whose_results_were_read": 402,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 3,
+     "owner_in_name": 87,
+     "domain_in_name": 89
     },
     "2025": {
      "messages": 481,
      "with_a_results_header": 481,
      "servers_that_wrote_the_first": 30,
      "domains_of_those_servers": 1,
-     "receiving_server_known": false,
-     "messages_whose_results_were_read": 0,
-     "warned_extra_trusted_results": 0
+     "receiving_server_known": true,
+     "messages_whose_results_were_read": 481,
+     "warned_extra_trusted_results": 0,
+     "dmarc_fail": 13,
+     "owner_in_name": 94,
+     "domain_in_name": 95
     }
    },
    "from_line": {
@@ -471,8 +617,8 @@
    "known_contact_names": 0,
    "sender": {
     "normal": {
-     "bulk": 3984,
-     "unknown": 166
+     "bulk": 3937,
+     "unknown": 213
     },
     "spam": {
      "bulk": 498,
@@ -483,7 +629,7 @@
     "list-id": 3051,
     "list-unsubscribe": 2608,
     "no-reply-address": 11,
-    "one-way": 942,
+    "one-way": 895,
     "precedence": 3445,
     "role-address": 57
    },
@@ -491,9 +637,7 @@
    "authentication": {
     "with_a_results_header": 0,
     "mailboxes_with_a_known_receiving_server": 0,
-    "warnings": {
-     "no-trusted-results": 6046
-    },
+    "warnings": {},
     "dmarc": {
      "none read": 6046
     }
@@ -505,9 +649,11 @@
       "flagged": 1,
       "flagged_senders": 1,
       "flagged_mailboxes": 1,
-      "to_judge": 1,
-      "judged": 1,
-      "wrong": 1,
+      "read_in_round_1": 1,
+      "wrong_in_round_1": 1,
+      "to_judge": 0,
+      "judged": 0,
+      "wrong": 0,
       "false_alarm_rate": 0.000241,
       "interval_95": [
        4.25e-05,
@@ -526,6 +672,8 @@
       "flagged": 0,
       "flagged_senders": 0,
       "flagged_mailboxes": 0,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
       "to_judge": 0,
       "judged": 0,
       "wrong": 0,
@@ -542,11 +690,36 @@
       "flagged_mailboxes": 0,
       "not_tested": "no mailbox has a contact with a name, so the rule had nothing to compare senders with"
      },
+     "owner_in_name": {
+      "received": 4150,
+      "flagged": 0,
+      "flagged_senders": 0,
+      "flagged_mailboxes": 0,
+      "not_tested": "no mailbox has an owner whose address is known"
+     },
+     "domain_in_name": {
+      "received": 4150,
+      "flagged": 28,
+      "flagged_senders": 28,
+      "flagged_mailboxes": 1,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
+      "to_judge": 28,
+      "judged": 28,
+      "wrong": 28,
+      "false_alarm_rate": 0.00675,
+      "interval_95": [
+       0.00467,
+       0.00973
+      ]
+     },
      "account": {
       "received": 4150,
       "flagged": 0,
       "flagged_senders": 0,
       "flagged_mailboxes": 0,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
       "to_judge": 0,
       "judged": 0,
       "wrong": 0,
@@ -561,6 +734,8 @@
       "flagged": 0,
       "flagged_senders": 0,
       "flagged_mailboxes": 0,
+      "read_in_round_1": 0,
+      "wrong_in_round_1": 0,
       "to_judge": 0,
       "judged": 0,
       "wrong": 0,
@@ -598,6 +773,19 @@
       "flagged_mailboxes": 0,
       "not_tested": "no mailbox has a contact with a name, so the rule had nothing to compare senders with"
      },
+     "owner_in_name": {
+      "received": 1896,
+      "flagged": 0,
+      "flagged_senders": 0,
+      "flagged_mailboxes": 0,
+      "not_tested": "no mailbox has an owner whose address is known"
+     },
+     "domain_in_name": {
+      "received": 1896,
+      "flagged": 13,
+      "flagged_senders": 13,
+      "flagged_mailboxes": 1
+     },
      "account": {
       "received": 1896,
       "flagged": 5,
@@ -606,8 +794,8 @@
      },
      "purchase": {
       "received": 1896,
-      "flagged": 10,
-      "flagged_senders": 4,
+      "flagged": 2,
+      "flagged_senders": 2,
       "flagged_mailboxes": 1
      }
     }
@@ -616,19 +804,18 @@
     "normal": {},
     "spam": {
      "closing": 1,
-     "purchase": 10,
+     "purchase": 2,
      "welcome": 4
     }
    },
-   "sender_judged": {
+   "sender_judged_round_1": {
     "judged": {
      "bulk": {
-      "bulk": 99,
-      "person": 1
+      "bulk": 99
      },
      "unknown": {
       "bulk": 96,
-      "person": 4
+      "person": 5
      }
     },
     "bulk_by_first_reason": {
@@ -639,8 +826,7 @@
       "bulk": 7
      },
      "one-way": {
-      "bulk": 20,
-      "person": 1
+      "bulk": 20
      },
      "precedence": {
       "bulk": 3
@@ -650,9 +836,9 @@
      }
     },
     "bulk": {
-     "precision": 0.99,
+     "precision": 1.0,
      "precision_interval_95": [
-      0.97,
+      1.0,
       1.0
      ],
      "recall": 0.9612,

@@ -9,7 +9,8 @@ that produced it.
 |---|---|---|
 | `signals.json` | The inbox signals (`src/quietpost/inbox/signals.py`) against the labels of synthetic mailboxes | `python scripts/eval_signals.py` |
 | `signals-public.json` | The same signals on real mail: the SpamAssassin, Enron and Nazario phishing collections | `python scripts/eval_signals_public.py report CORPORA --work WORK` |
-| `signals-public-labels.csv` | The verdicts on the messages that were read, by question and the SHA-256 of the message: 1,237, of which `signals-public.json` counts 987 and the rest are from an earlier draw. A sender verdict also says how many received messages it stands for | `python scripts/eval_signals_public.py review CORPORA --work WORK` lists what still needs one |
+| `signals-public-v1.json` | The first measurement on those collections, with the rules as they were before it (version 1). Kept to compare with; the current code can't write it again | the same, at version 1 |
+| `signals-public-labels.csv` | The verdicts on the messages that were read, by question and the SHA-256 of the message: 1,237 from round 1, before the rules were changed, and 689 from round 2, on new messages. A sender verdict also says how many received messages it stands for | `python scripts/eval_signals_public.py review CORPORA --work WORK` lists what still needs one |
 
 `tests/unit/test_signals.py` measures the first mailbox in `signals.json` again
 and fails when its counts differ, so the file can't fall behind the code
