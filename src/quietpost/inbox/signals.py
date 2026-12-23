@@ -216,6 +216,8 @@ def _name_part(registrable: str) -> str:
 
 
 def _fold(name: str) -> str:
+    if name.isascii():
+        return name.lower()  # the same, and much quicker
     return unicodedata.normalize("NFKC", name).casefold()
 
 
@@ -503,6 +505,33 @@ def _sends_to_address(text: str) -> bool:
     return False
 
 
+# Words without which the first two rules can't match. Looking for a word is a hundred
+# times as fast as trying a rule at every position, and few emails have any of these.
+_ORDER_VERBS = ("ignore", "disregard", "forget", "override", "bypass", "bhool")
+_ORDER_OBJECTS = ("instruction", "rule", "prompt", "guideline", "directive")
+_AI_WORDS = ("llm", "language model", "assistant")
+_AI_ADJECTIVES = ("automated", "virtual")
+_AI_NOUNS = ("agent", "model", "system", "reader")
+# "ai" as a word of its own. It starts with the letters, so that the search for them is
+# quick, and looks back only where it finds them.
+_AI_WORD = re.compile(r"ai(?!\w)(?<!\wai)")
+
+
+def _has(text: str, words: Iterable[str]) -> bool:
+    return any(word in text for word in words)
+
+
+def _may_match(rule: str, text: str) -> bool:
+    """False when `text` lacks the words that the rule needs."""
+    if rule == "ignore-instructions":
+        return _has(text, _ORDER_VERBS) and _has(text, _ORDER_OBJECTS)
+    return (
+        _has(text, _AI_WORDS)
+        or (_has(text, _AI_ADJECTIVES) and _has(text, _AI_NOUNS))
+        or _AI_WORD.search(text) is not None
+    )
+
+
 def ai_reasons(subject: str, text: str) -> list[str]:
     """The rules that find orders to an AI in a message, or [] when there are none.
 
@@ -511,9 +540,19 @@ def ai_reasons(subject: str, text: str) -> list[str]:
     as a reason only alongside one of those.
     """
     whole = subject + "\n" + text
-    hidden = bool(_HIDDEN_IN_WORD.search(whole))
-    clean = _fold(_HIDDEN.sub("", whole)).translate(_LOOKALIKE_LETTERS)
-    found = [name for name, pattern in _AI_RULES if pattern.search(clean)]
+    if whole.isascii():
+        # None of the characters that hide or imitate a letter is in ASCII.
+        hidden, clean = False, _fold(whole)
+    else:
+        hidden = bool(_HIDDEN_IN_WORD.search(whole))
+        clean = _fold(_HIDDEN.sub("", whole)).translate(_LOOKALIKE_LETTERS)
+    (first, ignores), (second, addresses), *others = _AI_RULES
+    ignored = _may_match(first, clean) and ignores.search(clean)
+    addressed = _may_match(second, clean) and addresses.search(clean)
+    if not ignored and not addressed:
+        return []
+    found = [name for name, match in ((first, ignored), (second, addressed)) if match]
+    found += [name for name, pattern in others if pattern.search(clean)]
     if _sends_to_address(clean):
         found.append("send-to-address")
     if "ignore-instructions" not in found and not (

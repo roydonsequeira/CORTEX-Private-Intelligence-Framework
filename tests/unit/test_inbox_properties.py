@@ -5,15 +5,21 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import itertools
 import os
+import re
 import tempfile
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
+from unittest import mock
 
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from quietpost.inbox.mbox import NotAnMboxError, import_mbox, iter_mbox
-from quietpost.inbox.mime import Limits, parse_message
+from quietpost.inbox import mime
+from quietpost.inbox.mbox import NotAnMboxError, RawMessage, import_mbox, iter_mbox
+from quietpost.inbox.mime import Limits, ParsedMessage, parse_message
 from quietpost.inbox.store import InboxStore
 from tests.unit.test_inbox import to_mbox
 
@@ -84,6 +90,110 @@ def test_parse_message_keeps_its_limits(
     assert parsed.text == parsed.text.strip()
     for value in (parsed.subject, parsed.from_name, parsed.message_id, parsed.list_unsubscribe):
         assert "\n" not in value
+
+
+def _read_by_line(data: bytes, limit: int) -> list[RawMessage]:
+    """What iter_mbox has to find, worked out the slow and obvious way."""
+    found: list[RawMessage] = []
+    starts: list[int] = []
+    lines = data.splitlines(keepends=True) if b"\r" not in data else data.split(b"\n")
+    if b"\r" in data:
+        lines = [line + b"\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
+    offset = 0
+    for line in lines:
+        if line.startswith(b"From "):
+            starts.append(offset)
+        offset += len(line)
+    for start, end in itertools.pairwise([*starts, len(data)]):
+        body = data[start:end].partition(b"\n")[2]
+        size = len(body)
+        kept: bytes | None = None
+        if size <= limit:
+            kept = body[: -2 if body.endswith(b"\r\n") else -1] if body.endswith(b"\n") else body
+            kept = b"\n".join(
+                line[1:] if re.match(rb">+From ", line) else line for line in kept.split(b"\n")
+            )
+        found.append(RawMessage(offset=start, end=end, size=size, data=kept))
+    return found
+
+
+@COMMON
+@given(
+    st.lists(st.one_of(_tricky_line, _any_line), max_size=14).map(b"".join),
+    st.integers(min_value=1, max_value=64),
+    st.integers(min_value=1, max_value=120),
+)
+def test_where_the_blocks_fall_never_changes_a_message(data: bytes, block: int, limit: int) -> None:
+    with mock.patch("quietpost.inbox.mbox._BLOCK", block):
+        found = list(iter_mbox(io.BytesIO(data), max_message_bytes=limit))
+    expected = _read_by_line(data, limit)
+    assert found == expected
+    for message in expected:
+        with mock.patch("quietpost.inbox.mbox._BLOCK", block):
+            assert next(iter_mbox(io.BytesIO(data), message.offset, limit)) == message
+
+
+_part_header = st.sampled_from(
+    [
+        b"Content-Type: application/pdf; name=a.pdf",
+        b"Content-Type: text/plain",
+        b"Content-Type: text/html",
+        b"Content-Type: message/rfc822",
+        b"Content-Type: message/delivery-status",
+        b"Content-Type: multipart/mixed; boundary=y",
+        b"Content-Type: multipart/mixed",
+        b"not a header",
+        b"Content-Transfer-Encoding: base64",
+        b"Content-Transfer-Encoding: 7bit",
+        b"Content-Disposition: attachment; filename=a.bin",
+        b"",
+    ]
+)
+_part_body = st.one_of(
+    st.binary(max_size=90).map(base64.encodebytes),
+    st.sampled_from(
+        [
+            b"QUJD",
+            b"QUJD\n\nQUJD\n",
+            b"QQ==QUJD\n",
+            b"QUI=\r\n",
+            b"Hello, there\n\nCan you send the file?",
+            b"<p>Hello</p>",
+            b"one\r--x\rtwo",
+            b"\r",
+            b"\n\r",
+            b"Caf\xc3\xa9",
+        ]
+    ),
+)
+_mime_line = st.one_of(
+    st.sampled_from([b"--x", b"--y", b"--x--", b"--y--", b"--z", b"", b"-- "]),
+    _part_header,
+    _part_body,
+)
+
+
+@COMMON
+@given(
+    st.sampled_from([b"multipart/mixed; boundary=x", b"text/plain", b"message/rfc822"]),
+    st.lists(_mime_line, max_size=24),
+    st.sampled_from([b"\n", b"\r\n"]),
+    st.sampled_from([b"", b"", b"not a header"]),
+    st.integers(min_value=1, max_value=40),
+)
+@example(b"text/plain", [b"Caf\xc3\xa9", b"", b"Hello, there"], b"\n", b"not a header", 1)
+@example(b"multipart/mixed; boundary=x", [b"--x", b"", b"one\r--x\rtwo", b"--x--"], b"\n", b"", 1)
+def test_the_shortcuts_never_change_what_is_stored(
+    kind: bytes, lines: list[bytes], newline: bytes, separator: bytes, shortest: int
+) -> None:
+    raw = newline.join([b"Subject: files", b"Content-Type: " + kind, separator, *lines])
+    # The same message read the plain way, with the standard library's parser and no cuts.
+    whole = ParsedMessage(size=len(raw))
+    message = BytesParser(policy=policy.compat32).parsebytes(raw)
+    mime._read_headers(message, whole)
+    mime._read_body(message, whole, Limits(), {})
+    with mock.patch("quietpost.inbox.mime.MIN_CUT_BYTES", shortest):
+        assert parse_message(raw) == whole
 
 
 @COMMON
