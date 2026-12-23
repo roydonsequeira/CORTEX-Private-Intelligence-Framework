@@ -1,10 +1,11 @@
 # Design note: the interface
 
 Status: design, 27 Nov 2026. Since 29 Nov the tokens, fonts, icons and
-components below are built in `ui/`, and since 30 Nov the navigation and two
+components below are built in `ui/`, since 30 Nov the navigation and two
 pages: Agent, the 1.x console's chat moved onto the components, and the first
-part of Trust (see [Where it lives](#where-it-lives)). Today, Audit, Ask,
-Settings and Welcome aren't built yet. The rules this design makes visible (I1
+part of Trust (see [Where it lives](#where-it-lives)), and since 23 Dec the
+Audit page, without its two parts that need a model. Today, Ask, Settings and
+Welcome aren't built yet. The rules this design makes visible (I1
 to I11) are in [the inbox design note](inbox.md).
 
 Anyone building or changing a page reads this note first. A page that needs an
@@ -297,7 +298,7 @@ layer (`<dialog>` opened with `showModal()`).
 
 | Component | Rules |
 |---|---|
-| Envelope | The band is 10 px wide on its left edge. The flap lists From (name in the serif, address in mono below it), To, Date and Subject; the letter below holds the text, with `dir="auto"` and the message's language when it declares one. Where Quietpost flags something, such as a lookalike address, a link that goes elsewhere or hidden text, the band turns red beside it. |
+| Envelope | The band is 10 px wide on its left edge. The flap lists From (name in the serif, address in mono below it), To, Date, Subject and the names and sizes of attachments; the letter below holds the text, with `dir="auto"` and the message's language when it declares one. Where Quietpost flags something, such as a lookalike address, a link that goes elsewhere or hidden text, the band turns red beside it. |
 | Row | The outside text (name, address, subject) sits in an 8 px band; Quietpost's figures and the postmark sit outside it, to the right on laptops and below on phones. |
 | Postmark | 28 px tall with a 44 px hit area, violet border, envelope icon and the source's date. Its accessible name says what it opens: "Open the email from 14 Nov". |
 | Table | A header row in `ink-2` at 14 px, lines between rows, amounts right-aligned with tabular figures, and the postmark in the last column. |
@@ -321,8 +322,12 @@ layer (`<dialog>` opened with `showModal()`).
 - A sheet's place in the URL (`?source=`, `?steps=`): `ui/src/lib/useSheetParam.ts`.
 - The shell (rail, top bar, menu, bottom bar, skip link): `AppShell.tsx`.
   Which pages it lists: `ui/src/lib/pages.ts`. The pages are under
-  `ui/src/app/(app)/`, and their parts under `ui/src/components/agent/` and
-  `ui/src/components/trust/`.
+  `ui/src/app/(app)/`, and their parts under `ui/src/components/agent/`,
+  `ui/src/components/audit/` and `ui/src/components/trust/`.
+- What a page needs beyond this note: `docs/design/pages/`. The
+  [Audit page](pages/audit.md) has one.
+- The mailbox shown at the foot of the rail and on the Audit page, asked for
+  once and then every two seconds while an import runs: `ui/src/lib/mailbox.ts`.
 - The conversation with the agent lives above the pages
   (`ui/src/lib/agentSession.tsx`), so moving to another page doesn't end it.
 - The favicon: `ui/src/app/icon.svg`, with `favicon.ico` drawn from the same

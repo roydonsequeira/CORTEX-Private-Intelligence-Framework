@@ -126,12 +126,12 @@ export function Finding({ ok = false, title, children }: { ok?: boolean; title: 
   );
 }
 
-/** The line above every envelope that says nothing in it loads. */
-export function ShownAsText() {
+/** The line above every envelope that says nothing in it loads. `children` adds to it. */
+export function ShownAsText({ children }: { children?: ReactNode }) {
   return (
     <p className="quiet-note">
       <HiddenIcon />
-      Shown as text. Quietpost never loads the images or links in an email.
+      <span>Shown as text. Quietpost never loads the images or links in an email.{children}</span>
     </p>
   );
 }

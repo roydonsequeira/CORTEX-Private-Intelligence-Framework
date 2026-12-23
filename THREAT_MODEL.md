@@ -57,11 +57,15 @@ These are on `main` and not in 2.0.0a1.
 | Only Quietpost's own pages can use the routes under `/inbox`. A request that another web page caused is refused, by its `Origin` and `Sec-Fetch-Site` headers, also from another port of this computer, which CORS allows for the rest of the API. Browsers are told not to cache the answers. | `api/routes/inbox.py` | `tests/unit/test_inbox_api.py` |
 | The agent can't read imported mail. It has no tool for it, `web_fetch` refuses addresses on this computer, and code in the sandbox has no network. The store lies outside the workspace unless you put it there. | `tools/builtin/`, `tools/sandbox.py` | `tests/unit/test_inbox_api.py`, `tests/unit/test_tools.py`, `tests/unit/test_sandbox.py` |
 | Reading mail and the audit connect to nothing. One route does, on a click: it downloads the public breach list, with nothing from the mailbox in the request. | `audit/breaches.py`, `api/routes/inbox.py` | `tests/unit/test_audit_breaches.py`, `tests/unit/test_inbox_api.py` |
-| A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited. | `inbox/mime.py`, `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py` |
+| A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
+| An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
 
 ## Known gaps
 
+- An email can hide text in ways the import doesn't recognise: with a style sheet, or by
+  its colour or its size. That text is kept and shown like the rest, without an outline.
+  When an email has a plain and a formatted version, only the plain one's text is kept.
 - Imported mail is stored as plain text. [ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)
   relies on full-disk encryption, and the check for it and the command that
   deletes the store aren't built yet. Until then, delete `inbox.db` in the data

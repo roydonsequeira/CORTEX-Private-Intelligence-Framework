@@ -1,8 +1,8 @@
 # Design note: the audit without a model
 
 Status: built, 23 Dec 2026, in `src/quietpost/audit/`. `quietpost import` and
-`quietpost demo` print its counts, and the API serves its results. The Audit page isn't
-built yet.
+`quietpost demo` print its counts, the API serves its results, and the
+[Audit page](pages/audit.md) shows them.
 
 The audit answers five questions about a mailbox with plain code: who is waiting on
 you, which newsletters you never open, who has your data, which of those
@@ -22,8 +22,8 @@ finding. The parts that need a model (subscriptions, bills) come later.
 Run `refresh_signals` after an import and before any of them.
 [How long it takes](#how-long-it-takes) has the times.
 
-Names, subjects and the sentence that asks are the sender's own text. The page has to
-show them as quoted content (I6).
+Names, subjects and the sentence that asks are the sender's own text. The page shows
+them as quoted content (I6).
 
 ## People waiting on you
 
@@ -52,10 +52,10 @@ the real question above it, and anyone can send one.
 
 An answer sent as a new email counts when it goes to the same person within 30 days and
 its subject shares a word that few subjects in the mailbox have, such as a company's
-name. In every other case `wrote_since` says when you next wrote to that person, so the
-page can say so.
+name. In every other case `wrote_since` says when you next wrote to that person, and the
+page says so.
 
-`known` is false for a sender you never wrote to. The page should show those apart.
+`known` is false for a sender you never wrote to. The page shows those apart.
 
 You can dismiss an entry. The mail store keeps a hash of the message's Message-ID, sender,
 date and subject, so the entry stays dismissed when a newer export of the mailbox is read.
@@ -108,8 +108,8 @@ breaches of the site they name.
 
 A match says that the organisation was breached. It doesn't say that you were in it:
 checking an address would mean sending it. `known_before` says whether you already had mail
-from the organisation on the date of the breach. Wherever a breach is shown, the page has
-to name Have I Been Pwned and link to it; the licence asks for that.
+from the organisation on the date of the breach. Wherever a breach is shown, the page
+names Have I Been Pwned and links to it; the licence asks for that.
 
 ## Senders that look risky
 
@@ -140,7 +140,7 @@ checks, for example, breaks no rule here.
 | `GET /inbox` | What has been read, and how far an import has got |
 | `GET /inbox/waiting`, `/newsletters`, `/organisations`, `/risky` | One section each, so that a page can fill in as they finish |
 | `PUT` and `DELETE /inbox/waiting/{id}/dismissed` | Dismiss an entry, or put it back |
-| `GET /inbox/messages/{id}` | One email as text |
+| `GET /inbox/messages/{id}` | One email as paragraphs of text, with where its links go, what it hid, the images that weren't loaded, and what it fails |
 | `POST /inbox/breach-list` | Downloads the breach catalogue. The only route that connects to anything |
 
 A section is kept in memory until the mailbox, the breach catalogue or the day changes.
@@ -186,14 +186,15 @@ i9-12900H, Windows 11 and Python 3.13, on 23 Dec 2026 (`evidence/import-speed.js
 
 | Step | Seconds |
 |---|---|
-| Import, with 4 worker processes | 48 |
-| Signals | 22 |
+| Import, with 4 worker processes | 60 |
+| Signals | 23 |
 | People waiting, the first result | 5 |
 | The other three sections | 6 |
 
-So the first result comes after 75 s and the whole audit after 81 s. The main process held
-at most 399 MB of memory and each worker 131 MB, and the mail store took 577 MB. A mailbox
-of 1,000 messages takes about a second.
+So the first result comes after 88.5 s and the whole audit after 94.5 s. The main process
+held at most 400 MB of memory and each worker 134 MB, and the mail store took 742 MB. A
+mailbox of 1,000 messages takes about a second. Keeping where every link goes costs 13 of
+those seconds and 165 MB: a newsletter in this mailbox has about 116 links.
 
 ## Measured on real mail
 
@@ -211,8 +212,8 @@ the other half, drawn by hash, were read in three rounds:
 
 So about one entry in eight is wrong on this mail. Most of the wrong ones in round 3 are
 courtesies and conditions ("let me know of any issues"), jokes and rhetorical questions.
-Nothing in a message separates these cleanly, so the page has to show the sentence that
-asks and let you dismiss it.
+Nothing in a message separates these cleanly, so the page shows the sentence that asks
+and lets you dismiss it.
 
 The other numbers:
 

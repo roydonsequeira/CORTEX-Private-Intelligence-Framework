@@ -46,20 +46,31 @@ type OutsideTextProps = {
   address: string;
   confusable?: Ranges;
   subject?: string;
+  /** A sentence of the email, in the sender's words. */
+  quote?: string;
 };
 
 /**
  * A sender and subject in a list. Whoever sent the email wrote these, so they
  * sit in the band and never in one of Quietpost's sentences (I6).
  */
-export function OutsideText({ name, address, confusable, subject }: OutsideTextProps) {
+export function OutsideText({ name, address, confusable, subject, quote }: OutsideTextProps) {
   return (
     <div className="from">
       <p className="sender">
         {name ? <span className="name">{name}</span> : null}
         <Address value={address} confusable={confusable} />
       </p>
-      {subject ? <p className="subject">{subject}</p> : null}
+      {subject ? (
+        <p className="subject" dir="auto">
+          {subject}
+        </p>
+      ) : null}
+      {quote ? (
+        <blockquote className="quote" dir="auto">
+          {quote}
+        </blockquote>
+      ) : null}
     </div>
   );
 }
