@@ -323,3 +323,99 @@ def test_the_user_config_from_quietpost_init_is_used_outside_a_project(
     monkeypatch.setenv("QUIETPOST_CONFIG", str(explicit))
     get_settings.cache_clear()
     assert get_settings().api_port == 9700
+
+
+# --- Folders the config file doesn't name ----------------------------------------
+
+FOLDERS = ("db_path", "chroma_path", "task_db_path", "inbox_file", "allowed_root")
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder with an empty config file, and no variable that names a folder."""
+    monkeypatch.delenv("QUIETPOST_DB_PATH")
+    monkeypatch.delenv("QUIETPOST_CHROMA_PATH")
+    folder = tmp_path / "project"
+    (folder / "ui" / "src").mkdir(parents=True)
+    (folder / "quietpost.yaml").write_text("", encoding="utf-8")
+    return folder
+
+
+def started_in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    monkeypatch.chdir(folder)
+    get_settings.cache_clear()
+    settings = get_settings()
+    return {name: getattr(settings, name) for name in FOLDERS}
+
+
+def expected(folder: Path, data: str = ".quietpost", db: str = "quietpost.db") -> dict[str, Path]:
+    return {
+        "db_path": folder / data / db,
+        "chroma_path": folder / data / "chroma",
+        "task_db_path": folder / data / "tasks.db",
+        "inbox_file": folder / data / "inbox.db",
+        "allowed_root": folder / "workspace",
+    }
+
+
+@pytest.mark.parametrize("text", ["", "api_port: 9000\n", "db_path:\nallowed_root: ''\nchroma_path: ' '\n"])
+def test_folders_the_config_leaves_out_are_next_to_it(
+    project: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    """One config has one memory and one workspace, wherever Quietpost is started."""
+    (project / "quietpost.yaml").write_text(text, encoding="utf-8")
+    for start in (project, project / "ui", project / "ui" / "src"):
+        assert started_in(start, monkeypatch) == expected(project), start
+
+
+def test_a_config_named_by_a_variable_keeps_its_folders_too(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QUIETPOST_CONFIG", str(project / "quietpost.yaml"))
+    assert started_in(tmp_path, monkeypatch) == expected(project)
+
+
+def test_a_folder_the_config_names_is_kept(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (project / "quietpost.yaml").write_text("db_path: ./data/q.db\n", encoding="utf-8")
+    found = started_in(project / "ui", monkeypatch)
+    assert found["db_path"] == project / "data" / "q.db"
+    assert found["inbox_file"] == project / "data" / "inbox.db"
+    assert found["chroma_path"] == project / ".quietpost" / "chroma"
+
+
+def test_a_variable_wins_over_the_folder_next_to_the_config(
+    project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("QUIETPOST_ALLOWED_ROOT", "CORTEX_TASK_DB_PATH"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    found = started_in(project / "ui", monkeypatch)
+    assert found["allowed_root"] == tmp_path / "QUIETPOST_ALLOWED_ROOT"
+    assert found["task_db_path"] == tmp_path / "CORTEX_TASK_DB_PATH"
+    assert found["db_path"] == project / ".quietpost" / "quietpost.db"
+
+
+@pytest.mark.parametrize(("data", "db"), [(".quietpost", "quietpost.db"), (".cortex", "cortex.db")])
+def test_data_in_the_start_folder_is_used_until_the_config_has_its_own(
+    project: Path, monkeypatch: pytest.MonkeyPatch, data: str, db: str
+) -> None:
+    """An earlier version put it there, and an upgrade mustn't seem to lose it."""
+    start = project / "ui"
+    for name in (db, "chroma/index", "tasks.db"):
+        (start / data / name).parent.mkdir(parents=True, exist_ok=True)
+        (start / data / name).write_bytes(b"x")
+    assert started_in(start, monkeypatch) == expected(start, data, db)
+    # Nothing is there for a start in another folder.
+    assert started_in(project, monkeypatch) == expected(project)
+    # Folders alone, as `quietpost doctor` makes them, aren't data.
+    (project / ".quietpost" / "chroma").mkdir(parents=True)
+    assert started_in(start, monkeypatch)["db_path"] == start / data / db
+    (project / ".quietpost" / "inbox.db").write_bytes(b"x")
+    assert started_in(start, monkeypatch) == expected(project)
+
+
+def test_a_number_for_a_folder_is_an_error(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from pydantic import ValidationError
+
+    (project / "quietpost.yaml").write_text("db_path: 5\n", encoding="utf-8")
+    with pytest.raises(ValidationError, match="db_path"):
+        started_in(project, monkeypatch)

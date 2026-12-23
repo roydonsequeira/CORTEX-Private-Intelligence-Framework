@@ -136,6 +136,14 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- One config file could have several memories. A folder setting that `quietpost.yaml` left out
+  was relative to the folder Quietpost was started in, so a start from a subfolder used a new,
+  empty memory and workspace. It is now relative to the config file's folder, as the paths
+  written in the file are. Nothing is moved: memory that an earlier version left in the start
+  folder stays in use until there is some next to the config file, and `quietpost serve` and
+  `quietpost doctor` say which one is used and how to keep it. Files in an old workspace stay
+  where they are, and `serve` names the folder. A config that `quietpost init` wrote names its
+  folders and isn't affected.
 - One email could stop an import. Python's HTML parser takes time that grows with the
   square of its input on some malformed markup: on Python 3.13.1, 20 KB of `<a <a <a` took
   19 seconds. The import now reads HTML with its own reader, in one pass.

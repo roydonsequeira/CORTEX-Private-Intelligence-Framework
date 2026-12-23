@@ -74,6 +74,55 @@ def _existing_data_path(path: Path) -> Path:
     return old if old.exists() else path
 
 
+def holds_data(folder: Path) -> bool:
+    """Whether Quietpost has stored something under ``folder``, where the defaults put
+    it. An empty folder doesn't count: `quietpost doctor` creates one."""
+    return any(
+        path.is_file() for name in (".quietpost", ".cortex") for path in (folder / name).rglob("*")
+    )
+
+
+def defaults_folder(config_path: Path) -> Path:
+    """What the default folders are relative to when a config file is in use: its folder.
+
+    Before 2.0.0a2 it was the folder Quietpost was started in, so one config had another
+    memory and workspace for each. Data that is there stays in use as long as there is
+    none next to the config file; `quietpost serve` says so.
+    """
+    here, start = config_path.parent, Path.cwd()
+    return start if not holds_data(here) and holds_data(start) else here
+
+
+def _read_config(path: Path) -> dict[str, Any]:
+    """The settings a config file holds, as they are written in it."""
+    # Explicit UTF-8: the Windows default (cp1252) fails on any non-ASCII byte.
+    with path.open(encoding="utf-8") as f:
+        try:
+            data = yaml.safe_load(f) or {}
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Invalid YAML in {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must contain a mapping of settings.")
+    return data
+
+
+def _is_blank(value: object) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def unset_folders(config_path: Path) -> set[str]:
+    """The folder settings that neither this config file nor a variable sets."""
+    data = _read_config(config_path)
+    variables = {name.upper() for name in os.environ}
+    return {
+        name
+        for name, field in Settings.model_fields.items()
+        if isinstance(field.default, Path)
+        and _is_blank(data.get(name))
+        and not {f"QUIETPOST_{name}".upper(), f"{_LEGACY_ENV_PREFIX}{name}".upper()} & variables
+    }
+
+
 class _YamlSource(PydanticBaseSettingsSource):
     """Reads settings from the resolved quietpost.yaml (see _resolve_config_path)."""
 
@@ -81,29 +130,29 @@ class _YamlSource(PydanticBaseSettingsSource):
         config_path = _resolve_config_path()
         if config_path is None:
             return {}
-        # Explicit UTF-8: the Windows default (cp1252) fails on any non-ASCII byte.
-        with config_path.open(encoding="utf-8") as f:
-            try:
-                data = yaml.safe_load(f) or {}
-            except yaml.YAMLError as exc:
-                raise ValueError(f"Invalid YAML in {config_path}: {exc}") from exc
-        if not isinstance(data, dict):
-            raise ValueError(f"{config_path} must contain a mapping of settings.")
-        return self._anchor_paths(data, config_path.parent)
+        return self._anchor_paths(_read_config(config_path), config_path)
 
-    def _anchor_paths(self, data: dict[str, Any], base: Path) -> dict[str, Any]:
+    def _anchor_paths(self, data: dict[str, Any], config_path: Path) -> dict[str, Any]:
         """Resolve relative path settings against the config file's directory.
 
         quietpost.yaml is found from any subdirectory, so "./.quietpost/quietpost.db" must
         mean next to the file, not next to wherever `quietpost serve` was started;
         otherwise memory, the workspace and plugins silently move with the shell's
-        current directory. "~" expands to the home directory.
+        current directory. "~" expands to the home directory. A path setting that the file
+        leaves out, or leaves empty, gets its default in the same way (defaults_folder).
         """
+        unset = []
         for name, field in self.settings_cls.model_fields.items():
+            if Path not in (field.annotation, *get_args(field.annotation)):
+                continue
             value = data.get(name)
-            is_path = Path in (field.annotation, *get_args(field.annotation))
-            if is_path and isinstance(value, str) and value.strip():
-                data[name] = str(base / Path(value.strip()).expanduser())
+            if isinstance(value, str) and value.strip():
+                data[name] = str(config_path.parent / Path(value.strip()).expanduser())
+            elif isinstance(field.default, Path) and _is_blank(value):
+                unset.append((name, field.default))
+        if unset:
+            folder = defaults_folder(config_path)
+            data.update({name: str(folder / default) for name, default in unset})
         return data
 
     def get_field_value(

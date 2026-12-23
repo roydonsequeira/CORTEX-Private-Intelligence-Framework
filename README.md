@@ -196,7 +196,7 @@ Logs are JSON, with a request ID on every line; a well-formed `X-Request-ID` fro
 
 ## Configuration
 
-Settings live in `quietpost.yaml` and can be overridden with `QUIETPOST_*` environment variables, for example `QUIETPOST_API_PORT=8001`; lists and nested settings take JSON. Quietpost reads the file `QUIETPOST_CONFIG` names, else the nearest `quietpost.yaml` in the current folder or above it, else the one `quietpost init` wrote in your user config folder: `%LOCALAPPDATA%\quietpost` on Windows, `~/Library/Application Support/quietpost` on macOS and `~/.config/quietpost` on Linux. Relative paths in the file are resolved against the file's own folder. The settings you're most likely to change are the model names, `allowed_root`, `code_sandbox`, `api_key` and `telemetry_enabled`.
+Settings live in `quietpost.yaml` and can be overridden with `QUIETPOST_*` environment variables, for example `QUIETPOST_API_PORT=8001`; lists and nested settings take JSON. Quietpost reads the file `QUIETPOST_CONFIG` names, else the nearest `quietpost.yaml` in the current folder or above it, else the one `quietpost init` wrote in your user config folder: `%LOCALAPPDATA%\quietpost` on Windows, `~/Library/Application Support/quietpost` on macOS and `~/.config/quietpost` on Linux. Relative paths in the file are resolved against the file's own folder, and so are the default folders of the settings it leaves out. The settings you're most likely to change are the model names, `allowed_root`, `code_sandbox`, `api_key` and `telemetry_enabled`.
 
 The 1.x names `ollama_base_url`, `ollama_model` and `ollama_timeout_seconds` are still read. When the new name is also set, the new one wins.
 

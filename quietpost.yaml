@@ -18,7 +18,8 @@ chat_model: qwen2.5:7b
 embed_model: nomic-embed-text
 
 # --- Storage (created on first run; wipe with `quietpost reset-memory --yes`) --
-# Relative paths in this file are relative to this file's folder.
+# Relative paths in this file are relative to this file's folder, and so are the
+# defaults of the paths it leaves out.
 chroma_path: ./.quietpost/chroma
 db_path: ./.quietpost/quietpost.db
 
