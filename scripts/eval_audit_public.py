@@ -37,14 +37,14 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from quietpost.audit import waiting as w
+from quietpost.audit.check import wilson
 from quietpost.audit.footprint import organisations
 from quietpost.audit.risky import risky_senders
-from quietpost.audit.threads import conversations
 from quietpost.inbox import signals as sig
 from quietpost.inbox.mbox import import_mbox
 from quietpost.inbox.store import InboxStore
 from scripts.eval_audit import _version
-from scripts.eval_signals_public import Box, _round, boxes, wilson
+from scripts.eval_signals_public import Box, _round, boxes
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "evidence" / "audit-public.json"
@@ -92,19 +92,7 @@ def _place(kind: str, *parts: object) -> str:
 def left_out(store: InboxStore, found: Iterable[w.Waiting], now: datetime) -> list[int]:
     """The last messages of conversations that come from someone the owner writes to, are
     to the owner, and aren't on the list."""
-    rows, owner = w._rows(store, now)
-    by_id = {row.mail.id: row for row in rows}
-    listed = {f.message_id for f in found}
-    newest = max((r.mail.when for r in rows if r.mail.when), default=None)
-    kept = []
-    for conversation in conversations(row.mail for row in rows):
-        last = w._last_word([by_id[m.id] for m in conversation])
-        when = last.mail.when if last else None
-        if last is None or newest is None or when is None or when < newest - w.MAX_AGE:
-            continue
-        if last.known and owner & set(last.to) and last.mail.id not in listed:
-            kept.append(last.mail.id)
-    return kept
+    return [left.message_id for left in w.left_out(store, found, now) if left.known]
 
 
 # A mailbox's name, its messages, what the audit found, and how many senders look risky and

@@ -88,12 +88,13 @@ cd ui && npm install && npm run dev   # UI on http://localhost:3000 (second term
 
 Started inside the clone, Quietpost reads the clone's own `quietpost.yaml`, which keeps memory in `.quietpost/` and the workspace in `workspace/`, next to the file. The UI needs Node.js 20.9 or newer. `npm run build:bundle` in `ui/` builds it into the package instead, and `quietpost serve` then serves it on port 8000; run it again after you pull UI changes.
 
-A clone also has the first inbox commands, which aren't in 2.0.0a1. Neither needs a model, and neither sends anything:
+A clone also has the first inbox commands, which aren't in 2.0.0a1. None of them needs a model, and none sends anything from your mail:
 
 | Command | What it does |
 |---|---|
 | `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the UI's Audit page, which shows each finding with the email it comes from. It needs no config. Everything it stores is deleted when you stop it. |
 | `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. |
+| `quietpost check-audit FILE` | Measures how often the audit is right on your own mail. It reads the `.mbox` file into a temporary folder, shows you a random sample of the emails in the terminal and asks what each one is. It writes counts to a JSON file, nothing from an email, and deletes the folder. A first round asks about 20 emails of each kind; you can stop at any of them. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md#checking-it-on-your-own-mail). |
 
 After an import, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).
 

@@ -113,6 +113,11 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   that only the HTML version links to. An older store gains the column, empty for mail
   already imported.
 - The setting `inbox_path`. Unset, the mail store is `inbox.db` next to `db_path`.
+- `quietpost check-audit FILE` measures the audit on your own mail: it shows you a random
+  sample of the emails in a Google Takeout file, asks what each one is, and writes how often
+  the audit was right and how much it missed. The result holds counts only. The mail is read
+  into a temporary folder that is deleted at the end, on Ctrl+C and when the window is closed;
+  `--keep FOLDER` keeps it, to go on later. See `docs/design/audit.md`.
 - The Public Suffix List ships with the package (355 KB, Mozilla Public License
   2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
   use it instead of their approximation (version 3). No count on the public

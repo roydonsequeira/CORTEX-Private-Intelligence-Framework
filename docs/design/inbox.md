@@ -6,7 +6,8 @@ are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
 described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
 them, the API serves the results, and the [Audit page](pages/audit.md) shows
-them. The rest isn't built.
+them. `quietpost check-audit` measures them on your own mail. The rest isn't
+built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -91,12 +92,14 @@ src/quietpost/
   inbox/       mbox.py  imap.py  mime.py  html_text.py  letter.py  store.py
                signals.py
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
-               risky.py
+               risky.py  check.py
   reader/      reader.py  grounding.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
   mail_cli.py  the commands quietpost import and quietpost demo
+  check_cli.py the command quietpost check-audit
+  terminal.py  showing an email in a terminal
   api/routes/  inbox.py (the audit too)  ask.py  trust.py
 ui/src/app/    today/  audit/  ask/  trust/  settings/
 ```

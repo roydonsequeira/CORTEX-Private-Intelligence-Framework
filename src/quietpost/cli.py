@@ -3,6 +3,9 @@
     quietpost init           set up models, settings and folders (asks before downloading)
     quietpost demo           show the audit on a made-up mailbox; nothing is kept
     quietpost import FILE    read a Google Takeout .mbox file into the mail store
+    quietpost check-audit FILE
+                             show a sample of your emails and ask how often the audit is
+                             right about them; only counts are kept
     quietpost serve          start the API (uvicorn) with the settings from quietpost.yaml
     quietpost doctor         check Python, config, the model server, models and ports
                              (--online: HTTPS too, which connects to example.com)
@@ -88,6 +91,30 @@ def main(argv: list[str] | None = None) -> int:
         "--replace", action="store_true", help="remove the mail read from another file first"
     )
 
+    check = sub.add_parser(
+        "check-audit",
+        help="say how often the audit is right on your mail: it asks you, and keeps only counts",
+    )
+    check.add_argument("file", type=Path, help="the .mbox file")
+    check.add_argument(
+        "--keep",
+        type=Path,
+        metavar="FOLDER",
+        help="keep the mail and your answers in this folder, to go on later "
+        "(default: a temporary folder, deleted at the end)",
+    )
+    check.add_argument(
+        "--out",
+        type=Path,
+        metavar="FILE",
+        help="where the counts go (default: quietpost-check-DATE.json in this folder)",
+    )
+    check.add_argument(
+        "--breaches",
+        action="store_true",
+        help="also download the public list of breaches from haveibeenpwned.com and ask about it",
+    )
+
     demo = sub.add_parser("demo", help="show the audit on a made-up mailbox; nothing is kept")
     demo.add_argument("--port", type=int, default=None, help="port (default: from config)")
 
@@ -110,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         from quietpost import mail_cli
 
         return mail_cli.import_file(args.file, args.replace)
+    if args.command == "check-audit":
+        from quietpost import check_cli
+
+        return check_cli.check_audit(args.file, args.keep, args.out, args.breaches)
     if args.command == "demo":
         from quietpost import mail_cli
 

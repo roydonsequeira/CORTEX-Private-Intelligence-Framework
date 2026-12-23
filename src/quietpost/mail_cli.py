@@ -46,7 +46,7 @@ _MOST_WORKERS = 4
 
 def import_file(path: Path, replace: bool = False) -> int:
     """Read an mbox file into the mail store, or go on where an earlier run stopped."""
-    problem = cli.missing_config_file() or _not_a_mail_file(path)
+    problem = cli.missing_config_file() or not_a_mail_file(path)
     if problem:
         print(f"{_FAIL} {problem}")
         return 1
@@ -72,7 +72,7 @@ def import_file(path: Path, replace: bool = False) -> int:
         return 1
 
 
-def _not_a_mail_file(path: Path) -> str | None:
+def not_a_mail_file(path: Path) -> str | None:
     """What to do when `path` isn't an mbox file. Checked before anything is removed."""
     if path.is_dir():
         found = sorted(path.rglob("*.mbox"))[:5]
@@ -94,7 +94,7 @@ def _read(store: InboxStore, path: Path) -> int:
     result = import_mbox(
         store,
         path,
-        progress=_progress if sys.stdout.isatty() else None,
+        progress=show_progress if sys.stdout.isatty() else None,
         workers=workers_for(path.stat().st_size),
     )
     if sys.stdout.isatty():
@@ -117,7 +117,7 @@ def workers_for(size: int) -> int:
     return max(1, min(_MOST_WORKERS, (os.cpu_count() or 1) - 1))
 
 
-def _progress(done: int, size: int) -> None:
+def show_progress(done: int, size: int) -> None:
     share = 100 * done // size if size else 100
     print(f"\rRead {share}% of {size / 2**20:,.0f} MB", end="", flush=True)
 
@@ -158,7 +158,7 @@ def demo(port: int | None = None) -> int:
         return 1
     folder = Path(tempfile.mkdtemp(prefix="quietpost-demo-"))
     try:
-        with _stopping_cleans_up(), _demo_settings(folder):
+        with stopping_cleans_up(), _demo_settings(folder):
             settings = get_settings()
             started = time.monotonic()
             with InboxStore(settings.inbox_file) as store:
@@ -222,7 +222,7 @@ def _demo_settings(folder: Path) -> Iterator[None]:
 
 
 @contextmanager
-def _stopping_cleans_up() -> Iterator[None]:
+def stopping_cleans_up() -> Iterator[None]:
     """Turn the signals that end a process at once into an exit that runs `finally`.
 
     The web server shuts down on them and then sends them again, and by default the
@@ -243,14 +243,20 @@ def _stopping_cleans_up() -> Iterator[None]:
 
 
 def _delete(folder: Path) -> None:
-    """Delete the demo's folder, and say so when Windows still holds a file in it."""
+    """Delete the demo's folder."""
     from quietpost.memory.chroma import close_chroma_client
 
     close_chroma_client(folder / "chroma")
+    delete_folder(folder, "only the made-up mailbox")
+
+
+def delete_folder(folder: Path, holds: str) -> bool:
+    """Delete a temporary folder, and say so when Windows still holds a file in it."""
     gc.collect()
     for _ in range(10):
         shutil.rmtree(folder, ignore_errors=True)
         if not folder.exists():
-            return
+            return True
         time.sleep(0.2)
-    print(f"Couldn't delete all of {folder}. It holds only the made-up mailbox; delete it by hand.")
+    print(f"Couldn't delete all of {folder}. It holds {holds}; delete it by hand.")
+    return False

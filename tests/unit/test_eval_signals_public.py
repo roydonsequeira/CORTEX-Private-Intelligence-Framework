@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from scripts import eval_signals_public as public
 
+from quietpost.audit.check import wilson
 from quietpost.inbox import signals
 
 EVIDENCE = Path(__file__).resolve().parents[2] / "evidence"
@@ -427,7 +428,7 @@ def test_a_draw_doesnt_depend_on_order_and_survives_a_rule_change() -> None:
     [(60, 60, 0.9398, 1.0), (58, 60, 0.8864, 0.9908), (0, 100, 0.0, 0.0370)],
 )
 def test_wilson_interval(hits: int, total: int, low: float, high: float) -> None:
-    found = public.wilson(hits, total)
+    found = wilson(hits, total)
     assert found is not None
     assert found == pytest.approx([low, high], abs=1e-4)
 
