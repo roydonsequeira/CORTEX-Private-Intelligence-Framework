@@ -75,6 +75,11 @@ def has_bundled_ui(web_dir: Path | None = None) -> bool:
     return ((web_dir or WEB_DIR) / "index.html").is_file()
 
 
+def has_page(name: str) -> bool:
+    """True when the built UI includes the page /name."""
+    return (WEB_DIR / f"{name}.html").is_file()
+
+
 def mount_ui(app: FastAPI, web_dir: Path | None = None) -> bool:
     """Serve the bundled UI at / (after the API routes); False when there is none."""
     web_dir = web_dir or WEB_DIR

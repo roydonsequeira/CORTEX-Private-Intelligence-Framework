@@ -1,6 +1,8 @@
 """`quietpost` command line: start the API and diagnose a local setup.
 
     quietpost init           set up models, settings and folders (asks before downloading)
+    quietpost demo           show the audit on a made-up mailbox; nothing is kept
+    quietpost import FILE    read a Google Takeout .mbox file into the mail store
     quietpost serve          start the API (uvicorn) with the settings from quietpost.yaml
     quietpost doctor         check Python, config, the model server, models and ports
                              (--online: HTTPS too, which connects to example.com)
@@ -78,6 +80,17 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--yes", action="store_true", help="accept every suggestion without asking")
     init.add_argument("--force", action="store_true", help="replace an existing config")
 
+    import_parser = sub.add_parser(
+        "import", help="read a Google Takeout .mbox file, without changing it"
+    )
+    import_parser.add_argument("file", type=Path, help="the .mbox file")
+    import_parser.add_argument(
+        "--replace", action="store_true", help="remove the mail read from another file first"
+    )
+
+    demo = sub.add_parser("demo", help="show the audit on a made-up mailbox; nothing is kept")
+    demo.add_argument("--port", type=int, default=None, help="port (default: from config)")
+
     doctor_parser = sub.add_parser("doctor", help="diagnose the local setup")
     doctor_parser.add_argument(
         "--online",
@@ -93,6 +106,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "serve":
         return _serve(args.host, args.port, args.reload)
+    if args.command == "import":
+        from quietpost import mail_cli
+
+        return mail_cli.import_file(args.file, args.replace)
+    if args.command == "demo":
+        from quietpost import mail_cli
+
+        return mail_cli.demo(args.port)
     if args.command == "init":
         from quietpost import init_wizard
 
@@ -118,24 +139,36 @@ def main(argv: list[str] | None = None) -> int:
 
 def _serve(host: str | None, port: int | None, reload: bool) -> int:
     """Run uvicorn in this interpreter with the configured host and port."""
-    import uvicorn
-
     from quietpost.config import get_settings
-    from quietpost.exceptions import QuietpostConfigError
 
-    bad_config_file = _missing_config_file()
+    bad_config_file = missing_config_file()
     if bad_config_file:
         print(f"{_FAIL} {bad_config_file}")
         return 1
     settings = get_settings()
+    if not print_config_problem(settings):
+        return 1
+    return run_server(settings, host or settings.api_host, port or settings.api_port, reload)
+
+
+def print_config_problem(settings: "Settings") -> bool:
+    """Say what a missing config means. False when that is a reason to stop."""
     no_config = _no_config(settings)
     if no_config:
         level, lines = no_config
         print(f"{level} " + "\n       ".join(lines))
-        if level == _FAIL:
-            return 1
-    bind_host = host or settings.api_host
-    bind_port = port or settings.api_port
+        return level != _FAIL
+    return True
+
+
+def run_server(
+    settings: "Settings", bind_host: str, bind_port: int, reload: bool = False, page: str = ""
+) -> int:
+    """Check the model server and the port, say where the UI is, and serve until stopped."""
+    import uvicorn
+
+    from quietpost.exceptions import QuietpostConfigError
+
     try:
         asyncio.run(_check_model_server(settings))
     except QuietpostConfigError as exc:
@@ -156,7 +189,7 @@ def _serve(host: str | None, port: int | None, reload: bool) -> int:
     from quietpost.api.web import has_bundled_ui
 
     if has_bundled_ui() and not settings.api_key:
-        print(f"Quietpost -> http://localhost:{bind_port}  (open it in your browser)")
+        print(f"Quietpost -> http://localhost:{bind_port}{page}  (open it in your browser)")
     else:
         print(f"Quietpost API -> http://localhost:{bind_port}  (docs: http://localhost:{bind_port}/docs)")
         if has_bundled_ui():
@@ -172,7 +205,7 @@ def _serve(host: str | None, port: int | None, reload: bool) -> int:
     return 0
 
 
-def _missing_config_file() -> str | None:
+def missing_config_file() -> str | None:
     """Say so when QUIETPOST_CONFIG (or CORTEX_CONFIG) names a file that doesn't exist.
 
     Without this check the defaults apply silently, which hides a typo in the path.
@@ -264,7 +297,7 @@ def doctor(online: bool = False) -> int:
 
     print(f"{_OK} Python {sys.version.split()[0]} at {sys.executable}")
 
-    bad_config_file = _missing_config_file()
+    bad_config_file = missing_config_file()
     if bad_config_file:
         print(f"{_FAIL} {bad_config_file}")
         return 1

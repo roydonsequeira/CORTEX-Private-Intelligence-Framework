@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -18,7 +19,9 @@ from typing import Any
 
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+# How long to wait while another process, such as an import, is writing.
+_BUSY_SECONDS = 30.0
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -32,7 +35,9 @@ CREATE TABLE IF NOT EXISTS sources (
   head_bytes INTEGER NOT NULL,
   offset INTEGER NOT NULL DEFAULT 0,
   finished INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  -- 1 for the made-up mailbox of `quietpost demo`.
+  demo INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -127,6 +132,13 @@ CREATE TABLE IF NOT EXISTS breaches (
   data TEXT NOT NULL,
   verified INTEGER NOT NULL
 );
+
+-- Entries the owner took off the list of people waiting. The key is a hash of the
+-- message (see dismissal_key), so it outlives an import of a newer export.
+CREATE TABLE IF NOT EXISTS dismissed (
+  key TEXT PRIMARY KEY,
+  dismissed_at TEXT NOT NULL
+);
 """
 
 # One stored breach: name, title, domain, breached, accounts, data, verified.
@@ -142,6 +154,8 @@ class Source:
     head_bytes: int
     offset: int
     finished: bool
+    updated_at: str
+    demo: bool
 
 
 @dataclass(frozen=True)
@@ -172,7 +186,7 @@ class InboxStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.path)
+        self._db = sqlite3.connect(self.path, timeout=_BUSY_SECONDS)
         try:
             self._open()
         except BaseException:
@@ -189,16 +203,23 @@ class InboxStore:
                 f"{self.path} was written by a newer Quietpost (schema {version}); "
                 f"this one reads schema {SCHEMA_VERSION}."
             )
+        if version == SCHEMA_VERSION:
+            # Nothing to create, so opening the store never waits for a writer.
+            return
         with self._db:
-            # Schema 1 (R1-2) had no auto_submitted column. Its messages keep ""
-            # there; importing the file into a new store fills it.
-            columns = {row[1] for row in self._db.execute("PRAGMA table_info(messages)")}
-            if columns and "auto_submitted" not in columns:
-                self._db.execute(
-                    "ALTER TABLE messages ADD COLUMN auto_submitted TEXT NOT NULL DEFAULT ''"
-                )
+            # Schema 1 had no auto_submitted column. Its messages keep "" there;
+            # importing the file into a new store fills it.
+            self._add_column("messages", "auto_submitted", "TEXT NOT NULL DEFAULT ''")
+            # Schemas 1 to 3 had no demo column, and no demo either.
+            self._add_column("sources", "demo", "INTEGER NOT NULL DEFAULT 0")
             self._db.executescript(_SCHEMA)
             self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+
+    def _add_column(self, table: str, column: str, kind: str) -> None:
+        """Add a column that an older schema's table doesn't have."""
+        columns = {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
+        if columns and column not in columns:
+            self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def close(self) -> None:
         self._db.close()
@@ -209,6 +230,16 @@ class InboxStore:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """Reads inside this block all see the mailbox as the first of them did, whatever
+        an import writes meanwhile. For reading only."""
+        self._db.execute("BEGIN")
+        try:
+            yield
+        finally:
+            self._db.rollback()
+
     @property
     def db(self) -> sqlite3.Connection:
         """The connection, for callers that group writes in one transaction."""
@@ -218,31 +249,25 @@ class InboxStore:
 
     def source(self, path: str) -> Source | None:
         row = self._db.execute("SELECT * FROM sources WHERE path = ?", (path,)).fetchone()
-        if row is None:
-            return None
-        return Source(
-            id=row["id"],
-            path=row["path"],
-            size=row["size"],
-            head_sha256=row["head_sha256"],
-            head_bytes=row["head_bytes"],
-            offset=row["offset"],
-            finished=bool(row["finished"]),
-        )
+        return None if row is None else _source(row)
 
-    def start_source(self, path: str, size: int, head: bytes) -> Source:
+    def sources(self) -> list[Source]:
+        """Every file the store was read from."""
+        return [_source(row) for row in self._db.execute("SELECT * FROM sources ORDER BY id")]
+
+    def start_source(self, path: str, size: int, head: bytes, demo: bool = False) -> Source:
         """Register an mbox file, or update its size when it has grown. Commits."""
         with self._db:
             self._db.execute(
                 """
-                INSERT INTO sources (kind, path, size, head_sha256, head_bytes, updated_at)
-                VALUES ('mbox', ?, ?, ?, ?, ?)
+                INSERT INTO sources (kind, path, size, head_sha256, head_bytes, updated_at, demo)
+                VALUES ('mbox', ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(path) DO UPDATE SET
                   size = excluded.size, head_sha256 = excluded.head_sha256,
                   head_bytes = excluded.head_bytes, finished = 0,
                   updated_at = excluded.updated_at
                 """,
-                (path, size, sha256(head).hexdigest(), len(head), _now()),
+                (path, size, sha256(head).hexdigest(), len(head), _now(), int(demo)),
             )
         found = self.source(path)
         assert found is not None
@@ -265,6 +290,13 @@ class InboxStore:
                 "UPDATE sources SET offset = 0, finished = 0, updated_at = ? WHERE id = ?",
                 (_now(), source_id),
             )
+
+    def remove_source(self, source_id: int) -> None:
+        """Delete a source and its messages. Commits."""
+        with self._db:
+            self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
+            self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))
+            self._db.execute("DELETE FROM sources WHERE id = ?", (source_id,))
 
     def set_offset(self, source_id: int, offset: int, finished: bool = False) -> None:
         """Record how far a source has been read. Part of the caller's transaction."""
@@ -335,6 +367,17 @@ class InboxStore:
 
     def skipped_count(self) -> int:
         return int(self._db.execute("SELECT count(*) FROM skipped").fetchone()[0])
+
+    def date_range(self, earliest: str, latest: str) -> tuple[str, str] | None:
+        """The first and last date of the messages dated between the two, or None.
+
+        A sender writes the date, so a mailbox can hold dates that can't be right.
+        """
+        row = self._db.execute(
+            "SELECT min(date), max(date) FROM messages WHERE date BETWEEN ? AND ?",
+            (earliest, latest),
+        ).fetchone()
+        return None if row[0] is None else (row[0], row[1])
 
     def get_message(self, message_id: int) -> dict[str, Any] | None:
         """One stored message, with its list fields decoded."""
@@ -443,10 +486,44 @@ class InboxStore:
         finally:
             cursor.close()
 
+    def signals_state(self) -> tuple[int, int | None]:
+        """How many messages have signals, and the oldest version of the rules among
+        them (None when there are no signals)."""
+        row = self._db.execute("SELECT count(*), min(version) FROM signals").fetchone()
+        return int(row[0]), row[1]
+
     def text(self, message_id: int) -> str:
         """One message's text, or "" when there is no such message."""
         row = self._db.execute("SELECT text FROM messages WHERE id = ?", (message_id,)).fetchone()
         return "" if row is None else str(row["text"])
+
+    # --- Dismissed entries ----------------------------------------------------
+
+    def dismissal_key(self, message_id: int) -> str | None:
+        """What names a message in the dismissed table, or None if there is no such message.
+
+        It is a hash of headers that stay the same when the mailbox is exported and read
+        again. A row id doesn't, and SQLite can give a deleted row's id to another message.
+        """
+        row = self._db.execute(
+            "SELECT message_id, from_addr, date_raw, subject FROM messages WHERE id = ?",
+            (message_id,),
+        ).fetchone()
+        return None if row is None else sha256(_json(list(row)).encode("utf-8")).hexdigest()
+
+    def set_dismissed(self, key: str, dismissed: bool) -> None:
+        """Take an entry off the list, or put it back. Commits."""
+        with self._db:
+            if dismissed:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO dismissed (key, dismissed_at) VALUES (?, ?)",
+                    (key, _now()),
+                )
+            else:
+                self._db.execute("DELETE FROM dismissed WHERE key = ?", (key,))
+
+    def dismissed_keys(self) -> set[str]:
+        return {row[0] for row in self._db.execute("SELECT key FROM dismissed")}
 
     # --- The breach catalogue -------------------------------------------------
 
@@ -537,6 +614,20 @@ _SIGNAL_COLUMNS = (
     "ai_text",
 )
 _SIGNAL_LISTS = frozenset({"sender_reasons", "auth_warnings", "lookalike_reasons", "ai_text"})
+
+
+def _source(row: sqlite3.Row) -> Source:
+    return Source(
+        id=row["id"],
+        path=row["path"],
+        size=row["size"],
+        head_sha256=row["head_sha256"],
+        head_bytes=row["head_bytes"],
+        offset=row["offset"],
+        finished=bool(row["finished"]),
+        updated_at=row["updated_at"],
+        demo=bool(row["demo"]),
+    )
 
 
 def _signals(row: sqlite3.Row) -> dict[str, Any]:

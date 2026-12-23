@@ -1,0 +1,256 @@
+"""`quietpost import` and `quietpost demo`: the commands that read a mailbox.
+
+Both print counts only. A name or a subject comes from whoever sent the email, and a
+terminal acts on control characters.
+"""
+
+from __future__ import annotations
+
+import gc
+import os
+import shutil
+import signal
+import sys
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from pathlib import Path
+from types import FrameType
+
+from quietpost import cli
+from quietpost.audit.breaches import find_breaches
+from quietpost.audit.footprint import organisations
+from quietpost.audit.mailings import mailing_lists, never_opened
+from quietpost.audit.risky import risky_senders
+from quietpost.audit.waiting import people_waiting
+from quietpost.config import get_settings
+from quietpost.inbox.mbox import NotAnMboxError, import_mbox
+from quietpost.inbox.mime import Limits
+from quietpost.inbox.signals import refresh_signals
+from quietpost.inbox.store import InboxStore
+
+_FAIL = "[FAIL]"
+# About a second of work, and enough mail for every section to have something in it.
+DEMO_MESSAGES = 1_000
+_ARCHIVES = (".zip", ".tgz", ".gz", ".tar")
+# A file at least this large is parsed by several processes, but no more than this many:
+# each needs memory, and one process still has to write what they return.
+_LARGE_FILE = 50 * 2**20
+_MOST_WORKERS = 4
+
+
+# --- quietpost import -------------------------------------------------------------
+
+
+def import_file(path: Path, replace: bool = False) -> int:
+    """Read an mbox file into the mail store, or go on where an earlier run stopped."""
+    problem = cli.missing_config_file() or _not_a_mail_file(path)
+    if problem:
+        print(f"{_FAIL} {problem}")
+        return 1
+    settings = get_settings()
+    if not cli.print_config_problem(settings):
+        return 1
+    try:
+        with InboxStore(settings.inbox_file) as store:
+            others = [s for s in store.sources() if s.path != str(path.resolve())]
+            if others and not replace:
+                print(f"{_FAIL} The mail store already holds the mail from {others[0].path}")
+                print("       Quietpost reads one export at a time: the same email in two files would")
+                print("       count twice. To read this file instead, add --replace.")
+                return 1
+            for source in others:
+                store.remove_source(source.id)
+            return _read(store, path)
+    except KeyboardInterrupt:
+        print("\nStopped. What was read is kept: run the same command again to go on from there.")
+        return 130
+    except (NotAnMboxError, OSError) as error:
+        print(f"{_FAIL} {error}")
+        return 1
+
+
+def _not_a_mail_file(path: Path) -> str | None:
+    """What to do when `path` isn't an mbox file. Checked before anything is removed."""
+    if path.is_dir():
+        found = sorted(path.rglob("*.mbox"))[:5]
+        if not found:
+            return f"{path} is a folder with no .mbox file in it."
+        return f"{path} is a folder. Name the file in it: " + ", ".join(f'"{f}"' for f in found)
+    if not path.is_file():
+        return f"There is no file {path}."
+    if path.suffix.lower() in _ARCHIVES:
+        return f"{path.name} is an archive. Unpack it first, then name the .mbox file inside it."
+    with open(path, "rb") as stream:
+        if stream.read(64).lstrip(b"\r\n")[:5] != b"From ":
+            return f"{path} isn't an mbox file: it doesn't start with 'From '."
+    return None
+
+
+def _read(store: InboxStore, path: Path) -> int:
+    started = time.monotonic()
+    result = import_mbox(
+        store,
+        path,
+        progress=_progress if sys.stdout.isatty() else None,
+        workers=workers_for(path.stat().st_size),
+    )
+    if sys.stdout.isatty():
+        print("\r" + " " * 60 + "\r", end="")
+    total = store.message_count()
+    refresh_signals(store)
+    print(f"Read {result.added:,} emails in {time.monotonic() - started:.0f} s; {total:,} in the store.")
+    if result.skipped_too_large:
+        limit = Limits().max_message_bytes // 2**20
+        print(f"{result.skipped_too_large:,} were over {limit} MB and were left out.")
+    _print_audit(store)
+    print("\nThe file wasn't changed, and nothing was sent anywhere. Next: quietpost serve")
+    return 0
+
+
+def workers_for(size: int) -> int:
+    """How many processes should parse a file of `size` bytes."""
+    if size < _LARGE_FILE:
+        return 1
+    return max(1, min(_MOST_WORKERS, (os.cpu_count() or 1) - 1))
+
+
+def _progress(done: int, size: int) -> None:
+    share = 100 * done // size if size else 100
+    print(f"\rRead {share}% of {size / 2**20:,.0f} MB", end="", flush=True)
+
+
+def _print_audit(store: InboxStore) -> None:
+    now = datetime.now(UTC)
+    waiting = people_waiting(store, now)
+    lists = mailing_lists(store, now)
+    found = organisations(store, now)
+    risky = [r for r in risky_senders(store, now) if not r.only_new_address]
+    known = sum(w.known for w in waiting)
+    print(f"\n{known:>7,}  emails wait for your answer")
+    if known < len(waiting):
+        print(f"{len(waiting) - known:>7,}  more, from people you never wrote to")
+    print(f"{len(never_opened(lists)):>7,}  of {len(lists):,} newsletters you never open")
+    accounts = sum(o.has_account for o in found)
+    print(f"{len(found):>7,}  organisations have your address; you have an account with {accounts:,}")
+    if store.catalogue_info():
+        breached = {m.organisation.domain for m in find_breaches(store, found, now)}
+        print(f"{len(breached):>7,}  of them had a known breach")
+    print(f"{len(risky):>7,}  senders look risky")
+
+
+# --- quietpost demo ---------------------------------------------------------------
+
+
+def demo(port: int | None = None) -> int:
+    """Serve the audit of a made-up mailbox from a temporary folder.
+
+    It needs no config and no model, and it never opens the user's own data: every
+    data path points into the folder, which is deleted when the server stops.
+    """
+    from quietpost.api.web import has_page
+
+    problem = cli.missing_config_file()
+    if problem:
+        print(f"{_FAIL} {problem}")
+        return 1
+    folder = Path(tempfile.mkdtemp(prefix="quietpost-demo-"))
+    try:
+        with _stopping_cleans_up(), _demo_settings(folder):
+            settings = get_settings()
+            started = time.monotonic()
+            with InboxStore(settings.inbox_file) as store:
+                _fill_demo(store, folder)
+                print(
+                    f"Made up {store.message_count():,} emails and read them in "
+                    f"{time.monotonic() - started:.1f} s. None of them is real."
+                )
+                _print_audit(store)
+            print("\nThe audit needs no model. Press Ctrl+C to stop; everything here is then deleted.")
+            page = "/audit" if has_page("audit") else ""
+            if not page:
+                print("This build has no Audit page. The API has its data: see /inbox in /docs.")
+            return cli.run_server(settings, "127.0.0.1", port or settings.api_port, page=page)
+    finally:
+        _delete(folder)
+
+
+def _fill_demo(store: InboxStore, folder: Path) -> None:
+    from quietpost.demo import generate
+    from quietpost.demo.breaches import made_up_breaches
+
+    mailbox = generate(size=DEMO_MESSAGES, end=date.today())
+    mbox, _ = mailbox.write(folder)
+    import_mbox(store, mbox, demo=True)
+    refresh_signals(store)
+    breaches = made_up_breaches(mailbox.labels)
+    store.replace_catalogue(len(breaches), breaches)
+
+
+@contextmanager
+def _demo_settings(folder: Path) -> Iterator[None]:
+    """Point every data path into `folder` for as long as the demo runs.
+
+    Environment variables win over the config file, so the rest of the user's config,
+    such as the port and the model names, still applies.
+    """
+    values = {
+        "QUIETPOST_DB_PATH": str(folder / "quietpost.db"),
+        "QUIETPOST_INBOX_PATH": str(folder / "inbox.db"),
+        "QUIETPOST_CHROMA_PATH": str(folder / "chroma"),
+        "QUIETPOST_TASK_DB_PATH": str(folder / "tasks.db"),
+        "QUIETPOST_ALLOWED_ROOT": str(folder / "workspace"),
+        # Loading a model of several gigabytes for a page that doesn't use it helps nobody.
+        "QUIETPOST_WARMUP_ON_STARTUP": "false",
+        # A line for every request would push the address off the screen.
+        "QUIETPOST_LOG_LEVEL": "WARNING",
+    }
+    before = {name: os.environ.get(name) for name in values}
+    os.environ.update(values)
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        get_settings.cache_clear()
+
+
+@contextmanager
+def _stopping_cleans_up() -> Iterator[None]:
+    """Turn the signals that end a process at once into an exit that runs `finally`.
+
+    The web server shuts down on them and then sends them again, and by default the
+    second one ends the process before the folder is deleted. Ctrl+C already works.
+    """
+
+    def leave(number: int, _frame: FrameType | None) -> None:
+        raise SystemExit(128 + number)
+
+    names = ("SIGTERM", "SIGBREAK", "SIGHUP")
+    signals = [getattr(signal, name) for name in names if hasattr(signal, name)]
+    before = [(number, signal.signal(number, leave)) for number in signals]
+    try:
+        yield
+    finally:
+        for number, handler in before:
+            signal.signal(number, handler)
+
+
+def _delete(folder: Path) -> None:
+    """Delete the demo's folder, and say so when Windows still holds a file in it."""
+    from quietpost.memory.chroma import close_chroma_client
+
+    close_chroma_client(folder / "chroma")
+    gc.collect()
+    for _ in range(10):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(0.2)
+    print(f"Couldn't delete all of {folder}. It holds only the made-up mailbox; delete it by hand.")

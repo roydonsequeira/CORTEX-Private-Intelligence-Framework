@@ -236,6 +236,7 @@ def import_mbox(
     limits: Limits | None = None,
     batch_size: int = 500,
     progress: Callable[[int, int], None] | None = None,
+    demo: bool = False,
     workers: int = 1,
 ) -> ImportResult:
     """Import `path` into `store`, resuming an earlier import of the same file.
@@ -243,6 +244,7 @@ def import_mbox(
     A file at a known path whose start changed, or which got smaller, is
     treated as a different file: its earlier messages are removed and it is read
     from the start. A file that only grew is read on from where it stopped.
+    `demo` marks the made-up mailbox of `quietpost demo`, so it is never shown as real.
     `workers` is how many processes parse the messages. They take a moment to start, so
     more than one is worth it for a large file only.
     """
@@ -264,7 +266,7 @@ def import_mbox(
             result.resumed_from = known.offset
             result.finished = True
             return result
-        source = store.start_source(resolved, size, head)
+        source = store.start_source(resolved, size, head, demo)
         start = 0 if result.restarted else source.offset
         result.resumed_from = start
 

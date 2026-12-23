@@ -44,8 +44,7 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   import resumes where it stopped, and importing the same file again adds
   nothing. Each message is parsed within limits: one over 50 MB is counted and
   skipped, the parser stops at 20 levels of MIME nesting or 500 parts, and at
-  most 1 MB of text is kept. Nothing calls it yet: a command and a page come
-  with the audit.
+  most 1 MB of text is kept.
 - `quietpost.demo`: a synthetic mailbox for the demo, the tests and the evals,
   with a label for every message. `python -m quietpost.demo --out DIR` writes a
   year of mail for a made-up person (400 messages by default, any size from 250)
@@ -65,8 +64,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   in the mail store, which now also keeps each message's `Auto-Submitted` header
   (schema 2; a schema 1 store gains the column, empty for mail already
   imported). `evidence/signals.json`, written by `scripts/eval_signals.py`,
-  measures each signal against the synthetic mailbox's labels. Nothing calls it
-  yet: the audit will. See `docs/design/signals.md`.
+  measures each signal against the synthetic mailbox's labels. See
+  `docs/design/signals.md`.
 - `scripts/eval_signals_public.py` measures the signals on real mail from three
   public collections (SpamAssassin, Enron and a phishing collection). The first
   result, with the rules unchanged, is `evidence/signals-public-v1.json`: copied-name
@@ -86,8 +85,23 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   Have I Been Pwned's public catalogue, which is downloaded whole, only when asked
   for, and compared on your machine: no address or domain is sent. On ten synthetic
   mailboxes all 86 people it lists are right. On real mail from the Enron
-  collection 88 of 100 are, on messages read after the rules were settled. Nothing
-  calls it yet: a page comes next. See `docs/design/audit.md`.
+  collection 88 of 100 are, on messages read after the rules were settled. See
+  `docs/design/audit.md`.
+- `quietpost import FILE` reads a Google Takeout `.mbox` file into the mail store and
+  prints what the audit found, in counts. It goes on where a stopped import left off, and
+  asks for `--replace` before it reads a second file, because the same email in two
+  exports would count twice.
+- `quietpost demo` shows the audit on a made-up mailbox of 1,000 emails. It needs no
+  config and no model, keeps everything in a temporary folder, and deletes the folder
+  when it stops.
+- The audit over the API, under `/inbox`: what has been read, one route for each section,
+  one email as text, dismissing an entry, and downloading the breach list. Only
+  Quietpost's own pages can use these routes. A request that another web page caused is
+  refused, from another port of the same computer too.
+- `risky_senders` in `quietpost.audit` lists the senders whose mail fails a check, with
+  the reasons. A contact's name on a new address is kept on a separate list, because on real mail
+  every one that was read was a false alarm.
+- The setting `inbox_path`. Unset, the mail store is `inbox.db` next to `db_path`.
 - The Public Suffix List ships with the package (355 KB, Mozilla Public License
   2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
   use it instead of their approximation (version 3). No count on the public
@@ -95,6 +109,11 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Reading a mailbox is faster. The import no longer parses attachments it keeps only the
+  size of, looks for messages in blocks instead of line by line, and reads a file of 50 MB
+  or more in up to four processes. The rule that finds text aimed at an AI first looks for
+  the words it needs. What is stored is the same. On a laptop, an 8.1 GB file with 100,000
+  messages gives its first result after 75 s (`evidence/import-speed.json`).
 - The 1.x console's dark look and its memory and trace panels are gone. The
   examples on the Agent page go into the message box for you to send, instead of
   running when clicked.

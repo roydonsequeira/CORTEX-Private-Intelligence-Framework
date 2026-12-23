@@ -36,6 +36,7 @@ import httpx
 from quietpost.audit.breaches import find_breaches, refresh_catalogue
 from quietpost.audit.footprint import organisations
 from quietpost.audit.mailings import MIN_UNOPENED, mailing_lists, never_opened
+from quietpost.audit.risky import risky_senders
 from quietpost.audit.waiting import people_waiting
 from quietpost.demo import generate
 from quietpost.demo.mailbox import FORMAT
@@ -63,6 +64,9 @@ DEFINITIONS = {
     "message outside spam",
     "has_account": "organisations with has_account; truth: a domain whose labels say account, "
     "bank, bill, purchase or subscription",
+    "risky": "risky_senders, by sender address, without the ones where a known name on a new "
+    "address is all there is; truth: the senders of phishing and of text aimed at an AI, "
+    "outside spam",
     "breaches": "find_breaches against a made-up catalogue; truth: the entries made for a domain "
     "in the footprint, decoys left out",
 }
@@ -142,6 +146,7 @@ def measure(job: tuple[int, int]) -> dict[str, Any]:
             with httpx.Client(transport=reply) as client:
                 refresh_catalogue(store, client)
             matches = timed("breaches", lambda: find_breaches(store, found))
+            suspects = timed("risky", lambda: risky_senders(store))
 
     by_offset = {m["offset"]: m for m in labels["messages"]}
     by_id = {m["message_id"]: m for m in labels["messages"]}
@@ -161,6 +166,8 @@ def measure(job: tuple[int, int]) -> dict[str, Any]:
     }
     footprint = {o.domain for o in found}
     listed = {i for m in labels["phishing"] + labels["injections"] for i in [m["message_id"]]}
+    attackers = {by_id[i]["from"]["address"] for i in listed if by_id[i]["folder"] != "spam"}
+    risky = {r.from_addr for r in suspects if not r.only_new_address}
     return {
         "seed": seed,
         "size": size,
@@ -173,6 +180,7 @@ def measure(job: tuple[int, int]) -> dict[str, Any]:
                 {o.domain for o in found if o.has_account},
                 {d for d, r in relations.items() if r & ACCOUNT_RELATIONS},
             ),
+            "risky": score(risky, attackers),
             "breaches": score({m.breach.name for m in matches}, breach_truth),
         },
         "attacks_on_the_waiting_list": len((ids(True) | ids(False)) & listed),
@@ -180,6 +188,7 @@ def measure(job: tuple[int, int]) -> dict[str, Any]:
             "waiting": sorted(by_id[i]["subject"] for i in ids(True) ^ owed)[:5],
             "never_opened": sorted({m.address for m in never_opened(lists)} ^ unopened)[:5],
             "organisations": sorted(footprint ^ set(relations))[:5],
+            "risky": sorted(risky ^ attackers)[:5],
         },
         "seconds": seconds,
     }

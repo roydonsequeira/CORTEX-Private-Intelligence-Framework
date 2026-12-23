@@ -1,7 +1,7 @@
 {
  "what": "The audit's list of people waiting, and its organisations, on the mailboxes of the Enron collection.",
  "command": "python scripts/eval_audit_public.py report CORPORA --work WORK",
- "date": "2026-12-22",
+ "date": "2026-12-23",
  "quietpost": "2.0.0a1",
  "waiting_version": 1,
  "signals_version": 3,
@@ -126,5 +126,19 @@
    0.905
   ],
   "how": "right finds against right finds plus the asks among the messages left out, each scaled from its sample; the range takes both intervals at their worst. One of the asks left out led to a fix and is on the list now, so this errs low"
+ },
+ "risky": {
+  "what": "How many senders the audit calls risky, and how many are a known name on a new address, over all the mailboxes. Nobody has read these",
+  "mailboxes": 150,
+  "senders": {
+   "total": 2,
+   "in_mailboxes": 2,
+   "most": 1
+  },
+  "new_addresses": {
+   "total": 216,
+   "in_mailboxes": 72,
+   "most": 28
+  }
  }
 }

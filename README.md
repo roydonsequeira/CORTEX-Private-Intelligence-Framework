@@ -88,6 +88,15 @@ cd ui && npm install && npm run dev   # UI on http://localhost:3000 (second term
 
 Started inside the clone, Quietpost reads the clone's own `quietpost.yaml`, which keeps memory in `.quietpost/` and the workspace in `workspace/`, next to the file. The UI needs Node.js 20.9 or newer. `npm run build:bundle` in `ui/` builds it into the package instead, and `quietpost serve` then serves it on port 8000; run it again after you pull UI changes.
 
+A clone also has the first inbox commands, which aren't in 2.0.0a1. Neither needs a model, and neither sends anything:
+
+| Command | What it does |
+|---|---|
+| `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the API and the UI. It needs no config. Everything it stores is deleted when you stop it. |
+| `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. |
+
+The UI has no page for the results yet. The API returns them under `/inbox`.
+
 ### Docker Compose (NVIDIA GPU)
 
 This runs from a clone and needs Docker with the NVIDIA Container Toolkit, plus `make`, `bash` and `curl`.
@@ -234,6 +243,7 @@ To turn off cloud models in Ollama itself as well, set `OLLAMA_NO_CLOUD=1` for O
 | `procedural_min_relevance` | `0.6` | Only sequences from near-duplicate past tasks become planner hints |
 | `chroma_path` | `./.quietpost/chroma` | ChromaDB folder |
 | `db_path` | `./.quietpost/quietpost.db` | SQLite file for episodic memory |
+| `inbox_path` | `null` | The mail store that `quietpost import` writes; unset, it is `inbox.db` next to `db_path` |
 | `task_store` | `memory` | Background task results: `memory` (lost on restart) or `sqlite` (durable) |
 | `task_db_path` | `./.quietpost/tasks.db` | SQLite file for the durable task store |
 | `allowed_root` | `./workspace` | The only folder the tools can read and write |
@@ -333,7 +343,7 @@ Open work is tracked in [issues](https://github.com/roydonsequeira/CORTEX-Privat
 ## Further reading
 
 - [Architecture decisions](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/docs/architecture-decisions): why not LangChain, why ChromaDB, why SSE, why LATS, and for the inbox features a read-only mailbox, no tools for a model reading email, and encryption at rest.
-- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store, the signals and the audit that needs no model are built; no command or page uses them yet.
+- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store, the signals and the audit that needs no model are built, with two commands and an API; no page shows them yet.
 - [Design note for the interface](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/ui.md): the pages, the colours, type and motion, and how text from an email is kept apart from Quietpost's own words. Not built yet.
 - [Design note for the synthetic mailbox](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/demo-mailbox.md): a labelled year of made-up mail from a seed, for the demo, the tests and the evals.
 - [Design note for the signals](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/signals.md): what plain code finds in each message, how each rule was measured, and where it fails.

@@ -1,7 +1,8 @@
 # Design note: the synthetic mailbox
 
-Status: built, 4 Dec 2026, in `src/quietpost/demo/`. Nothing in the app uses it
-yet: `quietpost demo` and the audit's speed test come with the Audit page.
+Status: built, 4 Dec 2026, in `src/quietpost/demo/`. Since 23 Dec `quietpost demo`
+shows the audit on it, and `scripts/measure_import.py` builds the audit's speed
+test from it.
 
 The synthetic mailbox is a year of mail for one made-up person, Anika Rao, built
 from a seed. Every message has a label that says what it is, and the label file
@@ -27,6 +28,17 @@ mailbox built twice in one process, the mailbox built under two values of
 CI checks on every supported Python. A change that alters those bytes on purpose
 raises `VERSION` in `mailbox.py`. Each kind of mail draws from its own random
 stream, so a change to one kind leaves the others as they were.
+
+## The demo
+
+`quietpost demo` builds a mailbox of 1,000 messages that ends today, reads it, prints
+what the audit found and serves the UI. It needs no config and no model. Everything it
+stores goes into a temporary folder, which is deleted when it stops, so it never opens
+your own mail or memory.
+
+Its breach list is made up as well (`demo/breaches.py`), because no real breach can match
+a domain under `.example`. The API therefore names no source for it, and the demo refuses
+to download the real list.
 
 ## What it holds
 

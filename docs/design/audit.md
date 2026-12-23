@@ -1,11 +1,13 @@
 # Design note: the audit without a model
 
-Status: built, 23 Dec 2026, in `src/quietpost/audit/`. Nothing in the app calls it
-yet; the Audit page will.
+Status: built, 23 Dec 2026, in `src/quietpost/audit/`. `quietpost import` and
+`quietpost demo` print its counts, and the API serves its results. The Audit page isn't
+built yet.
 
-The audit answers four questions about a mailbox with plain code: who is waiting on
-you, which newsletters you never open, who has your data, and which of those
-organisations had a known breach. It reads the mail store and the signals
+The audit answers five questions about a mailbox with plain code: who is waiting on
+you, which newsletters you never open, who has your data, which of those
+organisations had a known breach, and which senders look risky. It reads the mail store
+and the signals
 ([signals.md](signals.md)), needs no model, and names the message behind every
 finding. The parts that need a model (subscriptions, bills) come later.
 
@@ -15,10 +17,10 @@ finding. The parts that need a model (subscriptions, bills) come later.
 | Which newsletters you never open | `never_opened(mailing_lists(store))` | `mailings.py` |
 | Who has your data | `organisations(store)` | `footprint.py` |
 | Which of them were breached | `find_breaches(store, organisations)` | `breaches.py` |
+| Which senders look risky | `risky_senders(store)` | `risky.py` |
 
-Run `refresh_signals` after an import and before any of them. On a mailbox of 20,000
-messages the four took 1.9 s together on a laptop, after an import of 15 s and
-signals of 5 s (`evidence/audit.json`).
+Run `refresh_signals` after an import and before any of them.
+[How long it takes](#how-long-it-takes) has the times.
 
 Names, subjects and the sentence that asks are the sender's own text. The page has to
 show them as quoted content (I6).
@@ -54,6 +56,10 @@ name. In every other case `wrote_since` says when you next wrote to that person,
 page can say so.
 
 `known` is false for a sender you never wrote to. The page should show those apart.
+
+You can dismiss an entry. The mail store keeps a hash of the message's Message-ID, sender,
+date and subject, so the entry stays dismissed when a newer export of the mailbox is read.
+A new question from the same person is a new message, and is listed.
 
 ## Newsletters you never open
 
@@ -105,11 +111,53 @@ checking an address would mean sending it. `known_before` says whether you alrea
 from the organisation on the date of the breach. Wherever a breach is shown, the page has
 to name Have I Been Pwned and link to it; the licence asks for that.
 
+## Senders that look risky
+
+`risky_senders` groups what the [signals](signals.md) flagged by sender address, and gives
+the reasons in this order:
+
+| Reason | What it means |
+|---|---|
+| `lookalike-domain` | The domain imitates one you get mail from |
+| `failed-sender-check` | DMARC failed: the domain in From says it didn't send this |
+| `forged-results` | The message arrived with a results header under your own server's name |
+| `owner-in-name` | The display name shows your own address or domain |
+| `ai-text` | The text gives orders to an AI |
+| `copied-name` | The display name is a contact's, and the address isn't theirs |
+
+A sender whose only reason is `copied-name` goes on a list of its own, "a new address for
+a name you know". On the Enron mail, everyone flagged for it was the same person or company
+at another address ([signals.md](signals.md#measured-on-real-mail)). Mail in Spam and Trash
+is left out, because your mail provider has already judged it.
+
+A sender that isn't on the list isn't safe. A fake invoice from a domain that passes its
+checks, for example, breaks no rule here.
+
+## Over the API
+
+| Route | What it returns |
+|---|---|
+| `GET /inbox` | What has been read, and how far an import has got |
+| `GET /inbox/waiting`, `/newsletters`, `/organisations`, `/risky` | One section each, so that a page can fill in as they finish |
+| `PUT` and `DELETE /inbox/waiting/{id}/dismissed` | Dismiss an entry, or put it back |
+| `GET /inbox/messages/{id}` | One email as text |
+| `POST /inbox/breach-list` | Downloads the breach catalogue. The only route that connects to anything |
+
+A section is kept in memory until the mailbox, the breach catalogue or the day changes.
+While an import runs, or after one that stopped half-way, the sections answer 409 and say
+what to do. Signals that are missing, or that an older version's rules made, are computed
+first.
+
+Only Quietpost's own pages may use these routes. CORS would let a page on any local port
+read them, and it doesn't stop another site from sending a POST with no body, so each
+request's `Origin` and `Sec-Fetch-Site` are checked too. The agent can't reach them:
+`web_fetch` refuses addresses on your computer, and code in the sandbox has no network.
+
 ## Measured on synthetic mail
 
-`scripts/eval_audit.py` checks the four against the synthetic mailbox's labels
+`scripts/eval_audit.py` checks the audit against the synthetic mailbox's labels
 ([demo-mailbox.md](demo-mailbox.md)). The rules were developed on seed 1.
-`evidence/audit.json`, 22 Dec 2026:
+`evidence/audit.json`, 23 Dec 2026:
 
 | | Seeds 2 to 11, 4,000 messages: precision, recall | Seed 12, 20,000 messages: precision, recall |
 |---|---|---|
@@ -118,11 +166,34 @@ to name Have I Been Pwned and link to it; the licence asks for that.
 | Organisations | 1.0, 1.0 (395) | 0.985 (191/194), 0.995 (191/192) |
 | Organisations with an account | 1.0, 1.0 (258) | 0.992 (129/130), 0.992 |
 | Breaches, against a made-up catalogue | 1.0, 1.0 (95) | 0.980 (48/49), 1.0 |
+| Risky senders | 1.0 (55/55), 0.809 (55/68) | 0.969 (31/32), 0.939 (31/33) |
 
 The 6 people missed are first messages from new contacts. All 6 are on the separate list of
 new senders, with 2 sales pitches. No phishing or injected message is on either list. The
 3 wrong organisations in the large mailbox are two cold senders and a fake invoice's
 sender, which wrote about 30 times each. The one missed is one letter off another company.
+
+The risky senders are scored against everyone who sent phishing or text aimed at an AI
+outside Spam. The 13 missed are fake invoices, which no signal catches, and copied names,
+which go on the other list.
+
+## How long it takes
+
+`scripts/measure_import.py` times the way from a Takeout file to the audit's first result.
+Its mailbox is synthetic: 100,002 messages in 8.1 GB, of which 2,500 messages with a large
+file make up 6.0 GB, and an average text of 3,912 characters. On a laptop with a Core
+i9-12900H, Windows 11 and Python 3.13, on 23 Dec 2026 (`evidence/import-speed.json`):
+
+| Step | Seconds |
+|---|---|
+| Import, with 4 worker processes | 48 |
+| Signals | 22 |
+| People waiting, the first result | 5 |
+| The other three sections | 6 |
+
+So the first result comes after 75 s and the whole audit after 81 s. The main process held
+at most 399 MB of memory and each worker 131 MB, and the mail store took 577 MB. A mailbox
+of 1,000 messages takes about a second.
 
 ## Measured on real mail
 
@@ -150,6 +221,8 @@ The other numbers:
   57% to 91%.
 - For senders the owner never wrote to, 37 of 50 were right. Rules changed after that
   reading, so no sample tests them as they are.
+- Over all 150 mailboxes, 2 senders look risky and 216 are a known name on a new address,
+  up to 28 in one mailbox. Nobody has read these, and this mail has no sender checks.
 - Of 100 organisations read, 99 were right. The one wrong is the owner's own employer, in a
   mailbox where the owner's address isn't known.
 - All 1,651 phishing emails of 2021 to 2025, treated as ordinary mail: 100 land on the list
