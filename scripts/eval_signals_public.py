@@ -48,6 +48,7 @@ from email.utils import formataddr
 from pathlib import Path
 from typing import Any
 
+from quietpost.audit.check import wilson
 from quietpost.domains import registrable_domain
 from quietpost.inbox import signals as sig
 from quietpost.inbox.mbox import import_mbox, iter_mbox
@@ -674,19 +675,6 @@ def write_review(processed: list[Processed], work: Path, labels: Labels) -> dict
 
 
 # --- The report -------------------------------------------------------------------
-
-
-def wilson(hits: int, total: int, z: float = 1.959964) -> list[float] | None:
-    """The 95% Wilson interval of a proportion."""
-    if not total:
-        return None
-    p, zz = hits / total, z * z
-    middle = (p + zz / (2 * total)) / (1 + zz / total)
-    half = z * ((p * (1 - p) / total + zz / (4 * total * total)) ** 0.5) / (1 + zz / total)
-    # At 0 and at `total` the formula gives 0 and 1 up to rounding error.
-    low = 0.0 if hits == 0 else middle - half
-    high = 1.0 if hits == total else middle + half
-    return [low, high]
 
 
 def _round(value: Any) -> Any:

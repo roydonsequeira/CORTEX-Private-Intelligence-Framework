@@ -2,7 +2,8 @@
 
 Status: built, 23 Dec 2026, in `src/quietpost/audit/`. `quietpost import` and
 `quietpost demo` print its counts, the API serves its results, and the
-[Audit page](pages/audit.md) shows them.
+[Audit page](pages/audit.md) shows them. `quietpost check-audit`
+[measures it on your own mail](#checking-it-on-your-own-mail).
 
 The audit answers five questions about a mailbox with plain code: who is waiting on
 you, which newsletters you never open, who has your data, which of those
@@ -233,6 +234,60 @@ The other numbers:
 The verdicts were given by a language model that followed the rubric in the script, and no
 person has checked them. `evidence/audit-public-labels.csv` holds them by the SHA-256 of
 each message, and no text from the collection is kept.
+
+## Checking it on your own mail
+
+The numbers above come from made-up mail and from office mail of 1999 to 2002.
+`quietpost check-audit FILE` measures the audit on yours. It reads a Google Takeout
+`.mbox` file into a temporary folder, shows you a random sample of the emails one at a
+time in the terminal, and asks what each one is. Then it prints how often the audit was
+right, writes the counts to a JSON file, and deletes the folder.
+
+**What is asked.** "Does this email still wait for something from you?", "What is this
+email?", "What is this sender to you?", "Do you open these emails?", "Is this sender who
+it says it is?" and "Does this email give orders to an AI?". For the first two you aren't
+told what Quietpost thinks, and emails it listed are mixed with ones it left out. The same
+answers then show both how often a finding is right and how much was missed.
+
+**How the sample is drawn.** Everything a question can be asked about is put in one random
+order. Each step takes the next one of every kind from the front of it: the next mailing,
+the next receipt, the next person waiting, and on average 1.75 emails of any kind. After
+60 steps, up to 60 of each kind have been asked about, and 105 emails from all received
+mail. With no mistake among 60, fewer than one in twenty are wrong, at 95% confidence. You
+are asked whether to go on after 20 and after 40 steps, and you can stop anywhere, because
+only whole steps are counted.
+
+**What the result says.** For each kind: how many there are, how many were asked about, how
+many of those you could settle, how many were right, that share with its 95% interval, and
+the answers by the rule that made the finding. The answers by rule say what to fix without
+showing any mail. For the kinds of email it also says how many of those in the random
+sample were found. For people waiting that share is scaled from three samples: the two
+lists and what they left out.
+
+**What stays private.** The file holds counts, dates, versions and names from the code. A
+test compares it, and everything the command prints, with every address, name, subject and
+domain of a mailbox. The emails appear on the terminal's separate screen, the one that
+full-screen programs use, so they can't be scrolled back to afterwards. Control characters,
+direction marks and invisible characters are removed first, because a terminal acts on some
+of them. The command refuses to run when its output goes to a file or another program, or
+when the terminal has no such screen. It connects to nothing, unless `--breaches` tells it to
+download the public breach list.
+
+The folder is deleted after the last question, and also on Ctrl+C and when the window is
+closed. One that a power cut left behind is deleted by the next check. `--keep FOLDER`
+keeps the mail and your answers in a folder you name instead, so that you can go on later.
+After a change to the rules, running it again with the same folder counts your earlier
+answers against the new rules, and asks only about emails that are new to the sample.
+
+The tests check it with the synthetic mailbox's labels answering in the owner's place
+(`tests/unit/test_check_audit.py`). Asked about everything, it gives the same counts as
+`scripts/eval_signals.py` and `scripts/eval_audit.py` for every kind that they measure too.
+Stopped part-way through the second round, in 60 random draws, the average share is within
+0.03 of the true one, and at least 53 of the 60 intervals hold it.
+
+What it can't show: how many scams or lookalikes were missed, because they are too rare in
+a random sample; whether an organisation is missing from the list; and anything about
+other people's mail. One mailbox is one mailbox.
 
 ## Limits
 

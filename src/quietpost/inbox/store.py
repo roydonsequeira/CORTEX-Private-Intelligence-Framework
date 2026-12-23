@@ -184,6 +184,13 @@ def fts_query(text: str) -> str:
     return " ".join('"' + word.replace('"', '""') + '"' for word in cleaned.split())
 
 
+def message_key(message_id: str, from_addr: str, date_raw: str, subject: str) -> str:
+    """A hash that names a message by headers that stay the same when the mailbox is
+    exported and read again."""
+    fields = [message_id, from_addr, date_raw, subject]
+    return sha256(_json(fields).encode("utf-8")).hexdigest()
+
+
 class InboxStore:
     """A connection to `inbox.db`. Not shared between threads."""
 
@@ -509,14 +516,14 @@ class InboxStore:
     def dismissal_key(self, message_id: int) -> str | None:
         """What names a message in the dismissed table, or None if there is no such message.
 
-        It is a hash of headers that stay the same when the mailbox is exported and read
-        again. A row id doesn't, and SQLite can give a deleted row's id to another message.
+        A row id doesn't outlive an export, and SQLite can give a deleted row's id to
+        another message.
         """
         row = self._db.execute(
             "SELECT message_id, from_addr, date_raw, subject FROM messages WHERE id = ?",
             (message_id,),
         ).fetchone()
-        return None if row is None else sha256(_json(list(row)).encode("utf-8")).hexdigest()
+        return None if row is None else message_key(*row)
 
     def set_dismissed(self, key: str, dismissed: bool) -> None:
         """Take an entry off the list, or put it back. Commits."""

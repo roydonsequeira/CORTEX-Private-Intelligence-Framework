@@ -462,3 +462,31 @@ def people_waiting(store: InboxStore, now: datetime | None = None) -> list[Waiti
                 )
             )
     return sorted(found, key=lambda w: (w.date, w.message_id), reverse=True)
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """A conversation whose last word is someone else's, and which isn't on the list."""
+
+    message_id: int
+    known: bool
+
+
+def left_out(
+    store: InboxStore, listed: Iterable[Waiting], now: datetime | None = None
+) -> list[LeftOut]:
+    """The last messages of conversations that are to the owner, unanswered, no older than
+    the list looks, and not on it: where an ask that the rules missed would be."""
+    rows, owner = _rows(store, now or datetime.now(UTC))
+    by_id = {row.mail.id: row for row in rows}
+    on_the_list = {w.message_id for w in listed}
+    newest = max((r.mail.when for r in rows if r.mail.when), default=None)
+    found = []
+    for conversation in conversations(row.mail for row in rows):
+        last = _last_word([by_id[m.id] for m in conversation])
+        when = last.mail.when if last else None
+        if last is None or newest is None or when is None or when < newest - MAX_AGE:
+            continue
+        if owner & set(last.to) and last.mail.id not in on_the_list:
+            found.append(LeftOut(last.mail.id, last.known))
+    return found

@@ -75,6 +75,10 @@ def test_what_the_list_leaves_out(tmp_path: Path) -> None:
         email(ASHA, subject="Trip", body="Are you in?", date=day(20)),
         email(ROHAN, subject="Photos", body="Here they are.", message_id="<p@x>", date=day(21)),
         email("news@brief.example", subject="Issue 1", date=day(21)),
+        # Neither is an ask that the list could have missed: one is to someone else, and
+        # the other is older than the list looks.
+        email(ASHA, to=ROHAN, subject="Between us", body="Are you in?", date=day(21)),
+        email(ASHA, subject="Long ago", body="Here it is.", date="Mon, 1 Jul 2024 10:00:00 +0000"),
     ]
     path = tmp_path / "mail.mbox"
     path.write_bytes(b"".join(b"From x\n" + raw + b"\n" for raw in messages))
