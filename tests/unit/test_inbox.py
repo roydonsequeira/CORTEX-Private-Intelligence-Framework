@@ -8,6 +8,8 @@ import io
 import multiprocessing
 import os
 import re
+import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
@@ -575,6 +577,34 @@ def test_an_interrupted_import_leaves_no_worker_and_resumes(tmp_path: Path) -> N
         assert two.message_count() + two.skipped_count() == 7
         assert import_mbox(two, path, limits, workers=2).finished
         assert _rows(two) == _rows(one)
+
+
+KILLED_IMPORT = """
+import os, sys
+from quietpost.inbox import mbox
+from quietpost.inbox.store import InboxStore
+
+def killed(done, size):
+    print("half-way", flush=True)
+    os._exit(9)
+
+if __name__ == "__main__":
+    mbox._BATCH_MESSAGES = 4
+    with InboxStore(sys.argv[1]) as store:
+        mbox.import_mbox(store, sys.argv[2], batch_size=5, workers=2, progress=killed)
+"""
+
+
+def test_no_worker_outlives_an_import_that_was_killed(tmp_path: Path) -> None:
+    path, script = tmp_path / "mail.mbox", tmp_path / "killed.py"
+    path.write_bytes(to_mbox(*[eml("plain.eml")] * 40))
+    script.write_text(KILLED_IMPORT, encoding="utf-8")
+    command = [sys.executable, str(script), str(tmp_path / "inbox.db"), str(path)]
+    # The workers share the pipe, so reading it to its end waits until the last is gone.
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+    assert (done.returncode, done.stdout) == (9, "half-way\n")
+    with InboxStore(tmp_path / "inbox.db") as store:
+        assert store.message_count() == 5
 
 
 class _BrokenPool:

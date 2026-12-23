@@ -15,12 +15,13 @@ from __future__ import annotations
 import os
 import re
 import signal
+import threading
 from collections import deque
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import BrokenExecutor, Future, ProcessPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, replace
-from multiprocessing import get_context
+from multiprocessing import get_context, parent_process
 from pathlib import Path
 from typing import BinaryIO
 
@@ -174,9 +175,20 @@ def _read_batch_of_file(
         return _read_batch(stream, places, limits)
 
 
-def _ignore_interrupts() -> None:
-    """Ctrl+C reaches every process of a terminal. Only the import has to act on it."""
+def _start_worker() -> None:
+    """Run in each worker process before its first batch."""
+    # Ctrl+C reaches every process of a terminal. Only the import has to act on it.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    threading.Thread(target=_end_with_the_import, daemon=True).start()
+
+
+def _end_with_the_import() -> None:
+    """End this process when the one that started it is gone. A worker whose import was
+    killed would otherwise wait for its next batch for ever."""
+    importing = parent_process()
+    if importing:
+        importing.join()
+        os._exit(1)
 
 
 def _read_all(
@@ -192,7 +204,7 @@ def _read_all(
             yield raw, None if raw.data is None else parse_message(raw.data, limits)
         return
     # "spawn" is the only way on Windows, and safe wherever threads are running.
-    pool = ProcessPoolExecutor(workers, get_context("spawn"), initializer=_ignore_interrupts)
+    pool = ProcessPoolExecutor(workers, get_context("spawn"), initializer=_start_worker)
     waiting: deque[tuple[list[tuple[int, int]], Future[list[_Read]] | None]] = deque()
 
     def send(places: list[tuple[int, int]]) -> None:
