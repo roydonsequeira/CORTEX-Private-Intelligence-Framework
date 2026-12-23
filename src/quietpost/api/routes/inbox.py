@@ -25,9 +25,10 @@ from pydantic import BaseModel, ConfigDict
 from quietpost.audit import breaches
 from quietpost.audit.footprint import organisations
 from quietpost.audit.mailings import mailing_lists, never_opened
-from quietpost.audit.risky import risky_senders
+from quietpost.audit.risky import lookalike_characters, risk_reasons, risky_senders
 from quietpost.audit.waiting import EARLIEST, people_waiting
 from quietpost.config import get_settings
+from quietpost.inbox.letter import letter_blocks
 from quietpost.inbox.signals import VERSION as SIGNALS_VERSION
 from quietpost.inbox.signals import refresh_signals
 from quietpost.inbox.store import InboxStore
@@ -165,6 +166,8 @@ class Organisations(BaseModel):
 class RiskyEntry(_Entry):
     from_name: str
     from_addr: str
+    # The characters that make the address look like another one.
+    marked: list[tuple[int, int]]
     reasons: list[str]
     imitates: str
     messages: int
@@ -184,6 +187,29 @@ class Attachment(BaseModel):
     size: int
 
 
+class LetterLink(_Entry):
+    address: str
+    # "" for an address that names no site, such as a phone number.
+    host: str
+    # The site its text names, when it goes to another one.
+    claims: str
+
+
+class LetterPiece(_Entry):
+    text: str
+    link: LetterLink | None
+
+
+class LetterBlock(_Entry):
+    """A paragraph, a hidden one, or an image that wasn't loaded (inbox/letter.py)."""
+
+    kind: Literal["text", "hidden", "image"]
+    pieces: list[LetterPiece]
+    name: str
+    host: str
+    links: list[LetterLink]
+
+
 class Message(BaseModel):
     """One email, for the sheet that shows where a finding comes from."""
 
@@ -196,13 +222,19 @@ class Message(BaseModel):
     to: list[str]
     cc: list[str]
     subject: str
-    text: str
+    blocks: list[LetterBlock]
     text_truncated: bool
+    # The email also came in an HTML version, whose text isn't kept, with these links.
+    other_links: list[LetterLink]
     attachments: list[Attachment]
     problems: list[str]
     auth_results: list[str]
     # What inbox/signals.py found; empty until the mailbox has been analysed.
     signals: dict[str, Any]
+    # What it fails (audit/risky.py), and the characters that make its sender's address
+    # look like the one in signals["lookalike_of"].
+    reasons: list[str]
+    marked: list[tuple[int, int]]
 
 
 class AuditResults:
@@ -449,15 +481,26 @@ def message(message_id: MessageId) -> Message:
         signals = store.get_signals(message_id)
     if found is None:
         raise HTTPException(404, "There is no such message.")
-    names = ("message_id", "date", "date_raw", "from_name", "from_addr", "subject", "text")
+    names = ("message_id", "date", "date_raw", "from_name", "from_addr", "subject")
+    marks = found["marks"]
+    reasons = risk_reasons(signals) if signals else ()
+    imitates = signals["lookalike_of"] if signals and "lookalike-domain" in reasons else ""
     return Message(
         id=found["id"],
         to=found["to_addrs"],
         cc=found["cc_addrs"],
+        blocks=[LetterBlock.model_validate(b) for b in letter_blocks(found["text"], marks)],
         text_truncated=found["text_truncated"],
+        other_links=[
+            LetterLink(address=m.value, host=m.host, claims=m.claims)
+            for m in marks
+            if m.kind == "other-link"
+        ],
         attachments=[Attachment(name=name, size=size) for name, size in found["attachments"]],
         problems=found["problems"],
         auth_results=found["auth_results"],
         signals={k: v for k, v in (signals or {}).items() if k not in ("message_id", "version")},
+        reasons=list(reasons),
+        marked=lookalike_characters(found["from_addr"], imitates),
         **{name: found[name] for name in names},
     )

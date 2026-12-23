@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from quietpost.audit.risky import RiskySender, risky_senders
+import pytest
+
+from quietpost.audit.risky import (
+    RiskySender,
+    lookalike_characters,
+    risk_reasons,
+    risky_senders,
+)
 
 from .test_audit_lists import run
 from .test_signals import AUTHSERV, OWNER, auth, email
@@ -36,6 +43,64 @@ def test_a_sender_is_listed_once_with_its_newest_flagged_message(tmp_path: Path)
     assert found[0].message_id == 6
     assert found[0].date.startswith("2026-11-05")
     assert not found[0].only_new_address
+
+
+@pytest.mark.parametrize(
+    ("address", "imitates", "marked"),
+    [
+        (FAKE, "kestrelbank.example", ["1"]),
+        ("a@mail.kestre1bank.example", "kestrelbank.example", ["1"]),
+        # One character more, one missing, two swapped, and the end of the name.
+        ("a@kestrellbank.example", "kestrelbank.example", ["l"]),
+        ("a@kestrlbank.example", "kestrelbank.example", ["rl"]),
+        ("a@ketsrelbank.example", "kestrelbank.example", ["t", "s"]),
+        ("a@kestrelbanks.example", "kestrelbank.example", ["s"]),
+        # A letter of another script: nothing in the name can be told apart by eye.
+        ("a@xn--streamnest-abc.example", "streamnest.example", ["xn--streamnest-abc"]),
+        ("a@xn--pple-43d.example", "", ["xn--pple-43d"]),
+        # Nothing to compare with.
+        ("a@kestrelbank.example", "asha@kestrelbank.example", []),
+        ("a@kestrelbank.example", "", []),
+        ("no-address", "kestrelbank.example", ["no-address"]),
+    ],
+)
+def test_the_characters_that_differ_are_marked(
+    address: str, imitates: str, marked: list[str]
+) -> None:
+    assert [address[a:b] for a, b in lookalike_characters(address, imitates)] == marked
+
+
+def test_only_a_lookalike_domain_is_marked(tmp_path: Path) -> None:
+    (fake,) = risky(tmp_path, *known_bank(), email(FAKE, name="Kestrel Bank", subject="Verify"))
+    assert [FAKE[a:b] for a, b in fake.marked] == ["1"]
+    (failed,) = risky(
+        tmp_path, email("pay@shop.example", results=[auth("shop.example", dmarc="fail")])
+    )
+    assert failed.marked == []
+    friend = "asha@friends.example"
+    (copied,) = risky(
+        tmp_path,
+        email(OWNER, to=friend, subject="Lunch"),
+        email(friend, name="Asha Rao", subject="Re: Lunch"),
+        email("asha@elsewhere.example", name="Asha Rao", subject="My new address"),
+    )
+    assert (copied.reasons, copied.imitates, copied.marked) == (("copied-name",), friend, [])
+
+
+def test_the_reasons_of_one_message_come_in_order() -> None:
+    signals = {
+        "lookalike_reasons": ["display-name", "edit-distance"],
+        "dmarc": "fail",
+        "auth_warnings": ["extra-trusted-results"],
+        "ai_text": ["order"],
+    }
+    assert risk_reasons(signals) == (
+        "lookalike-domain",
+        "failed-sender-check",
+        "forged-results",
+        "ai-text",
+        "copied-name",
+    )
 
 
 def test_each_reason_and_their_order(tmp_path: Path) -> None:

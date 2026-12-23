@@ -16,8 +16,9 @@ from email.header import Header, decode_header, make_header
 from email.message import Message
 from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
-from html.parser import HTMLParser
 from itertools import islice
+
+from quietpost.inbox.html_text import Mark, cut, move, other_links, read_html, read_links
 
 # A header value longer than this is cut before it is decoded, so one header
 # can't make decoding slow. Real headers, References included, stay far below it.
@@ -82,8 +83,10 @@ class ParsedMessage:
     auth_results: list[str] = field(default_factory=list)
     attachments: list[tuple[str, int]] = field(default_factory=list)
     text: str = ""
-    # "plain", "html" or "" when the message has no readable text part.
+    # "plain", "html", "both", or "" when the message has no readable text part.
     text_source: str = ""
+    # Links, images and hidden text in what came from HTML, as ranges of `text`.
+    marks: list[Mark] = field(default_factory=list)
     text_truncated: bool = False
     # What was left out or couldn't be read, e.g. "depth", "parts", "charset".
     problems: list[str] = field(default_factory=list)
@@ -349,60 +352,138 @@ def _read_headers(message: Message, parsed: ParsedMessage) -> None:
 # --- Body ----------------------------------------------------------------------
 
 
+@dataclass
+class _Text:
+    """The text of one part, or of several that belong together."""
+
+    text: str = ""
+    marks: list[Mark] = field(default_factory=list)
+    sources: frozenset[str] = frozenset()
+
+    def __bool__(self) -> bool:
+        return bool(self.text or self.marks)
+
+    @property
+    def is_plain(self) -> bool:
+        return bool(self.text) and self.sources == {"plain"}
+
+
+def _joined(texts: list[_Text]) -> _Text:
+    """Texts shown one after the other."""
+    found = [text for text in texts if text]
+    if len(found) < 2:
+        return found[0] if found else _Text()
+    marks: list[Mark] = []
+    length = 0
+    for text in found:
+        marks += move(text.marks, length)
+        length += len(text.text) + 2
+    return _Text(
+        "\n\n".join(text.text for text in found),
+        marks,
+        frozenset().union(*(text.sources for text in found)),
+    )
+
+
+def _preferred(versions: list[_Text]) -> _Text:
+    """The version of a multipart/alternative to keep: the first plain one with text in
+    it, or else the last one, which is the sender's best. With it go the links of the
+    others: a mail program shows one of those."""
+    found = [version for version in versions if version]
+    if not found:
+        return _Text()
+    kept = next((v for v in found if v.is_plain), found[-1])
+    links = other_links([m for v in found if v is not kept for m in v.marks], kept.text)
+    return replace(kept, marks=kept.marks + links)
+
+
+class _BodyReader:
+    """Reads the text and the attachments of one message.
+
+    A mail program shows every text part of a message, one after the other, and one
+    version of a part that comes in several. So does this.
+    """
+
+    def __init__(self, parsed: ParsedMessage, limits: Limits, cuts: dict[str, bytes]) -> None:
+        self.parsed = parsed
+        self.limits = limits
+        self.cuts = cuts
+        self.had_cuts = bool(cuts)
+        self.parts = 0
+        # Bytes of text still to be decoded. Markup counts, so it is more than is kept.
+        self.budget = 2 * limits.max_text_bytes
+
+    def read(self, part: Message, depth: int = 0, wanted: bool = True) -> _Text:
+        """The text of a part, with its attachments listed on the way. When the text isn't
+        `wanted`, only its links and the attachments."""
+        self.parts += 1
+        if self.parts > self.limits.max_parts:
+            self.parsed.note("parts")
+            return _Text()
+        content_type = part.get_content_type()
+        if self.had_cuts and part.get_content_maintype() == "message":
+            raise _CutsDontFitError
+        if content_type == "message/rfc822":
+            # A forwarded email is listed as an attachment; its text isn't read.
+            _add_attachment(part, self.parsed, name_fallback="message.eml")
+            return _Text()
+        if part.is_multipart():
+            if depth >= self.limits.max_depth:
+                self.parsed.note("depth")
+                return _Text()
+            children = part.get_payload()
+            if not isinstance(children, list):
+                return _Text()
+            versions = content_type == "multipart/alternative"
+            texts: list[_Text] = []
+            for child in children:
+                if self.parts > self.limits.max_parts:
+                    break
+                if isinstance(child, Message):
+                    texts.append(self.read(child, depth + 1, wanted))
+                    if versions and texts[-1].is_plain:
+                        wanted = False
+            return _preferred(texts) if versions else _joined(texts)
+        contents = _put_back(part, self.cuts) if self.had_cuts else None
+        if _is_attachment(part):
+            _add_attachment(part, self.parsed, contents=contents)
+            return _Text()
+        if not wanted:
+            if content_type != "text/html":
+                return _Text()
+            return _Text(marks=read_links(self._decode(part)), sources=frozenset({"html"}))
+        if content_type == "text/plain":
+            text = _tidy(self._decode(part))
+            return _Text(text, sources=frozenset({"plain"}))
+        if content_type == "text/html":
+            text, marks = read_html(self._decode(part))
+            return _Text(text, marks, frozenset({"html"}))
+        return _Text()
+
+    def _decode(self, part: Message) -> str:
+        if self.budget <= 0:
+            self.parsed.text_truncated = True
+            return ""
+        text, size = _part_text(part, self.parsed, self.budget)
+        self.budget -= size
+        return text
+
+
 def _read_body(
     message: Message, parsed: ParsedMessage, limits: Limits, cuts: dict[str, bytes]
 ) -> None:
     """Read the text and the attachments. Takes each cut out of `cuts` as it is put back."""
-    had_cuts = bool(cuts)
-    plain: str | None = None
-    html: str | None = None
-    parts = 0
-    stack: list[tuple[Message, int]] = [(message, 0)]
-    while stack:
-        part, depth = stack.pop()
-        parts += 1
-        if parts > limits.max_parts:
-            parsed.note("parts")
-            break
-        content_type = part.get_content_type()
-        if had_cuts and part.get_content_maintype() == "message":
-            raise _CutsDontFitError
-        if content_type == "message/rfc822":
-            # A forwarded email is listed as an attachment; its text isn't read.
-            _add_attachment(part, parsed, name_fallback="message.eml")
-            continue
-        if part.is_multipart():
-            if depth >= limits.max_depth:
-                parsed.note("depth")
-                continue
-            children = part.get_payload()
-            if isinstance(children, list):
-                # Reversed, so the stack pops them in document order.
-                stack.extend(
-                    (child, depth + 1) for child in reversed(children) if isinstance(child, Message)
-                )
-            continue
-        contents = _put_back(part, cuts) if had_cuts else None
-        if _is_attachment(part):
-            _add_attachment(part, parsed, contents=contents)
-            continue
-        if content_type == "text/plain" and plain is None:
-            plain = _part_text(part, parsed, 2 * limits.max_text_bytes)
-        elif content_type == "text/html" and html is None:
-            html = _part_text(part, parsed, 2 * limits.max_text_bytes)
-
-    text, source = "", ""
-    if plain is not None and plain.strip():
-        text, source = plain, "plain"
-    elif html is not None:
-        text, source = html_to_text(html), "html"
-    text = _tidy(text)
+    found = _BodyReader(parsed, limits, cuts).read(message)
+    text, marks = found.text, found.marks
     encoded = text.encode("utf-8")
     if len(encoded) > limits.max_text_bytes:
         text = encoded[: limits.max_text_bytes].decode("utf-8", errors="ignore").rstrip()
+        marks = cut(marks, len(text))
         parsed.text_truncated = True
     parsed.text = text
-    parsed.text_source = source if text else ""
+    parsed.marks = marks
+    if found:
+        parsed.text_source = "both" if len(found.sources) > 1 else min(found.sources)
 
 
 def _is_attachment(part: Message) -> bool:
@@ -476,24 +557,25 @@ def _attachment_size(part: Message) -> int:
     return 0
 
 
-def _part_text(part: Message, parsed: ParsedMessage, max_bytes: int) -> str:
+def _part_text(part: Message, parsed: ParsedMessage, max_bytes: int) -> tuple[str, int]:
+    """A part's text, and how many bytes of it were read."""
     try:
         payload = part.get_payload(decode=True)
     except Exception:
         parsed.note("transfer-encoding")
-        return ""
+        return "", 0
     if not isinstance(payload, bytes):
-        return ""
+        return "", 0
     if len(payload) > max_bytes:
         payload = payload[:max_bytes]
         parsed.text_truncated = True
     charset = "utf-8"
     try:
         charset = part.get_content_charset() or "utf-8"
-        return payload.decode(charset, errors="replace")
+        return payload.decode(charset, errors="replace"), len(payload)
     except (LookupError, ValueError):
         parsed.note("charset")
-        return payload.decode("utf-8", errors="replace")
+        return payload.decode("utf-8", errors="replace"), len(payload)
 
 
 def _tidy(text: str) -> str:
@@ -506,81 +588,3 @@ def _tidy(text: str) -> str:
             continue
         out.append(line)
     return "\n".join(out).strip()
-
-
-# --- HTML ----------------------------------------------------------------------
-
-_SKIP = {"script", "style", "head", "title", "template", "noscript", "svg"}
-_BLOCK = {
-    "address",
-    "article",
-    "blockquote",
-    "br",
-    "dd",
-    "div",
-    "dl",
-    "dt",
-    "footer",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "header",
-    "hr",
-    "li",
-    "ol",
-    "p",
-    "pre",
-    "section",
-    "table",
-    "td",
-    "th",
-    "tr",
-    "ul",
-}
-
-
-class _TextExtractor(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.chunks: list[str] = []
-        self.skip_depth = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _SKIP:
-            self.skip_depth += 1
-        elif tag in _BLOCK:
-            self.chunks.append("\n")
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _BLOCK:
-            self.chunks.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in _SKIP:
-            self.skip_depth = max(0, self.skip_depth - 1)
-        elif tag in _BLOCK:
-            self.chunks.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if not self.skip_depth:
-            self.chunks.append(data)
-
-
-def html_to_text(html: str) -> str:
-    """The text of an HTML document: no markup, scripts, styles or head.
-
-    Hidden text (for example under `display:none`) is kept on purpose: it is
-    part of what the sender wrote, and later checks look for text aimed at an AI.
-    """
-    extractor = _TextExtractor()
-    try:
-        extractor.feed(html)
-        extractor.close()
-    except Exception:
-        pass
-    joined = "".join(extractor.chunks)
-    # Collapse runs of spaces within lines; _tidy handles blank lines.
-    return "\n".join(" ".join(line.split()) for line in joined.split("\n"))

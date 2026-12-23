@@ -11,15 +11,16 @@ import json
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from quietpost.inbox.html_text import Mark
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 # How long to wait while another process, such as an import, is writing.
 _BUSY_SECONDS = 30.0
 
@@ -67,6 +68,9 @@ CREATE TABLE IF NOT EXISTS messages (
   text TEXT NOT NULL,
   text_source TEXT NOT NULL,
   text_truncated INTEGER NOT NULL,
+  -- Links, images and hidden text of an HTML email, as ranges of `text`: a JSON array
+  -- of arrays, each with the fields of html_text.Mark in order.
+  marks TEXT NOT NULL DEFAULT '[]',
   problems TEXT NOT NULL,
   UNIQUE (source_id, source_offset)
 );
@@ -207,9 +211,10 @@ class InboxStore:
             # Nothing to create, so opening the store never waits for a writer.
             return
         with self._db:
-            # Schema 1 had no auto_submitted column. Its messages keep "" there;
-            # importing the file into a new store fills it.
+            # Schema 1 had no auto_submitted column, and schemas 1 to 4 no marks. Their
+            # messages keep the default; importing the file into a new store fills them.
             self._add_column("messages", "auto_submitted", "TEXT NOT NULL DEFAULT ''")
+            self._add_column("messages", "marks", "TEXT NOT NULL DEFAULT '[]'")
             # Schemas 1 to 3 had no demo column, and no demo either.
             self._add_column("sources", "demo", "INTEGER NOT NULL DEFAULT 0")
             self._db.executescript(_SCHEMA)
@@ -319,8 +324,8 @@ class InboxStore:
               gm_labels, date, date_raw, from_name, from_addr, to_addrs, cc_addrs,
               subject, list_unsubscribe, list_unsubscribe_post, list_id, precedence,
               auto_submitted, auth_results, size, attachments, text, text_source,
-              text_truncated, problems
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              text_truncated, marks, problems
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 source_id,
@@ -348,6 +353,7 @@ class InboxStore:
                 message.text,
                 message.text_source,
                 int(message.text_truncated),
+                _json([astuple(mark) for mark in message.marks]),
                 _json(message.problems),
             ),
         )
@@ -394,6 +400,7 @@ class InboxStore:
             "problems",
         ):
             found[name] = json.loads(found[name])
+        found["marks"] = [Mark(*fields) for fields in json.loads(found["marks"])]
         found["text_truncated"] = bool(found["text_truncated"])
         return found
 
