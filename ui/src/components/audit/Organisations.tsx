@@ -231,6 +231,8 @@ function useDownload(onSaved: () => void): [DownloadState, () => void] {
       .then((saved) => {
         setState("idle");
         toast(`Saved a list of ${count(saved.entries, "breach", "breaches")}`);
+        // The offer goes away, and the button that had focus with it.
+        document.getElementById("organisations-title")?.focus({ preventScroll: true });
         onSaved();
       })
       .catch((error: Error) => setState({ failed: error.message }));

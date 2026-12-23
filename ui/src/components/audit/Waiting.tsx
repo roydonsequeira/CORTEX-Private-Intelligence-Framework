@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api } from "@/lib/api";
 import { formatDay } from "@/lib/format";
@@ -9,7 +9,7 @@ import { count } from "@/lib/turns";
 
 import { Button } from "../Button";
 import { OutsideText } from "../OutsideText";
-import { toast } from "../Toast";
+import { dismissToast, toast } from "../Toast";
 import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
 import type { Loaded } from "./useSection";
 
@@ -25,6 +25,15 @@ export function peopleIn(entries: WaitingEntry[]): number {
 /** People whose last email asks for something and has no answer. */
 export function WaitingSection({ loaded }: { loaded: Loaded<Waiting> }) {
   const [showDismissed, setShowDismissed] = useState(false);
+  // A toast with Undo stays until it is closed. The newest replaces the one before, so
+  // that clearing ten emails doesn't leave ten of them.
+  const lastToast = useRef<number | null>(null);
+  function say(...message: Parameters<typeof toast>) {
+    if (lastToast.current !== null) {
+      dismissToast(lastToast.current);
+    }
+    lastToast.current = toast(...message);
+  }
 
   function set(entry: WaitingEntry, dismissed: boolean) {
     const mark = (to: boolean) =>
@@ -36,14 +45,14 @@ export function WaitingSection({ loaded }: { loaded: Loaded<Waiting> }) {
       .setDismissed(entry.message_id, dismissed)
       .then(() => {
         if (dismissed) {
-          toast("Taken off the list", { action: { label: "Undo", onClick: () => set(entry, false) } });
+          say("Taken off the list", { action: { label: "Undo", onClick: () => set(entry, false) } });
         } else {
-          toast("Back on the list");
+          say("Back on the list");
         }
       })
       .catch(() => {
         mark(!dismissed);
-        toast("That wasn't saved. Check that quietpost serve is still running, then try again.");
+        say("That wasn't saved. Check that quietpost serve is still running, then try again.");
       });
   }
 

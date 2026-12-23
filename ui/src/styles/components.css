@@ -324,7 +324,7 @@
     .rows-waiting .row-end {
       display: flex;
       align-items: center;
-      gap: var(--s-1);
+      gap: var(--s-2);
     }
     .rows-waiting .row {
       align-items: start;
