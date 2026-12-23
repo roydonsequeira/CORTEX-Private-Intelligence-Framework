@@ -158,7 +158,54 @@ def print_config_problem(settings: "Settings") -> bool:
         level, lines = no_config
         print(f"{level} " + "\n       ".join(lines))
         return level != _FAIL
+    _print_start_folder_data(settings)
     return True
+
+
+def _print_start_folder_data(settings: "Settings") -> None:
+    """Say what happens to data that an earlier version left in the start folder.
+
+    With a config file that didn't name the folders, versions before 2.0.0a2 kept them
+    wherever Quietpost was started (see defaults_folder).
+    """
+    import yaml
+
+    from quietpost.config.settings import (
+        _resolve_config_path,
+        defaults_folder,
+        holds_data,
+        unset_folders,
+    )
+
+    config, start = _resolve_config_path(), Path.cwd()
+    if config is None or config.parent.resolve() == start.resolve():
+        return
+    unset = unset_folders(config)
+    memory, workspace = settings.db_path.parent, settings.allowed_root
+    if "db_path" in unset and holds_data(start):
+        if defaults_folder(config) == start:
+            print(f"{_WARN} {config} doesn't say where memory goes, and there is memory in this")
+            print(f"       folder from an earlier version, so it is used: {memory}")
+            print("       Started in another folder, Quietpost would begin a new one next to the config")
+            print("       file. To keep this one everywhere, add these lines to the config file:")
+            names = ("db_path", "chroma_path", "allowed_root")
+            lines = yaml.safe_dump(
+                {name: str(getattr(settings, name)) for name in names},
+                sort_keys=False, allow_unicode=True, width=10_000,
+            )  # fmt: skip
+            print("         " + "\n         ".join(lines.splitlines()))
+        else:
+            print(f"{_WARN} This folder has memory from an earlier version, which isn't used. Memory is in")
+            print(f"       {memory}, next to the config file. To use the one here")
+            print("       instead, set db_path and chroma_path in the config file.")
+    old = start / workspace.name
+    if "allowed_root" in unset and workspace != old and not workspace.exists() and _has_files(old):
+        print(f"{_WARN} The workspace is now {workspace}, next to the config file.")
+        print(f"       An earlier version used {old}. Its files are still there.")
+
+
+def _has_files(folder: Path) -> bool:
+    return folder.is_dir() and any(folder.iterdir())
 
 
 def run_server(
@@ -315,6 +362,8 @@ def doctor(online: bool = False) -> int:
         print(f"{level} " + "\n       ".join(lines))
         if level == _FAIL:
             failures += 1
+    else:
+        _print_start_folder_data(settings)
 
     from quietpost.api.server import missing_model_fix, missing_models, start_server_fix
     from quietpost.models.endpoints import model_refusal

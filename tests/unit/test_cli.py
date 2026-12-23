@@ -432,3 +432,122 @@ def test_doctor_says_how_to_start_ollama_when_nothing_answers(
     out = capsys.readouterr().out
     assert "[FAIL] Ollama not reachable at http://localhost:11434" in out
     assert "Fix: Start Ollama (`ollama serve` or the Ollama app)." in out
+
+
+# --- Data that an earlier version left in the start folder ------------------------------
+
+
+@pytest.fixture
+def start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A start folder below an empty config file, and a model server that answers."""
+    _fresh_start(monkeypatch)
+    _doctor_stays_offline(monkeypatch)
+    _no_server(monkeypatch)
+    route_ollama(monkeypatch, factory, FakeOllama({"qwen2.5:7b": None}).transport())
+    (tmp_path / "quietpost.yaml").write_text("", encoding="utf-8")
+    folder = tmp_path / "it's a sub folder"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def _memory(folder: Path) -> Path:
+    (folder / ".quietpost").mkdir(parents=True)
+    (folder / ".quietpost" / "quietpost.db").write_bytes(b"x")
+    return folder / ".quietpost"
+
+
+def test_serve_uses_the_same_folders_wherever_it_is_started(
+    start: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from quietpost.config import get_settings
+
+    used = []
+
+    def run(*_: object, **__: object) -> None:
+        settings = get_settings()
+        used.append((settings.db_path, settings.chroma_path, settings.allowed_root))
+        # What the server makes as it starts.
+        settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+        settings.db_path.write_bytes(b"x")
+        settings.allowed_root.mkdir(exist_ok=True)
+
+    monkeypatch.setattr("uvicorn.run", run)
+    for folder in (start, tmp_path, start):
+        monkeypatch.chdir(folder)
+        get_settings.cache_clear()
+        assert cli.main(["serve", "--port", "8019"]) == 0
+    data = tmp_path / ".quietpost"
+    assert used == [(data / "quietpost.db", data / "chroma", tmp_path / "workspace")] * 3
+    assert list(start.iterdir()) == []
+    assert "[warn]" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", [["serve", "--port", "8019"], ["doctor"]])
+def test_memory_in_the_start_folder_is_used_and_named(
+    start: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    from quietpost.config import get_settings
+
+    memory = _memory(start)
+    cli.main(command)
+    out = capsys.readouterr().out
+    assert f"so it is used: {memory}\n" in out
+    # The lines it suggests, put into the config file, give the same folders from anywhere.
+    lines = [line.strip() for line in out.splitlines() if line.startswith("         ")]
+    assert [line.partition(":")[0] for line in lines] == ["db_path", "chroma_path", "allowed_root"]
+    (tmp_path / "quietpost.yaml").write_text("\n".join(lines), encoding="utf-8")
+    get_settings.cache_clear()
+    settings = get_settings()
+    assert (settings.db_path, settings.allowed_root) == (memory / "quietpost.db", start / "workspace")
+    cli.main(command)
+    assert "earlier version" not in capsys.readouterr().out
+
+
+def test_memory_that_is_no_longer_used_is_named(
+    start: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from quietpost.config import get_settings
+
+    _memory(start)
+    used = _memory(tmp_path)
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    out = capsys.readouterr().out
+    assert "This folder has memory from an earlier version, which isn't used." in out
+    assert f"{used}, next to the config file" in out
+    # Not from the config's own folder, and not when a config line or a variable decides.
+    monkeypatch.chdir(tmp_path)
+    get_settings.cache_clear()
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    assert "earlier version" not in capsys.readouterr().out
+    monkeypatch.chdir(start)
+    monkeypatch.setenv("QUIETPOST_DB_PATH", str(tmp_path / "other" / "quietpost.db"))
+    get_settings.cache_clear()
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    assert "earlier version" not in capsys.readouterr().out
+
+
+def test_a_workspace_that_moved_is_named_once(
+    start: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from quietpost.config import get_settings
+
+    (start / "workspace").mkdir()
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    assert "workspace" not in capsys.readouterr().out  # an empty one holds nothing to miss
+    (start / "workspace" / "notes.md").write_text("mine", encoding="utf-8")
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    out = capsys.readouterr().out
+    assert f"The workspace is now {tmp_path / 'workspace'}" in out
+    assert f"An earlier version used {start / 'workspace'}. Its files are still there." in out
+    # A workspace that the config names was next to the file before, too.
+    (tmp_path / "quietpost.yaml").write_text("allowed_root: ./workspace\n", encoding="utf-8")
+    get_settings.cache_clear()
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    assert "workspace is now" not in capsys.readouterr().out
+    (tmp_path / "quietpost.yaml").write_text("", encoding="utf-8")
+    get_settings.cache_clear()
+    # The server makes the folder as it starts.
+    (tmp_path / "workspace").mkdir()
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    assert "workspace" not in capsys.readouterr().out
