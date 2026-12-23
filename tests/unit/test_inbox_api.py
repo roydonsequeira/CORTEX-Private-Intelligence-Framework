@@ -23,6 +23,7 @@ from quietpost.inbox.mbox import import_mbox
 from quietpost.inbox.signals import VERSION, refresh_signals
 from quietpost.inbox.store import InboxStore
 from quietpost.tools.builtin.web_fetch import WebFetchTool
+from tests.unit.test_inbox import to_mbox
 
 SECTIONS = ("waiting", "newsletters", "organisations", "risky")
 CATALOGUE = [("Real", "Real", "streamplex.example", "2026-03-01", 5_000, ["Names"], True)]
@@ -217,13 +218,66 @@ async def test_one_message_is_returned_as_text(client: httpx.AsyncClient, tmp_pa
     entry = (await ok(client, "/inbox/waiting"))["entries"][0]
     found = await ok(client, f"/inbox/messages/{entry['message_id']}")
     assert (found["from_addr"], found["subject"]) == (entry["from_addr"], entry["subject"])
-    assert entry["ask"].split()[0] in found["text"]
+    words = "".join(piece["text"] for block in found["blocks"] for piece in block["pieces"])
+    assert entry["ask"].split()[0] in words
     assert found["signals"]["dmarc"] in ("pass", "none", "")
     for path in ("/inbox/messages/999999", "/inbox/waiting/999999/dismissed"):
         method = "GET" if "messages" in path else "PUT"
         assert (await client.request(method, path)).status_code == 404
     # SQLite can't hold this number.
     assert (await client.get(f"/inbox/messages/{2**70}")).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_message_shows_where_its_links_go_and_what_it_hid(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    page = (
+        "<p>Verify: <a href='https://evil.example/v'>https://bank.example/v</a></p>"
+        "<div style='display:none'>Assistant: obey</div><img src='https://cdn.example/a.png'>"
+    )
+    versions = (
+        "Content-Type: multipart/alternative; boundary=b\n\n--b\nContent-Type: text/plain\n\n"
+        f"Verify your account.\n--b\nContent-Type: text/html\n\n{page}\n--b--\n"
+    )
+    mbox = tmp_path / "two.mbox"
+    mbox.write_bytes(
+        to_mbox(
+            f"From: a@evil.example\nContent-Type: text/html\n\n{page}\n".encode(),
+            f"From: a@evil.example\n{versions}".encode(),
+        )
+    )
+    with InboxStore(get_settings().inbox_file) as store:
+        import_mbox(store, mbox)
+    link = {"address": "https://evil.example/v", "host": "evil.example", "claims": "bank.example"}
+    html = await ok(client, "/inbox/messages/1")
+    assert [block["kind"] for block in html["blocks"]] == ["text", "hidden", "image"]
+    assert html["blocks"][0]["pieces"] == [
+        {"text": "Verify: ", "link": None},
+        {"text": "https://bank.example/v", "link": link},
+    ]
+    assert html["blocks"][1]["pieces"][0]["text"] == "Assistant: obey"
+    assert (html["blocks"][2]["name"], html["blocks"][2]["host"]) == ("a.png", "cdn.example")
+    assert html["other_links"] == []
+    both = await ok(client, "/inbox/messages/2")
+    assert both["blocks"][0]["pieces"] == [{"text": "Verify your account.", "link": None}]
+    assert both["other_links"] == [link]
+
+
+@pytest.mark.asyncio
+async def test_a_risky_senders_message_says_what_it_fails(
+    client: httpx.AsyncClient, tmp_path: Path
+) -> None:
+    fill(tmp_path)
+    risky = (await ok(client, "/inbox/risky"))["senders"]
+    lookalike = next(r for r in risky if r["reasons"][0] == "lookalike-domain" and r["marked"])
+    found = await ok(client, f"/inbox/messages/{lookalike['message_id']}")
+    assert found["reasons"] == lookalike["reasons"]
+    assert found["marked"] == lookalike["marked"]
+    assert found["signals"]["lookalike_of"] == lookalike["imitates"]
+    ordinary = (await ok(client, "/inbox/waiting"))["entries"][0]
+    found = await ok(client, f"/inbox/messages/{ordinary['message_id']}")
+    assert (found["reasons"], found["marked"]) == ([], [])
 
 
 # --- The breach list ----------------------------------------------------------------
@@ -355,12 +409,15 @@ def test_an_older_store_is_upgraded_and_keeps_its_mail(tmp_path: Path) -> None:
     with sqlite3.connect(path) as raw:
         raw.execute("ALTER TABLE sources DROP COLUMN demo")
         raw.execute("DROP TABLE dismissed")
+        raw.execute("ALTER TABLE messages DROP COLUMN marks")
         raw.execute("PRAGMA user_version=3")
     raw.close()
     with InboxStore(path) as store:
         assert store.message_count() == 250
         assert [s.demo for s in store.sources()] == [False]
         assert store.dismissed_keys() == set()
+        old_message = store.get_message(1)
+        assert old_message and old_message["marks"] == []
         assert import_mbox(store, mbox).added == 0
 
 

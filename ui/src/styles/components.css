@@ -8,6 +8,8 @@
   .mono {
     font-family: var(--ui-mono);
     font-size: 0.9375em;
+    /* A long domain breaks rather than widen what holds it. */
+    overflow-wrap: break-word;
   }
 
   .num {
@@ -299,6 +301,35 @@
       grid-column: auto;
     }
   }
+  .row-end > .cell-note {
+    margin-top: var(--s-2);
+    text-align: end;
+  }
+  @media (width >= 40rem) {
+    .row-end {
+      display: grid;
+      justify-items: end;
+    }
+    .rows-waiting .row {
+      grid-template-columns: minmax(0, 1fr) 9rem 6.5rem;
+    }
+    .rows-waiting .row-end {
+      gap: var(--s-2);
+    }
+    .rows-risky .row {
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 6.5rem;
+    }
+  }
+  @media (width < 40rem) {
+    .rows-waiting .row-end {
+      display: flex;
+      align-items: center;
+      gap: var(--s-2);
+    }
+    .rows-waiting .row {
+      align-items: start;
+    }
+  }
   /* The band beside text someone else wrote. */
   .from {
     position: relative;
@@ -340,6 +371,20 @@
     font-size: var(--fs-outside);
     line-height: var(--lh-outside);
   }
+  /* A sentence from the email. The marks around it are the reader's cue that it is quoted. */
+  .quote {
+    margin-top: var(--s-1);
+    color: var(--ink-2);
+    font-family: var(--ui-serif);
+    font-size: var(--fs-outside);
+    line-height: var(--lh-outside);
+  }
+  .quote::before {
+    content: open-quote;
+  }
+  .quote::after {
+    content: close-quote;
+  }
   .cell {
     padding-top: 0.125rem;
     font-variant-numeric: tabular-nums;
@@ -363,6 +408,9 @@
     color: var(--red);
     font-size: var(--fs-small);
     line-height: var(--lh-small);
+  }
+  .reason > span {
+    min-width: 0;
   }
   .reason .icon {
     width: 16px;
@@ -429,7 +477,7 @@
   }
   @media (width >= 40rem) {
     /* Room between an amount and the postmark column. */
-    .data-table td.amount {
+    .data-table :is(th, td).amount {
       padding-inline-end: var(--s-7);
     }
   }
@@ -506,6 +554,10 @@
   }
   .notice[data-tone="error"] > .icon {
     color: var(--red);
+  }
+  /* A command or an address breaks where it has to, so it never widens the page. */
+  .notice-text .mono {
+    overflow-wrap: anywhere;
   }
   .notice-text > * + * {
     margin-top: var(--s-2);
@@ -671,6 +723,41 @@
     line-height: 1.5rem;
     vertical-align: 1px;
   }
+  button.real-host {
+    position: relative;
+    text-align: start;
+    touch-action: manipulation;
+    transition: background-color var(--t-hover) ease;
+  }
+  /* Room for a finger around a mark that stands in a line of text. */
+  button.real-host::after {
+    content: "";
+    position: absolute;
+    inset: -0.25rem 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button.real-host:hover {
+      background: var(--hover);
+    }
+  }
+  .whole-address {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: var(--s-2) 0;
+    padding: var(--s-1) var(--s-1) var(--s-1) var(--s-3);
+    border: 1px dashed var(--edge);
+    border-radius: 4px;
+  }
+  .whole-address-text {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
   .real-host .icon {
     width: 14px;
     height: 14px;
@@ -701,11 +788,38 @@
     width: 16px;
     height: 16px;
   }
+  .removed-name {
+    min-width: 0;
+  }
+  .removed-images {
+    display: grid;
+    gap: var(--s-2);
+  }
+  /* Newsletters hide a preview line, so hidden text is red only as part of a warning. */
   .hidden-text {
     padding: var(--s-3) var(--s-4);
-    border: 1.5px dashed var(--red);
+    border: 1.5px dashed var(--edge);
     border-radius: 4px;
+    color: var(--ink-2);
+  }
+  .hidden-text.flagged {
+    border-color: var(--red);
     background: var(--red-wash);
+    color: inherit;
+  }
+  .attached {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .attached-name {
+    font-family: var(--ui-serif);
+    font-size: var(--fs-outside);
+    overflow-wrap: anywhere;
+  }
+  .attached-size {
+    color: var(--ink-2);
+    font-size: var(--fs-small);
   }
   .hidden-text.flagged::before {
     top: -1.5px;
@@ -1133,6 +1247,10 @@
       scroll-padding-bottom: var(--s-4);
     }
   }
+  .status-lines {
+    display: grid;
+    gap: var(--s-4);
+  }
   .model-line {
     display: grid;
     gap: var(--s-1);
@@ -1160,7 +1278,7 @@
     padding-top: var(--s-4);
     border-top: 1px solid var(--rule);
   }
-  .sheet .model-line {
+  .sheet .status-lines {
     margin-top: var(--s-6);
   }
   /* Only once there are two inbox pages to switch between. */
@@ -1199,6 +1317,7 @@
     box-shadow: inset 0 2px 0 var(--ink);
   }
   .shell:has(> .bottombar) {
+    --toast-offset: var(--bottombar-h);
     padding-bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
   }
   @media (width >= 64rem) {
@@ -1211,6 +1330,7 @@
       display: none;
     }
     .shell:has(> .bottombar) {
+      --toast-offset: 0px;
       padding-bottom: 0;
     }
     .rail {
@@ -1241,7 +1361,7 @@
   }
   /* Focus lands on these only by script: the skip link and a page change. */
   .page:focus,
-  .page h1:focus {
+  .page :is(h1, h2):focus {
     outline: none;
   }
   .page-head {
@@ -1273,6 +1393,134 @@
       padding: var(--s-8) var(--s-7) var(--s-8);
     }
   }
+  /* ---------- Audit ---------- */
+  .audit-page > .lead {
+    /* Its last lines arrive with the last parts, so their room is there from the start. */
+    min-height: calc(3 * var(--lh-lead));
+    margin-top: var(--s-6);
+  }
+  .audit-page > .notice {
+    margin-top: var(--s-6);
+  }
+  .page-section > .rows,
+  .subsection > .rows {
+    margin-top: var(--s-5);
+  }
+  .page-section .show-all {
+    margin-top: var(--s-3);
+  }
+  .subsection {
+    margin-top: var(--s-6);
+  }
+  .subsection > .data-table {
+    margin-top: var(--s-4);
+  }
+  .sub-title {
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+    font-weight: 650;
+  }
+  .nothing {
+    max-width: 68ch;
+    margin-top: var(--s-4);
+  }
+  /* Set as a string to check, not as a name: the domain is what was matched. */
+  .organisation {
+    font-family: var(--ui-mono);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .breaches {
+    display: grid;
+    gap: var(--s-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .breach {
+    display: flex;
+    gap: var(--s-2);
+    align-items: flex-start;
+  }
+  .breach .icon {
+    width: 18px;
+    height: 18px;
+    margin-top: 3px;
+    color: var(--red);
+  }
+  .list-source {
+    max-width: 68ch;
+    margin-top: var(--s-4);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  @media (width >= 40rem) {
+    .breach-table :is(th, td):first-child {
+      width: 30%;
+    }
+    .breach-table :is(th, td):nth-child(2) {
+      width: 21%;
+    }
+    .organisation-table :is(th, td):first-child {
+      width: 40%;
+    }
+  }
+  .reading,
+  .start {
+    display: grid;
+    gap: var(--s-4);
+    max-width: 44rem;
+  }
+  .start-steps {
+    display: grid;
+    gap: var(--s-3);
+    margin: 0;
+    padding-inline-start: var(--s-5);
+    list-style: decimal;
+  }
+  .command {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin-top: var(--s-2);
+    padding: var(--s-1) var(--s-1) var(--s-1) var(--s-4);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
+    background: var(--letter);
+  }
+  .command code {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--ui-mono);
+    font-size: 0.9375rem;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  .source-letter {
+    display: grid;
+    gap: var(--s-4);
+    margin-top: var(--s-6);
+  }
+  .other-links > ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-3);
+    margin: var(--s-3) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .other-links .real-host {
+    margin-inline-start: 0;
+  }
+  .sheet .disclosure {
+    margin-top: var(--s-6);
+  }
+  .disclosure .envelope {
+    margin-top: var(--s-3);
+  }
+
   .not-found {
     display: grid;
     gap: var(--s-3);

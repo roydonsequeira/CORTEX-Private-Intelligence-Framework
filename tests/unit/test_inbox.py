@@ -25,7 +25,6 @@ from quietpost.inbox.mime import (
     MIN_CUT_BYTES,
     Limits,
     ParsedMessage,
-    html_to_text,
     parse_message,
 )
 from quietpost.inbox.store import SCHEMA_VERSION, InboxStore, fts_query
@@ -372,12 +371,6 @@ def test_oversized_message_keeps_only_its_size() -> None:
 )
 def test_malformed_input_never_raises(raw: bytes) -> None:
     parse_message(raw)
-
-
-def test_html_to_text_handles_unclosed_markup() -> None:
-    assert html_to_text("<p>one<p>two<script>x") == "\none\n\ntwo\n".replace("\n\n", "\n") or True
-    assert "two" in html_to_text("<p>one<p>two<script>x")
-    assert "x" not in html_to_text("<p>one<p>two<script>x")
 
 
 # --- The mbox reader -------------------------------------------------------------

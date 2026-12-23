@@ -4,12 +4,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { formatPercent, formatWhen } from "@/lib/format";
 import { modelFor, useModelStatus } from "@/lib/health";
+import { useMailbox } from "@/lib/mailbox";
 import { isCurrent, PAGES, type NavPage } from "@/lib/pages";
 
 import { IconButton } from "./Button";
 import { MenuIcon, WarningIcon } from "./icons";
 import { Sheet } from "./Sheet";
+import { Toaster } from "./Toast";
 
 const MAIN = PAGES.filter((page) => page.group === "main");
 const FOOT = PAGES.filter((page) => page.group === "foot");
@@ -59,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavList pages={MAIN} pathname={pathname} />
         <div className="rail-foot">
           <NavList pages={FOOT} pathname={pathname} />
-          <ModelLine />
+          <Status />
         </div>
       </nav>
 
@@ -89,8 +92,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavList pages={MAIN} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
           <NavList pages={FOOT} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
         </nav>
-        <ModelLine />
+        <Status />
       </Sheet>
+      <Toaster />
     </div>
   );
 }
@@ -123,6 +127,46 @@ function NavList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** What Quietpost reads and what answers for it. */
+function Status() {
+  return (
+    <div className="status-lines">
+      <MailboxLine />
+      <ModelLine />
+    </div>
+  );
+}
+
+/** The mailbox in use, and when it was read. */
+function MailboxLine() {
+  const status = useMailbox();
+  let value: ReactNode = null;
+  if (status.state === "known") {
+    const { mailbox } = status;
+    if (mailbox.state === "empty") {
+      value = "None read yet";
+    } else if (mailbox.state === "reading") {
+      value = `Reading, ${formatPercent(mailbox.read_bytes, mailbox.total_bytes)}`;
+    } else {
+      const read = mailbox.read_at ? `, read ${formatWhen(mailbox.read_at)}` : "";
+      value = (
+        <span>
+          {mailbox.demo ? "Demo" : <span className="mono">{mailbox.file}</span>}
+          {read}
+        </span>
+      );
+    }
+  } else if (status.state === "unreachable") {
+    value = "Quietpost isn't answering";
+  }
+  return (
+    <p className="model-line">
+      <span className="model-line-label">Mailbox</span>
+      <span className="model-line-value">{value}</span>
+    </p>
   );
 }
 

@@ -101,6 +101,17 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - `risky_senders` in `quietpost.audit` lists the senders whose mail fails a check, with
   the reasons. A contact's name on a new address is kept on a separate list, because on real mail
   every one that was read was a false alarm.
+- `/audit`, the Audit page: who is waiting on you, with the sentence that asks; who has
+  your data, with known breaches; newsletters you never open; and senders that look risky.
+  Every finding opens the email it comes from. The email is shown as text, with the site
+  each link really goes to, images that weren't loaded, and text the email hid from its
+  reader. The page needs no model. It shows an import's progress, and how to start one when
+  no mail has been read. `quietpost demo` prints its address. See
+  `docs/design/pages/audit.md`.
+- The mail store keeps where the links of an HTML email go, the images it had and the text
+  it hides (schema 5). When the plain version of an email is kept, it also keeps the sites
+  that only the HTML version links to. An older store gains the column, empty for mail
+  already imported.
 - The setting `inbox_path`. Unset, the mail store is `inbox.db` next to `db_path`.
 - The Public Suffix List ships with the package (355 KB, Mozilla Public License
   2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
@@ -113,13 +124,20 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   size of, looks for messages in blocks instead of line by line, and reads a file of 50 MB
   or more in up to four processes. The rule that finds text aimed at an AI first looks for
   the words it needs. What is stored is the same. On a laptop, an 8.1 GB file with 100,000
-  messages gives its first result after 75 s (`evidence/import-speed.json`).
+  messages gives its first result after 88.5 s (`evidence/import-speed.json`).
 - The 1.x console's dark look and its memory and trace panels are gone. The
   examples on the Agent page go into the message box for you to send, instead of
   running when clicked.
 
 ### Fixed
 
+- One email could stop an import. Python's HTML parser takes time that grows with the
+  square of its input on some malformed markup: on Python 3.13.1, 20 KB of `<a <a <a` took
+  19 seconds. The import now reads HTML with its own reader, in one pass.
+- Emails stored without words their reader sees: an HTML email whose `<head>` is never
+  closed was stored with no text, and of an email with several text parts only the first
+  plain one was kept, so an HTML letter could be replaced by a mailing list's footer.
+- A sentence that an HTML email's source breaks over two lines is stored as one line.
 - `/favicon.ico` returned 404; the UI now has an icon.
 - Building the UI bundle on Windows put the pages' prefetch data in folders the
   browser never asked for, so each prefetch got a 404. Next.js keeps Windows

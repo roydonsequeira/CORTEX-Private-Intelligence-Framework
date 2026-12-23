@@ -1,3 +1,4 @@
+import type { BreachList, MailMessage, Mailbox, Newsletters, Organisations, Risky, Waiting } from "./mail";
 import type { AgentState, HealthResponse, MemorySearchResult, ToolSchema } from "./types";
 
 // NEXT_PUBLIC_CORTEX_API_URL is the name from before the rename to Quietpost.
@@ -5,6 +6,16 @@ const API_URL =
   process.env.NEXT_PUBLIC_QUIETPOST_API_URL ??
   process.env.NEXT_PUBLIC_CORTEX_API_URL ??
   "http://localhost:8000";
+
+/** An answer that isn't a success. Its message is what the API says to do, when it says. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
@@ -16,9 +27,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(text || `Request failed: ${response.status}`);
+    throw new ApiError(response.status, detailOf(text) || `Request failed: ${response.status}`);
   }
-  return (await response.json()) as T;
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+/** The API's errors are JSON with a sentence in "detail". */
+function detailOf(text: string): string {
+  try {
+    const detail: unknown = (JSON.parse(text) as { detail?: unknown }).detail;
+    return typeof detail === "string" ? detail : text;
+  } catch {
+    return text;
+  }
 }
 
 export const api = {
@@ -47,7 +68,21 @@ export const api = {
   async listSessions(): Promise<string[]> {
     const data = await request<{ sessions: string[] }>("/memory/sessions");
     return data.sessions;
-  }
+  },
+
+  mailbox: () => request<Mailbox>("/inbox"),
+  waiting: () => request<Waiting>("/inbox/waiting"),
+  newsletters: () => request<Newsletters>("/inbox/newsletters"),
+  organisations: () => request<Organisations>("/inbox/organisations"),
+  risky: () => request<Risky>("/inbox/risky"),
+  mailMessage: (id: number) => request<MailMessage>(`/inbox/messages/${id}`),
+
+  setDismissed(id: number, dismissed: boolean): Promise<void> {
+    return request<void>(`/inbox/waiting/${id}/dismissed`, { method: dismissed ? "PUT" : "DELETE" });
+  },
+
+  /** The one request that makes Quietpost connect to another computer. */
+  downloadBreachList: () => request<BreachList>("/inbox/breach-list", { method: "POST" })
 };
 
 export { API_URL };

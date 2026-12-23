@@ -92,10 +92,10 @@ A clone also has the first inbox commands, which aren't in 2.0.0a1. Neither need
 
 | Command | What it does |
 |---|---|
-| `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the API and the UI. It needs no config. Everything it stores is deleted when you stop it. |
+| `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the UI's Audit page, which shows each finding with the email it comes from. It needs no config. Everything it stores is deleted when you stop it. |
 | `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. |
 
-The UI has no page for the results yet. The API returns them under `/inbox`.
+After an import, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).
 
 ### Docker Compose (NVIDIA GPU)
 
@@ -343,8 +343,8 @@ Open work is tracked in [issues](https://github.com/roydonsequeira/CORTEX-Privat
 ## Further reading
 
 - [Architecture decisions](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/docs/architecture-decisions): why not LangChain, why ChromaDB, why SSE, why LATS, and for the inbox features a read-only mailbox, no tools for a model reading email, and encryption at rest.
-- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store, the signals and the audit that needs no model are built, with two commands and an API; no page shows them yet.
-- [Design note for the interface](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/ui.md): the pages, the colours, type and motion, and how text from an email is kept apart from Quietpost's own words. Not built yet.
+- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store, the signals and the audit that needs no model are built, with two commands, an API and the Audit page.
+- [Design note for the interface](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/ui.md): the pages, the colours, type and motion, and how text from an email is kept apart from Quietpost's own words. The Agent, Audit and Trust pages are built.
 - [Design note for the synthetic mailbox](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/demo-mailbox.md): a labelled year of made-up mail from a seed, for the demo, the tests and the evals.
 - [Design note for the signals](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/signals.md): what plain code finds in each message, how each rule was measured, and where it fails.
 - [Design note for the audit](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md): who is waiting on you, newsletters never opened, who has your data and known breaches, worked out without a model, with the results on synthetic and real mail.

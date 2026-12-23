@@ -5,8 +5,8 @@ are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 (`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)) and the
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
 described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
-them, and the API serves the results. No page shows them yet; the rest isn't
-built.
+them, the API serves the results, and the [Audit page](pages/audit.md) shows
+them. The rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -39,7 +39,8 @@ go into Chroma.
 | Data | Why it's kept |
 |---|---|
 | One row per message: where it came from (the `.mbox` file and byte offset, or the IMAP folder, its UIDVALIDITY and the UID), the Message-ID, thread, date, sender, recipients and subject, the list headers (`List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`) and `Auto-Submitted`, the `Authentication-Results` headers in order, up to 20, the size, and the names and sizes of attachments | Every analysis, and the link from each figure back to its email |
-| The message's text: the plain-text part, or the text of the HTML part with the markup removed | Search, the Reader, Ask, and showing the email |
+| The message's text: every text part in order, and of a part that comes in several versions the plain one, or the text of the HTML one with the markup removed | Search, the Reader, Ask, and showing the email |
+| Marks on that text: where a link in the HTML starts and ends, its address (cut at 300 characters), the site it goes to and the site its words name when that is another one; where an image was, with its description or file name and its site; and which text the email hides from its reader. When the plain version is kept, one link for each site that only the HTML version links to | Showing where a link goes, what wasn't loaded and what was hidden (I6) |
 | A full-text index (SQLite FTS5) over sender, subject and text | Search and Ask |
 | Sync state: for each IMAP folder its UIDVALIDITY and the highest UID read, and for each `.mbox` file its path, size and the offset reached | Resuming an import or a sync without reading everything again |
 | Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)). The audit's results aren't stored; they are worked out from these when asked for | The audit |
@@ -87,7 +88,8 @@ The proposed layout:
 
 ```
 src/quietpost/
-  inbox/       mbox.py  imap.py  mime.py  store.py  signals.py
+  inbox/       mbox.py  imap.py  mime.py  html_text.py  letter.py  store.py
+               signals.py
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
                risky.py
   reader/      reader.py  grounding.py
@@ -129,6 +131,24 @@ result with a plain reading of generated messages. On 23 Dec 2026 the parser was
 also compared with the one before it, on 310,835 messages of the public
 collections and test mailboxes, and every stored field was the same.
 
+The HTML of an email is read by `inbox/html_text.py` and not by Python's own
+`html.parser`, for two reasons:
+
+- Time. On Python 3.13.1, 20 KB of `<a <a <a` took the standard parser 19 seconds,
+  four times as long for each doubling, so one email could stop an import. The
+  reader goes through its input once. The tests give it 28 kinds of hostile markup.
+- What it sees. A message whose `<head>` never ends was stored without its text, and
+  other malformed tags were read differently from a browser. A sender could have used
+  either to show words that Quietpost doesn't have. The reader splits text and tags as
+  the HTML standard says, and where that would take a whole browser it keeps more than
+  a browser shows, never less. On 23 Dec 2026 it was compared with Chromium's parser on
+  12,000 pieces of made-up markup. It missed no words: in one piece it lacked a stray end
+  tag that Chromium shows as text, and inside `<xmp>` it decodes `&amp;`, which Chromium
+  doesn't.
+
+It recognises text hidden by an element's own `style` or `hidden` attribute. Text hidden
+by a style sheet, by its colour or by its size isn't marked, though it is kept.
+
 ## The rules
 
 | Rule | Where it's enforced | How it's tested |
@@ -138,7 +158,7 @@ collections and test mailboxes, and every stored field was the same.
 | I3. Models run on this machine or the local network. | Built: see THREAT_MODEL.md. | |
 | I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and the IMAP connection | A test that fails on any other host, and an `.mbox` audit with networking blocked. |
 | I5. Every number, date and name the Reader returns appears in its email, or it is dropped. | `reader/grounding.py` | A mocked model that returns invented values, and property tests on how amounts and dates are normalised. |
-| I6. Text from an email is shown as quoted sender content, never in Quietpost's own voice. It loads nothing remote, and links show their real domain. | The UI's components and its Content-Security-Policy | Browser checks, and the existing test of the policy. |
+| I6. Text from an email is shown as quoted sender content, never in Quietpost's own voice. It loads nothing remote, and links show their real domain. | `inbox/html_text.py`, `inbox/letter.py`, the UI's envelope and its Content-Security-Policy. Built for the Audit page. | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, browser checks, and the existing test of the policy. |
 | I7. Memory learns only from your own words, so email text never becomes a fact about you. | `memory/semantic.py`, built for chat | The existing tests, plus fixtures made of email text. |
 | I8. Anything that goes out or can't be undone needs your click, and the approval shows exactly what will happen: the URL to be opened, or the request to be saved. | `trust/approvals.py` | Tests that no action runs without an approval record. |
 | I9. Tools reach only the workspace, and generated code runs in the sandbox. | Built: see THREAT_MODEL.md. | |

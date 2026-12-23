@@ -13,9 +13,11 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from os.path import commonprefix
 from typing import Any
 
 from quietpost.audit.waiting import usable_date
+from quietpost.domains import registrable_domain
 from quietpost.inbox.store import InboxStore
 
 # What a message can fail, the most telling first.
@@ -45,12 +47,20 @@ class RiskySender:
     message_id: int  # the row id of the newest flagged message
 
     @property
+    def marked(self) -> list[tuple[int, int]]:
+        """The characters of the address that make it look like the other one."""
+        if "lookalike-domain" not in self.reasons:
+            return []
+        return lookalike_characters(self.from_addr, self.imitates)
+
+    @property
     def only_new_address(self) -> bool:
         """Whether a known name on a new address is all there is to say."""
         return self.reasons == ("copied-name",)
 
 
-def _reasons(signals: dict[str, Any]) -> set[str]:
+def risk_reasons(signals: dict[str, Any]) -> tuple[str, ...]:
+    """What one message fails, of REASONS and in that order."""
     lookalike = set(signals["lookalike_reasons"])
     checks = {
         "lookalike-domain": bool(lookalike & _LOOKALIKE),
@@ -60,7 +70,33 @@ def _reasons(signals: dict[str, Any]) -> set[str]:
         "ai-text": bool(signals["ai_text"]),
         "copied-name": "display-name" in lookalike,
     }
-    return {reason for reason, failed in checks.items() if failed}
+    return tuple(reason for reason in REASONS if checks[reason])
+
+
+def lookalike_characters(address: str, imitates: str) -> list[tuple[int, int]]:
+    """Which characters of `address` make its domain look like another: [start, end)
+    ranges. Of a name in another script, the whole xn-- part."""
+    whole = address.rpartition("@")[2]
+    domain = registrable_domain(whole)
+    if not whole.lower().endswith(domain):
+        return []
+    begin = len(address) - len(domain)
+    name = domain.partition(".")[0]
+    if name.startswith("xn--"):
+        return [(begin, begin + len(name))]
+    other = registrable_domain(imitates.rpartition("@")[2])
+    if not other or other == domain:
+        return []
+    if len(domain) == len(other):
+        differ = [i for i, pair in enumerate(zip(domain, other, strict=True)) if len(set(pair)) > 1]
+        return [(begin + i, begin + i + 1) for i in differ]
+    # One has a character more. Where the shorter one lacks it, its neighbours are marked.
+    head = len(commonprefix([domain, other]))
+    tail = min(len(commonprefix([domain[::-1], other[::-1]])), min(len(domain), len(other)) - head)
+    start, end = head, len(domain) - tail
+    if start == end:
+        start, end = max(0, start - 1), min(len(domain), end + 1)
+    return [(begin + start, begin + end)]
 
 
 def risky_senders(store: InboxStore, now: datetime | None = None) -> list[RiskySender]:
@@ -72,13 +108,13 @@ def risky_senders(store: InboxStore, now: datetime | None = None) -> list[RiskyS
     reasons: dict[str, set[str]] = defaultdict(set)
     imitates: dict[str, str] = {}
     for row, s in zip(store.iter_messages(columns), store.iter_signals(), strict=True):
-        found = _reasons(s)
+        found = risk_reasons(s)
         if not found or _OUTSIDE_INBOX & set(row["gm_labels"]):
             continue
         address = row["from_addr"]
         when = usable_date(row["date"], now)
         flagged[address].append((when.isoformat() if when else "", row["id"], row))
-        reasons[address] |= found
+        reasons[address].update(found)
         if s["lookalike_of"]:
             imitates[address] = s["lookalike_of"]
     results = []

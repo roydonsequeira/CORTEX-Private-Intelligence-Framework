@@ -14,24 +14,24 @@
   "file_bytes": 8143011372,
   "in_large_files_bytes": 6024593950,
   "seconds": {
-   "import": 48.4,
-   "signals": 22.2,
+   "import": 60.4,
+   "signals": 23.4,
    "waiting": 4.7,
    "newsletters": 1.9,
    "organisations": 2.5,
-   "risky": 1.5
+   "risky": 1.6
   },
-  "first_result_seconds": 75.3,
-  "whole_audit_seconds": 81.2,
-  "peak_memory_mb": 399,
+  "first_result_seconds": 88.5,
+  "whole_audit_seconds": 94.5,
+  "peak_memory_mb": 400,
   "workers": 4,
   "peak_memory_of_each_worker_mb": [
-   131,
-   131,
-   131,
-   131
+   133,
+   133,
+   133,
+   134
   ],
-  "store_mb": 577,
+  "store_mb": 742,
   "mean_text_chars": 3912,
   "found": {
    "imported": 100002,
