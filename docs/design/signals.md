@@ -1,8 +1,9 @@
 # Design note: the signals
 
 Status: built, 7 Dec 2026, in `src/quietpost/inbox/signals.py`, and corrected on
-22 Dec after a first measurement on real mail (version 2 of the rules). Nothing in
-the app calls it yet; the audit will.
+22 Dec after a first measurement on real mail (version 2 of the rules). Version 3,
+23 Dec, takes registrable domains from the Public Suffix List. The audit
+([audit.md](audit.md)) builds on it; no command or page calls either yet.
 
 The signals are what plain code can tell about each stored message, with no
 model and no network: who sent it, whether the owner replied, what the receiving
@@ -161,7 +162,7 @@ signals and checks them against the labels ([demo-mailbox.md](demo-mailbox.md));
 `evidence/signals.json` holds the result. The rules were developed on seed 1.
 The report seeds are 2 to 11 at 400 messages each, and seed 12 at 20,000.
 
-Measured on 22 Dec 2026 with version 2 (Windows 11, Python 3.13.1); counts in
+Measured on 22 Dec 2026 with version 3 (Windows 11, Python 3.13.1); counts in
 brackets, which are the same as version 1's on 7 Dec:
 
 | Signal | Seeds 2 to 11, 4,000 messages: precision, recall | Seed 12, 20,000 messages: precision, recall |
@@ -181,7 +182,7 @@ brackets, which are the same as version 1's on 7 Dec:
 SPF, DKIM and DMARC match the labels on every received message (3,699 and
 18,566), and every flagged lookalike and copied name names the domain or
 contact it imitates. In the run that wrote the file, computing the signals took
-0.092 to 0.11 s per 400-message mailbox and 4.9 s for 20,000 messages, after an
+0.10 to 0.20 s per 400-message mailbox and 5.9 s for 20,000 messages, after an
 import of about 13 s.
 
 The misses:
@@ -323,11 +324,9 @@ Its sample is the first round's; no rule was tuned on it.
   is a sign of trust.
 - Nothing above measures recall for account emails, purchases, lookalikes or text
   aimed at an AI on real mail: they are too rare in a random sample.
-- Registrable domains come from an approximation of the Public Suffix List:
-  the last two labels, or three under a two-letter country code with a common
-  second level such as `co.uk` or `com.au`. Private suffixes such as `github.io`
-  aren't in it, so two sites under one of them compare as one domain. The
-  footprint in the audit needs the real list.
+- Registrable domains come from the Public Suffix List that shipped with the
+  release, so a suffix added since then isn't known. Versions 1 and 2 used an
+  approximation; the real list changed no count above on the public collections.
 - A lookalike domain that has sent more authenticated mail than the real one is
   taken as the real one, so the real domain is flagged instead. Two real domains
   one letter apart flag the weaker one: the 20,000-message mailbox has one such

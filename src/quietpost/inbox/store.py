@@ -18,7 +18,7 @@ from typing import Any
 
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -110,7 +110,27 @@ CREATE TABLE IF NOT EXISTS signals (
   account TEXT NOT NULL,
   ai_text TEXT NOT NULL
 );
+
+-- The public breach catalogue (audit/breaches.py), as it was last downloaded: only the
+-- entries that name a site, and only the columns the audit shows.
+CREATE TABLE IF NOT EXISTS breach_catalogue (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  downloaded_at TEXT NOT NULL,
+  entries INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS breaches (
+  name TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  breached TEXT NOT NULL,
+  accounts INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  verified INTEGER NOT NULL
+);
 """
+
+# One stored breach: name, title, domain, breached, accounts, data, verified.
+BreachRow = tuple[str, str, str, str, int, list[str], bool]
 
 
 @dataclass(frozen=True)
@@ -412,14 +432,59 @@ class InboxStore:
         row = self._db.execute(
             "SELECT * FROM signals WHERE message_id = ?", (message_id,)
         ).fetchone()
-        if row is None:
-            return None
-        found = dict(row)
-        for name in _SIGNAL_LISTS:
-            found[name] = json.loads(found[name])
-        if found["replied"] is not None:
-            found["replied"] = bool(found["replied"])
-        return found
+        return None if row is None else _signals(row)
+
+    def iter_signals(self) -> Iterator[dict[str, Any]]:
+        """Every message's signals, in the order the messages were stored."""
+        cursor = self._db.execute("SELECT * FROM signals ORDER BY message_id")
+        try:
+            for row in cursor:
+                yield _signals(row)
+        finally:
+            cursor.close()
+
+    def text(self, message_id: int) -> str:
+        """One message's text, or "" when there is no such message."""
+        row = self._db.execute("SELECT text FROM messages WHERE id = ?", (message_id,)).fetchone()
+        return "" if row is None else str(row["text"])
+
+    # --- The breach catalogue -------------------------------------------------
+
+    def replace_catalogue(self, entries: int, rows: Iterable[BreachRow]) -> None:
+        """Replace the stored breach catalogue, in one transaction. Commits."""
+        with self._db:
+            self._db.execute("DELETE FROM breaches")
+            self._db.executemany(
+                "INSERT INTO breaches (name, title, domain, breached, accounts, data, verified) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ((*row[:5], _json(row[5]), int(row[6])) for row in rows),
+            )
+            self._db.execute(
+                "INSERT OR REPLACE INTO breach_catalogue (id, downloaded_at, entries) "
+                "VALUES (1, ?, ?)",
+                (_now(), entries),
+            )
+
+    def catalogue_info(self) -> dict[str, Any] | None:
+        """When the catalogue was downloaded and how many entries it had, or None."""
+        row = self._db.execute("SELECT downloaded_at, entries FROM breach_catalogue").fetchone()
+        return None if row is None else dict(row)
+
+    def catalogue(self) -> list[BreachRow]:
+        return [
+            (
+                row["name"],
+                row["title"],
+                row["domain"],
+                row["breached"],
+                row["accounts"],
+                json.loads(row["data"]),
+                bool(row["verified"]),
+            )
+            for row in self._db.execute(
+                "SELECT name, title, domain, breached, accounts, data, verified FROM breaches"
+            )
+        ]
 
 
 _COLUMNS = frozenset(
@@ -472,6 +537,15 @@ _SIGNAL_COLUMNS = (
     "ai_text",
 )
 _SIGNAL_LISTS = frozenset({"sender_reasons", "auth_warnings", "lookalike_reasons", "ai_text"})
+
+
+def _signals(row: sqlite3.Row) -> dict[str, Any]:
+    found = dict(row)
+    for name in _SIGNAL_LISTS:
+        found[name] = json.loads(found[name])
+    if found["replied"] is not None:
+        found["replied"] = bool(found["replied"])
+    return found
 
 
 def _json(value: object) -> str:

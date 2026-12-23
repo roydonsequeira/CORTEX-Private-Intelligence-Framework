@@ -365,9 +365,9 @@ def doctor(online: bool = False) -> int:
 
     if online:
         try:
-            from quietpost.tools.builtin.web_fetch import _ssl_context
+            from quietpost.network import ssl_context
 
-            httpx.get(_HTTPS_CHECK_URL, timeout=8.0, verify=_ssl_context())
+            httpx.get(_HTTPS_CHECK_URL, timeout=8.0, verify=ssl_context())
             print(f"{_OK} HTTPS works for web_fetch (connected to {_HTTPS_CHECK_URL})")
         except Exception as exc:
             print(f"{_WARN} HTTPS check against {_HTTPS_CHECK_URL} failed, so web_fetch won't work: {exc}")

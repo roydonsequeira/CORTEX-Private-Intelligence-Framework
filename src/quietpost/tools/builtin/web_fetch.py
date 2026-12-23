@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-import ssl
 import time
 from html import unescape
 from typing import Any, Literal
@@ -12,7 +11,7 @@ from urllib.parse import urljoin, urlparse
 import html2text
 import httpx
 
-from quietpost.network import is_public_address, resolve_addresses
+from quietpost.network import is_public_address, resolve_addresses, ssl_context
 from quietpost.observability.tracing import get_tracer
 from quietpost.tools.base import BaseTool, ToolResult, ToolSchema
 
@@ -74,21 +73,6 @@ async def _is_public_host(host: str) -> bool:
     return all(is_public_address(address) for address in addresses)
 
 
-def _ssl_context() -> ssl.SSLContext | bool:
-    """Verify TLS against the operating system trust store when available.
-
-    Corporate proxies and antivirus products that inspect HTTPS install their
-    root certificate in the OS store, not in certifi's bundle, so plain certifi
-    verification fails on those machines. ``truststore`` delegates to the OS.
-    """
-    try:
-        import truststore
-
-        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    except Exception:  # optional dependency or unsupported platform
-        return True
-
-
 class WebFetchTool(BaseTool):
     """Fetch and parse web pages as readable text or markdown."""
 
@@ -114,7 +98,7 @@ class WebFetchTool(BaseTool):
         self._client = client or httpx.AsyncClient(
             timeout=timeout_seconds,
             follow_redirects=False,
-            verify=_ssl_context(),
+            verify=ssl_context(),
             headers={"User-Agent": _USER_AGENT},
         )
 

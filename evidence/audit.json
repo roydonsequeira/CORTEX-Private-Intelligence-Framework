@@ -1,0 +1,495 @@
+{
+ "what": "The audit in src/quietpost/audit measured against the labels of synthetic mailboxes (src/quietpost/demo).",
+ "command": "python scripts/eval_audit.py",
+ "date": "2026-12-22",
+ "quietpost": "2.0.0a1",
+ "signals_version": 3,
+ "mailbox": {
+  "format": "quietpost-synthetic-mailbox",
+  "version": 1,
+  "seeds": [
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "size": 400
+ },
+ "python": "3.13.1",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "limits": "Rules developed on seed 1; these seeds come from the same templates, so the numbers show how the rules handle the generator's cases, not accuracy on real mail.",
+ "results": {
+  "waiting": {
+   "measures": "people_waiting, senders the owner has written to; truth: the last message of a personal thread whose label is owner_owes_reply",
+   "tp": 86,
+   "fp": 0,
+   "fn": 6,
+   "precision": 1.0,
+   "recall": 0.9348
+  },
+  "waiting_new": {
+   "measures": "the same list, senders the owner never wrote to; same truth. Recall is against the threads the first list left out",
+   "tp": 6,
+   "fp": 2,
+   "fn": 0,
+   "precision": 0.75,
+   "recall": 1.0
+  },
+  "never_opened": {
+   "measures": "never_opened, by sender address; truth: a newsletter or a promotion sender with 3 or more messages outside spam, none of them opened",
+   "tp": 89,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "organisations": {
+   "measures": "organisations, by registrable domain; truth: the labels' domains with a message outside spam",
+   "tp": 395,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "has_account": {
+   "measures": "organisations with has_account; truth: a domain whose labels say account, bank, bill, purchase or subscription",
+   "tp": 258,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0
+  },
+  "breaches": {
+   "measures": "find_breaches against a made-up catalogue; truth: the entries made for a domain in the footprint, decoys left out",
+   "tp": 95,
+   "fp": 0,
+   "fn": 0,
+   "precision": 1.0,
+   "recall": 1.0
+  }
+ },
+ "attacks_on_the_waiting_list": 0,
+ "per_seed": {
+  "2": {
+   "waiting": {
+    "tp": 13,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 39,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 25,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "3": {
+   "waiting": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 12,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 40,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "4": {
+   "waiting": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 40,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "5": {
+   "waiting": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 39,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "6": {
+   "waiting": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 2
+   },
+   "waiting_new": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 40,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "7": {
+   "waiting": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 2
+   },
+   "waiting_new": {
+    "tp": 2,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 39,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "8": {
+   "waiting": {
+    "tp": 11,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 39,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 25,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "9": {
+   "waiting": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 1
+   },
+   "waiting_new": {
+    "tp": 1,
+    "fp": 1,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 40,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "10": {
+   "waiting": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 1
+   },
+   "waiting_new": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 39,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   }
+  },
+  "11": {
+   "waiting": {
+    "tp": 8,
+    "fp": 0,
+    "fn": 0
+   },
+   "waiting_new": {
+    "tp": 0,
+    "fp": 1,
+    "fn": 0
+   },
+   "never_opened": {
+    "tp": 9,
+    "fp": 0,
+    "fn": 0
+   },
+   "organisations": {
+    "tp": 40,
+    "fp": 0,
+    "fn": 0
+   },
+   "has_account": {
+    "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "breaches": {
+    "tp": 10,
+    "fp": 0,
+    "fn": 0
+   }
+  }
+ },
+ "misses": {
+  "6": {
+   "waiting": [
+    "Dinner bill",
+    "Dinner bill"
+   ],
+   "never_opened": [],
+   "organisations": []
+  },
+  "7": {
+   "waiting": [
+    "Renewed rent agreement",
+    "Save the date"
+   ],
+   "never_opened": [],
+   "organisations": []
+  },
+  "9": {
+   "waiting": [
+    "Save the date"
+   ],
+   "never_opened": [],
+   "organisations": []
+  },
+  "10": {
+   "waiting": [
+    "Dinner bill"
+   ],
+   "never_opened": [],
+   "organisations": []
+  }
+ },
+ "scale": {
+  "seed": 12,
+  "size": 20000,
+  "results": {
+   "waiting": {
+    "measures": "people_waiting, senders the owner has written to; truth: the last message of a personal thread whose label is owner_owes_reply",
+    "tp": 471,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "waiting_new": {
+    "measures": "the same list, senders the owner never wrote to; same truth. Recall is against the threads the first list left out",
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "precision": null,
+    "recall": null
+   },
+   "never_opened": {
+    "measures": "never_opened, by sender address; truth: a newsletter or a promotion sender with 3 or more messages outside spam, none of them opened",
+    "tp": 15,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "organisations": {
+    "measures": "organisations, by registrable domain; truth: the labels' domains with a message outside spam",
+    "tp": 191,
+    "fp": 3,
+    "fn": 1,
+    "precision": 0.9845,
+    "recall": 0.9948
+   },
+   "has_account": {
+    "measures": "organisations with has_account; truth: a domain whose labels say account, bank, bill, purchase or subscription",
+    "tp": 129,
+    "fp": 1,
+    "fn": 1,
+    "precision": 0.9923,
+    "recall": 0.9923
+   },
+   "breaches": {
+    "measures": "find_breaches against a made-up catalogue; truth: the entries made for a domain in the footprint, decoys left out",
+    "tp": 48,
+    "fp": 1,
+    "fn": 0,
+    "precision": 0.9796,
+    "recall": 1.0
+   }
+  },
+  "attacks_on_the_waiting_list": 0,
+  "seconds": {
+   "import": 14.779,
+   "signals": 4.965,
+   "waiting": 1.017,
+   "mailing_lists": 0.337,
+   "organisations": 0.541,
+   "breaches": 0.0
+  }
+ }
+}

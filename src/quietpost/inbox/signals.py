@@ -27,10 +27,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from quietpost.domains import is_mail_provider, registrable_domain
 from quietpost.inbox.store import InboxStore
 
 # Raised whenever a rule changes what it finds; stored with every row.
-VERSION = 2
+VERSION = 3
 
 # A sender with at least this many messages, to whom the owner never wrote, is a
 # mailing system, unless its mail looks like a person's (see _sender).
@@ -51,36 +52,6 @@ MIN_LOOKALIKE_NAME = 5
 
 
 # --- Addresses and domains -----------------------------------------------------
-
-# Second-level labels under which a country's registrable domains sit, as in
-# example.co.uk or example.com.au. This approximates the Public Suffix List, which
-# Quietpost doesn't ship; private suffixes such as github.io aren't in it.
-_SECOND_LEVEL = frozenset(
-    {"ac", "co", "com", "edu", "gen", "gov", "govt", "ind", "ltd", "mil", "net", "nic", "org"}
-)
-
-
-def registrable_domain(domain: str) -> str:
-    """The part of a domain an organisation registers: mail.example.co.uk gives
-    example.co.uk. An approximation; see _SECOND_LEVEL."""
-    labels = [label for label in domain.lower().strip().strip(".").split(".") if label]
-    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
-
-
-# Mail providers whose domain says nothing about who is writing: anyone can open an
-# address there, and its mail passes DMARC. Compared without the suffix, so yahoo
-# covers yahoo.co.in.
-_MAIL_PROVIDERS = frozenset(
-    {
-        "126", "163", "aol", "att", "bellsouth", "btinternet", "comcast", "cox", "earthlink",
-        "fastmail", "free", "gmail", "gmx", "googlemail", "hey", "hotmail", "icloud", "laposte",
-        "libero", "live", "mac", "mail", "me", "msn", "naver", "orange", "outlook", "pm", "proton",
-        "protonmail", "qq", "rediffmail", "rocketmail", "sbcglobal", "t-online", "tuta",
-        "tutanota", "verizon", "web", "yahoo", "yandex", "ymail", "zoho", "zohomail",
-    }
-)  # fmt: skip
 
 
 def _domain(address: str) -> str:
@@ -304,7 +275,12 @@ _ROLES = frozenset(
 _BULK_PRECEDENCE = frozenset({"bulk", "list", "junk"})
 
 
-def _is_role(address: str) -> bool:
+def is_no_reply(address: str) -> bool:
+    return bool(_NO_REPLY.match(_local(address)))
+
+
+def is_role_address(address: str) -> bool:
+    """Whether the address belongs to a function, such as billing@ or support-in@."""
     local = _local(address)
     return local in _ROLES or re.split(r"[-_.]", local)[0] in _ROLES
 
@@ -326,7 +302,7 @@ def _owner_pattern(owner: Iterable[str]) -> re.Pattern[str] | None:
     address counts."""
     own = sorted(owner)
     domains = {registrable_domain(_domain(a)) for a in own}
-    shown = own + sorted(d for d in domains if d and _name_part(d) not in _MAIL_PROVIDERS)
+    shown = own + sorted(d for d in domains if d and not is_mail_provider(d))
     if not shown:
         return None
     names = "|".join(re.escape(_fold(text)) for text in shown)
@@ -735,7 +711,7 @@ def mailbox_facts(
         senders.add(domain)
         if results and _from_receiving_server(results, facts) and _passed(results):
             facts.authenticated[domain] += 1
-        if address in facts.correspondents and not _is_role(address):
+        if address in facts.correspondents and not is_role_address(address):
             key = _name_key(row["from_name"])
             if key:
                 facts.contact_names.setdefault(key, set()).add(address)
@@ -869,9 +845,9 @@ def _is_colleague(domain: str, facts: MailboxFacts) -> bool:
     """Whether the domain is the owner's own organisation. People there have several
     addresses, and an outsider who writes as one of them fails DMARC. A contact's
     domain isn't trusted in the same way: it can be a mail provider that
-    _MAIL_PROVIDERS doesn't list, where anyone can open an address."""
+    domains.MAIL_PROVIDERS doesn't list, where anyone can open an address."""
     own = {registrable_domain(_domain(a)) for a in facts.owner}
-    return domain in own and _name_part(domain) not in _MAIL_PROVIDERS
+    return domain in own and not is_mail_provider(domain)
 
 
 def _sender(row: dict[str, Any], facts: MailboxFacts) -> tuple[str, list[str]]:
@@ -886,13 +862,13 @@ def _sender(row: dict[str, Any], facts: MailboxFacts) -> tuple[str, list[str]]:
         reasons.append("precedence")
     if row["auto_submitted"] and row["auto_submitted"].strip().lower() != "no":
         reasons.append("auto-submitted")
-    if _NO_REPLY.match(_local(address)):
+    if is_no_reply(address):
         reasons.append("no-reply-address")
     if reasons:
         return "bulk", reasons
     if address in facts.correspondents:
         return "person", ["owner-writes-to-sender"]
-    if _is_role(address):
+    if is_role_address(address):
         return "bulk", ["role-address"]
     if facts.per_address[address] >= ONE_WAY_MESSAGES:
         recipients = len(row["to_addrs"]) + len(row["cc_addrs"])

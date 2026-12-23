@@ -7,3 +7,5 @@ Dockerfile text eol=lf
 # Test emails keep their exact bytes: sizes and line ends are part of what the
 # tests check, and one holds Latin-1 bytes.
 *.eml -text
+# The Public Suffix List is kept byte for byte as it was published.
+src/quietpost/data/public_suffix_list.dat -text
