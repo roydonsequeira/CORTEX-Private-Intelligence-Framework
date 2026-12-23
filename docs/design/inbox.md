@@ -4,8 +4,9 @@ Status: design, 26 Nov 2026. The `.mbox` import, the parser and the mail store
 are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 (`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)) and the
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
-described in [audit.md](audit.md)). No command or page calls them yet; the rest
-isn't built.
+described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
+them, and the API serves the results. No page shows them yet; the rest isn't
+built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -32,7 +33,8 @@ when `telemetry_enabled` is on, and aren't stored.
 ## What the inbox features will store
 
 Everything below goes into one new SQLite database, `inbox.db`, in the data
-folder, except the email chunks for Ask, which go into Chroma.
+folder (`inbox_path` puts it elsewhere), except the email chunks for Ask, which
+go into Chroma.
 
 | Data | Why it's kept |
 |---|---|
@@ -44,6 +46,7 @@ folder, except the email chunks for Ask, which go into Chroma.
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
 | The public breach catalogue's entries that name a site (name, domain, date, number of accounts, kinds of data), with the date it was downloaded | Matching breaches on this machine |
 | The network ledger: one row per outbound connection (time, host, port, purpose). Each row holds the hash of the row before it, so an edit to an earlier row shows. | The Trust page |
+| Entries you took off the list of people waiting: a hash of the message and the time | Keeping them off the list, also when a newer export is read |
 | Proposed actions that wait for your click, and what you decided | The approval queue |
 | The results of the attack drill | The Trust page |
 | Email text in chunks, with their embeddings, in a Chroma collection of its own, apart from the facts about you | Ask's retrieval |
@@ -63,9 +66,11 @@ stored.
 ## How the parts fit
 
 1. Import. `inbox/mbox.py` reads a Google Takeout `.mbox` file where it is,
-   without copying or changing it. `inbox/imap.py` syncs read-only (I2). Both
-   parse with `inbox/mime.py`, which applies the limits below, and write
-   through `inbox/store.py`.
+   without copying or changing it, and parses a large one in up to four
+   processes. `inbox/imap.py` syncs read-only (I2). Both parse with
+   `inbox/mime.py`, which applies the limits below, and write through
+   `inbox/store.py`. The store holds one mailbox: a second export of it would
+   count each email twice, so `quietpost import` asks for `--replace` first.
 2. Signals and the audit. `inbox/signals.py` and the `audit/` modules are
    plain code: people waiting on you, newsletters you never open, who has your
    data, and breach matches. They need no model.
@@ -84,11 +89,13 @@ The proposed layout:
 src/quietpost/
   inbox/       mbox.py  imap.py  mime.py  store.py  signals.py
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
+               risky.py
   reader/      reader.py  grounding.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
-  api/routes/  inbox.py  audit.py  ask.py  trust.py
+  mail_cli.py  the commands quietpost import and quietpost demo
+  api/routes/  inbox.py (the audit too)  ask.py  trust.py
 ui/src/app/    today/  audit/  ask/  trust/  settings/
 ```
 
@@ -100,8 +107,8 @@ can't skip it.
 ## Limits on hostile mail
 
 The limits are in `Limits` in `inbox/mime.py`, with the defaults below, and
-are tested with oversized and deeply nested messages. They become settings when
-the import gets a command or a page.
+are tested with oversized and deeply nested messages. They aren't settings:
+nobody has needed another value yet.
 
 - A message over 50 MB is skipped and counted, not parsed.
 - The parser stops after 20 levels of MIME nesting or 500 parts. Before it
@@ -111,6 +118,16 @@ the import gets a command or a page.
 - At most 1 MB of text is kept per message, cut on a character boundary. The
   Reader gets what fits in the model's context, and its result records when the
   text was cut.
+
+Most of a mailbox is attachments and the HTML of newsletters, and Python's email
+parser goes through both line by line. So the contents of a part of 4 KB or more are
+cut out before the message is parsed, and put back where they are read. If the
+parser then finds a cut anywhere but as the whole contents of one part, the
+message is read again without cuts. A sender therefore can't use this to show a
+mail program text that Quietpost doesn't see. A property test compares the
+result with a plain reading of generated messages. On 23 Dec 2026 the parser was
+also compared with the one before it, on 310,835 messages of the public
+collections and test mailboxes, and every stored field was the same.
 
 ## The rules
 

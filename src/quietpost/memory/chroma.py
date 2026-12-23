@@ -66,3 +66,14 @@ def get_chroma_client(path: str | Path) -> Any:
             client = chromadb.PersistentClient(path=str(resolved))
             _clients[key] = client
         return client
+
+
+def close_chroma_client(path: str | Path) -> None:
+    """Close the client for ``path``, if there is one, so its files can be deleted.
+
+    Windows doesn't delete a file that is open. Nothing may use the client afterwards.
+    """
+    with _lock:
+        client = _clients.pop(str(Path(path).resolve()).casefold(), None)
+    if client is not None:
+        client.close()

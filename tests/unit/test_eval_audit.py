@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from scripts import eval_audit
+import pytest
+from scripts import eval_audit, measure_import
 from scripts import eval_audit_public as public
 
 from quietpost.audit import waiting
 from quietpost.inbox import signals
+from quietpost.inbox.mbox import import_mbox
+from quietpost.inbox.store import InboxStore
 
 from .test_audit_waiting import ASHA, ROHAN, day
 from .test_signals import OWNER, email
@@ -65,9 +70,6 @@ def test_the_two_halves_are_fixed() -> None:
 
 
 def test_what_the_list_leaves_out(tmp_path: Path) -> None:
-    from quietpost.inbox.mbox import import_mbox
-    from quietpost.inbox.store import InboxStore
-
     messages = [
         *(email(OWNER, to=person, subject=f"Hi {person}", date=day(1)) for person in (ASHA, ROHAN)),
         email(ASHA, subject="Trip", body="Are you in?", date=day(20)),
@@ -99,7 +101,51 @@ def test_the_estimate_of_what_is_missed() -> None:
     labels |= {
         ("left_out", f"{i:064x}"): ("right" if i == 101 else "wrong", 2) for i in range(101, 151)
     }
-    document = public.report([(box, 500, items)], labels)
+    document = public.report([(box, 500, items, (1, 4))], labels)
     assert document["read"]["waiting"]["3"]["share_right"] == 0.8
     # 8 of 10 on the list are right, and 1 in 50 of the 100 left out should be on it.
     assert document["waiting_recall"]["estimate"] == 0.8
+    assert document["risky"]["new_addresses"] == {"total": 4, "in_mailboxes": 1, "most": 4}
+
+
+# --- The speed measurement ----------------------------------------------------------
+
+
+def test_the_recorded_run_is_large_enough_and_meets_its_gate() -> None:
+    result = json.loads((EVIDENCE / "import-speed.json").read_text(encoding="utf-8"))["result"]
+    assert result["messages"] >= 100_000
+    assert result["file_bytes"] > 4 * 2**30
+    assert result["mean_text_chars"] >= 3_800
+    assert result["found"]["imported"] == result["messages"]
+    assert result["found"]["problems"] == 0
+    assert result["first_result_seconds"] <= 120
+
+
+def test_the_mailbox_it_builds_is_what_it_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(measure_import, "SEED_MESSAGES", 300)
+    path = tmp_path / "mail.mbox"
+    about = measure_import.build(path, 600, 3 * 2**20)
+    with InboxStore(tmp_path / "inbox.db") as store:
+        assert import_mbox(store, path).with_problems == 0
+        rows = list(store.iter_messages(("from_addr", "to_addrs", "text", "attachments")))
+    assert len(rows) == about["messages"]
+    assert 600 <= len(rows) <= 602
+    assert sum(r["from_addr"].startswith("news@letter") for r in rows) == about["newsletters"] == 150
+    files = [r for r in rows if r["from_addr"] == "news@scanner.example"]
+    assert len(files) == about["with_a_large_file"] == 15
+    assert about["in_large_files_bytes"] > 3 * 2**20
+    letters = [len(r["text"]) for r in rows if r["from_addr"].startswith("news@letter")]
+    assert min(letters) >= measure_import.LETTER_CHARS
+    assert all(a.endswith(".example") for r in rows for a in (r["from_addr"], *r["to_addrs"]))
+    # Asked for again, it isn't built again.
+    written = path.stat().st_mtime_ns
+    assert measure_import.build(path, 600, 3 * 2**20) == about
+    assert path.stat().st_mtime_ns == written
+
+
+def test_peak_memory_is_read_for_this_process_and_another() -> None:
+    assert measure_import.peak_memory() > 10 * 2**20
+    if sys.platform != "darwin":
+        assert measure_import.peak_memory(os.getpid()) > 10 * 2**20

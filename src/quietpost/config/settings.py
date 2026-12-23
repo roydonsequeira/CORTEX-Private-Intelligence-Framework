@@ -196,6 +196,8 @@ class Settings(BaseSettings):
     warmup_on_startup: bool = True
     chroma_path: Path = Path("./.quietpost/chroma")
     db_path: Path = Path("./.quietpost/quietpost.db")
+    # The mail store. Unset: inbox.db next to db_path.
+    inbox_path: Path | None = None
     task_store: Literal["memory", "sqlite"] = "memory"
     task_db_path: Path = Path("./.quietpost/tasks.db")
     # Quietpost can run code and read/write workspace files, so the API is private by
@@ -264,10 +266,10 @@ class Settings(BaseSettings):
             raise ValueError(f"log_level must be one of {valid}, got: {v!r}")
         return upper
 
-    @field_validator("plugins_dir", mode="before")
+    @field_validator("plugins_dir", "inbox_path", mode="before")
     @classmethod
-    def _blank_plugins_dir_is_unset(cls, v: object) -> object:
-        """An empty plugins_dir means no folder: Path("") is the current folder."""
+    def _blank_path_is_unset(cls, v: object) -> object:
+        """An empty value means the setting isn't used: Path("") is the current folder."""
         return None if isinstance(v, str) and not v.strip() else v
 
     @model_validator(mode="after")
@@ -286,6 +288,12 @@ class Settings(BaseSettings):
             if value is not None and new not in self.model_fields_set:
                 setattr(self, new, value)
         return self
+
+    @property
+    def inbox_file(self) -> Path:
+        """inbox_path, or inbox.db beside the memory database, so that a config written
+        before there was a mail store keeps mail in the same data folder."""
+        return self.inbox_path or self.db_path.with_name("inbox.db")
 
     @property
     def model_url(self) -> str:

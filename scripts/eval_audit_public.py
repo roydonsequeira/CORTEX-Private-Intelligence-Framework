@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from quietpost.audit import waiting as w
 from quietpost.audit.footprint import organisations
+from quietpost.audit.risky import risky_senders
 from quietpost.audit.threads import conversations
 from quietpost.inbox import signals as sig
 from quietpost.inbox.mbox import import_mbox
@@ -106,7 +107,12 @@ def left_out(store: InboxStore, found: Iterable[w.Waiting], now: datetime) -> li
     return kept
 
 
-def _process(job: tuple[Box, str]) -> tuple[str, int, list[Item]]:
+# A mailbox's name, its messages, what the audit found, and how many senders look risky and
+# how many are known names on new addresses.
+Processed = tuple[str, int, list[Item], tuple[int, int]]
+
+
+def _process(job: tuple[Box, str]) -> Processed:
     box, work = job
     hashes = {entry.offset: entry.sha256 for entry in box.entries}
     now = datetime.now(UTC)
@@ -131,10 +137,12 @@ def _process(job: tuple[Box, str]) -> tuple[str, int, list[Item]]:
             add("left_out", row_id, _place("miss", box.name, offsets[row_id]))
         for o in organisations(store, now):
             add("organisation", o.message_id, _place("org", box.name, o.domain))
-        return box.name, store.message_count(), items
+        risky = risky_senders(store, now)
+        new_addresses = sum(r.only_new_address for r in risky)
+        return box.name, store.message_count(), items, (len(risky) - new_addresses, new_addresses)
 
 
-def process(found: list[Box], work: Path, jobs: int) -> list[tuple[str, int, list[Item]]]:
+def process(found: list[Box], work: Path, jobs: int) -> list[Processed]:
     tasks = [(box, str(work)) for box in sorted(found, key=lambda b: -len(b.entries))]
     if jobs <= 1:
         return [_process(task) for task in tasks]
@@ -179,7 +187,11 @@ def judged(items: list[Item], labels: Labels, question: str) -> dict[str, Any]:
     return rounds
 
 
-def report(processed: list[tuple[str, int, list[Item]]], labels: Labels) -> dict[str, Any]:
+def _spread(counts: list[int]) -> dict[str, int]:
+    return {"total": sum(counts), "in_mailboxes": sum(map(bool, counts)), "most": max(counts)}
+
+
+def report(processed: list[Processed], labels: Labels) -> dict[str, Any]:
     halves: dict[str, Any] = {}
     for name in ("development", "test"):
         chosen = [p for p in processed if half(p[0]) == name]
@@ -230,11 +242,18 @@ def report(processed: list[tuple[str, int, list[Item]]], labels: Labels) -> dict
         "halves": halves,
         "read": questions,
         "waiting_recall": recall,
+        "risky": {
+            "what": "How many senders the audit calls risky, and how many are a known name on a "
+            "new address, over all the mailboxes. Nobody has read these",
+            "mailboxes": len(processed),
+            "senders": _spread([p[3][0] for p in processed]),
+            "new_addresses": _spread([p[3][1] for p in processed]),
+        },
     }
 
 
 def write_review(
-    processed: list[tuple[str, int, list[Item]]], work: Path, labels: Labels, size: int
+    processed: list[Processed], work: Path, labels: Labels, size: int
 ) -> dict[str, int]:
     """Write the next `size` unread messages of each question to WORK/review-audit."""
     folder = work / "review-audit"
@@ -276,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         print(write_review(processed, args.work, labels, args.size))
         return 0
     document = report(processed, labels)
-    print(json.dumps({k: document[k] for k in ("halves", "read", "waiting_recall")}, indent=1))
+    print(json.dumps({k: document[k] for k in ("halves", "read", "waiting_recall", "risky")}, indent=1))
     if not args.no_write:
         args.out.write_text(json.dumps(document, indent=1) + "\n", encoding="utf-8")
         print(f"Wrote {args.out}", file=sys.stderr)

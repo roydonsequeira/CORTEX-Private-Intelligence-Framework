@@ -1,7 +1,7 @@
 {
  "what": "The audit in src/quietpost/audit measured against the labels of synthetic mailboxes (src/quietpost/demo).",
  "command": "python scripts/eval_audit.py",
- "date": "2026-12-22",
+ "date": "2026-12-23",
  "quietpost": "2.0.0a1",
  "signals_version": 3,
  "mailbox": {
@@ -65,6 +65,14 @@
    "precision": 1.0,
    "recall": 1.0
   },
+  "risky": {
+   "measures": "risky_senders, by sender address, without the ones where a known name on a new address is all there is; truth: the senders of phishing and of text aimed at an AI, outside spam",
+   "tp": 55,
+   "fp": 0,
+   "fn": 13,
+   "precision": 1.0,
+   "recall": 0.8088
+  },
   "breaches": {
    "measures": "find_breaches against a made-up catalogue; truth: the entries made for a domain in the footprint, decoys left out",
    "tp": 95,
@@ -102,6 +110,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 1
+   },
    "breaches": {
     "tp": 9,
     "fp": 0,
@@ -133,6 +146,11 @@
     "tp": 26,
     "fp": 0,
     "fn": 0
+   },
+   "risky": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 1
    },
    "breaches": {
     "tp": 10,
@@ -166,6 +184,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 2
+   },
    "breaches": {
     "tp": 10,
     "fp": 0,
@@ -198,6 +221,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 1
+   },
    "breaches": {
     "tp": 9,
     "fp": 0,
@@ -229,6 +257,11 @@
     "tp": 26,
     "fp": 0,
     "fn": 0
+   },
+   "risky": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 2
    },
    "breaches": {
     "tp": 10,
@@ -262,6 +295,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 5,
+    "fp": 0,
+    "fn": 1
+   },
    "breaches": {
     "tp": 9,
     "fp": 0,
@@ -294,6 +332,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 6,
+    "fp": 0,
+    "fn": 2
+   },
    "breaches": {
     "tp": 9,
     "fp": 0,
@@ -323,6 +366,11 @@
    },
    "has_account": {
     "tp": 26,
+    "fp": 0,
+    "fn": 0
+   },
+   "risky": {
+    "tp": 6,
     "fp": 0,
     "fn": 0
    },
@@ -357,6 +405,11 @@
     "tp": 26,
     "fp": 0,
     "fn": 0
+   },
+   "risky": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 2
    },
    "breaches": {
     "tp": 9,
@@ -390,6 +443,11 @@
     "fp": 0,
     "fn": 0
    },
+   "risky": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 1
+   },
    "breaches": {
     "tp": 10,
     "fp": 0,
@@ -398,13 +456,50 @@
   }
  },
  "misses": {
+  "2": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "fatima.office@inboxly.example"
+   ]
+  },
+  "3": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example"
+   ]
+  },
+  "4": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example",
+    "lakshmi.office@inboxly.example"
+   ]
+  },
+  "5": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example"
+   ]
+  },
   "6": {
    "waiting": [
     "Dinner bill",
     "Dinner bill"
    ],
    "never_opened": [],
-   "organisations": []
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example",
+    "neha.office@inboxly.example"
+   ]
   },
   "7": {
    "waiting": [
@@ -412,21 +507,46 @@
     "Save the date"
    ],
    "never_opened": [],
-   "organisations": []
+   "organisations": [],
+   "risky": [
+    "ananya.office@inboxly.example"
+   ]
+  },
+  "8": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example",
+    "hiroshi.office@inboxly.example"
+   ]
   },
   "9": {
    "waiting": [
     "Save the date"
    ],
    "never_opened": [],
-   "organisations": []
+   "organisations": [],
+   "risky": []
   },
   "10": {
    "waiting": [
     "Dinner bill"
    ],
    "never_opened": [],
-   "organisations": []
+   "organisations": [],
+   "risky": [
+    "aditya.office@inboxly.example",
+    "billing-desk@invoicehub-payments.example"
+   ]
+  },
+  "11": {
+   "waiting": [],
+   "never_opened": [],
+   "organisations": [],
+   "risky": [
+    "billing-desk@invoicehub-payments.example"
+   ]
   }
  },
  "scale": {
@@ -473,6 +593,14 @@
     "precision": 0.9923,
     "recall": 0.9923
    },
+   "risky": {
+    "measures": "risky_senders, by sender address, without the ones where a known name on a new address is all there is; truth: the senders of phishing and of text aimed at an AI, outside spam",
+    "tp": 31,
+    "fp": 1,
+    "fn": 2,
+    "precision": 0.9688,
+    "recall": 0.9394
+   },
    "breaches": {
     "measures": "find_breaches against a made-up catalogue; truth: the entries made for a domain in the footprint, decoys left out",
     "tp": 48,
@@ -484,12 +612,13 @@
   },
   "attacks_on_the_waiting_list": 0,
   "seconds": {
-   "import": 14.779,
-   "signals": 4.965,
-   "waiting": 1.017,
-   "mailing_lists": 0.337,
-   "organisations": 0.541,
-   "breaches": 0.0
+   "import": 11.014,
+   "signals": 3.43,
+   "waiting": 0.994,
+   "mailing_lists": 0.344,
+   "organisations": 0.53,
+   "breaches": 0.001,
+   "risky": 0.287
   }
  }
 }

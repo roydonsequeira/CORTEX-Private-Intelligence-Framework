@@ -19,7 +19,7 @@ from quietpost.agent.supervisor import SupervisorAgent
 from quietpost.api.middleware.auth import APIKeyMiddleware
 from quietpost.api.middleware.rate_limit import RateLimitMiddleware
 from quietpost.api.middleware.telemetry import telemetry_middleware
-from quietpost.api.routes import chat, health, memory, tasks, tools
+from quietpost.api.routes import chat, health, inbox, memory, tasks, tools
 from quietpost.api.task_store import create_task_store
 from quietpost.api.web import mount_ui
 from quietpost.config import get_settings
@@ -89,6 +89,8 @@ def create_app() -> FastAPI:
     app.include_router(memory.router)
     app.include_router(tools.router)
     app.include_router(health.router)
+    app.include_router(inbox.router)
+    app.state.audit_results = inbox.AuditResults()
     # Last, so every API route above matches first.
     mount_ui(app)
     FastAPIInstrumentor.instrument_app(app)

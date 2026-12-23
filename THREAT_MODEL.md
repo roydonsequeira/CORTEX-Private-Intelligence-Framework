@@ -2,10 +2,11 @@
 
 This file says what Quietpost protects, against what, and which code and tests
 enforce each guard. It covers 2.0.0a1, the release on PyPI from 15 Nov 2026: a
-local agent with a chat UI, tools and memory. The inbox features aren't built
-yet. Their design, and the rules they must keep, are in
-[docs/design/inbox.md](docs/design/inbox.md). A rule moves into this file when
-the code and the test that enforce it ship.
+local agent with a chat UI, tools and memory. The `main` branch can also read a
+mailbox file, and the guards for that are listed apart below. The rest of the
+inbox features aren't built yet. Their design, and the rules they must keep, are
+in [docs/design/inbox.md](docs/design/inbox.md). A rule moves into this file
+when the code and the test that enforce it are merged.
 
 To report a problem, see [SECURITY.md](SECURITY.md).
 
@@ -14,6 +15,7 @@ To report a problem, see [SECURITY.md](SECURITY.md).
 - The files in your workspace folder, the only folder the agent's tools can read
   and write.
 - Your conversations and memory, in the data folder.
+- The mail you import, in `inbox.db` in the data folder.
 - The rest of your computer: files outside the workspace, Quietpost's own code
   and plugins, and the other services on your network.
 - Your config file, which can hold an API key.
@@ -46,8 +48,26 @@ Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.git
 | No telemetry. Trace and metric export is off by default (`telemetry_enabled: false`). | `config/settings.py`, `observability/` | `tests/unit/test_config.py` |
 | Releases are built by a GitHub workflow from the tag and published through PyPI's trusted publishing, with an attestation for each file. | `.github/workflows/release.yml`, `scripts/check_dist.py` | `tests/unit/test_release_workflow.py` |
 
+## Guards for imported mail
+
+These are on `main` and not in 2.0.0a1.
+
+| Guard | Code | Tests |
+|---|---|---|
+| Only Quietpost's own pages can use the routes under `/inbox`. A request that another web page caused is refused, by its `Origin` and `Sec-Fetch-Site` headers, also from another port of this computer, which CORS allows for the rest of the API. Browsers are told not to cache the answers. | `api/routes/inbox.py` | `tests/unit/test_inbox_api.py` |
+| The agent can't read imported mail. It has no tool for it, `web_fetch` refuses addresses on this computer, and code in the sandbox has no network. The store lies outside the workspace unless you put it there. | `tools/builtin/`, `tools/sandbox.py` | `tests/unit/test_inbox_api.py`, `tests/unit/test_tools.py`, `tests/unit/test_sandbox.py` |
+| Reading mail and the audit connect to nothing. One route does, on a click: it downloads the public breach list, with nothing from the mailbox in the request. | `audit/breaches.py`, `api/routes/inbox.py` | `tests/unit/test_audit_breaches.py`, `tests/unit/test_inbox_api.py` |
+| A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited. | `inbox/mime.py`, `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py` |
+| The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
+
 ## Known gaps
 
+- Imported mail is stored as plain text. [ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)
+  relies on full-disk encryption, and the check for it and the command that
+  deletes the store aren't built yet. Until then, delete `inbox.db` in the data
+  folder by hand.
+- Any program on this computer that can call the API can read imported mail,
+  unless `api_key` is set.
 - The chat agent can read a file or a page and then call tools in the same run.
   The guards above limit what those calls can do, but nothing stops the model
   from trying what the text says. The inbox features use a different design for

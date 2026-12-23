@@ -3,7 +3,7 @@
 Status: built, 7 Dec 2026, in `src/quietpost/inbox/signals.py`, and corrected on
 22 Dec after a first measurement on real mail (version 2 of the rules). Version 3,
 23 Dec, takes registrable domains from the Public Suffix List. The audit
-([audit.md](audit.md)) builds on it; no command or page calls either yet.
+([audit.md](audit.md)) builds on it.
 
 The signals are what plain code can tell about each stored message, with no
 model and no network: who sent it, whether the owner replied, what the receiving

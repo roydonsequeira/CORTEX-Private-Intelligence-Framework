@@ -1,0 +1,45 @@
+{
+ "what": "Time from a Google Takeout file to the audit's first result, on a synthetic mailbox with large attachments.",
+ "command": "python scripts/measure_import.py WORK",
+ "date": "2026-12-23",
+ "quietpost": "2.0.0a1",
+ "python": "3.13.1",
+ "platform": "Windows-11-10.0.26300-SP0",
+ "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+ "logical_processors": 20,
+ "result": {
+  "messages": 100002,
+  "newsletters": 25000,
+  "with_a_large_file": 2500,
+  "file_bytes": 8143011372,
+  "in_large_files_bytes": 6024593950,
+  "seconds": {
+   "import": 48.4,
+   "signals": 22.2,
+   "waiting": 4.7,
+   "newsletters": 1.9,
+   "organisations": 2.5,
+   "risky": 1.5
+  },
+  "first_result_seconds": 75.3,
+  "whole_audit_seconds": 81.2,
+  "peak_memory_mb": 399,
+  "workers": 4,
+  "peak_memory_of_each_worker_mb": [
+   131,
+   131,
+   131,
+   131
+  ],
+  "store_mb": 577,
+  "mean_text_chars": 3912,
+  "found": {
+   "imported": 100002,
+   "problems": 0,
+   "waiting": 893,
+   "lists": 328,
+   "organisations": 728,
+   "risky": 121
+  }
+ }
+}

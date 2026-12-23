@@ -8,7 +8,8 @@ The limits are in `Limits`; docs/design/inbox.md gives the reasons for them.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+import secrets
+from dataclasses import dataclass, field, replace
 from datetime import UTC
 from email import policy
 from email.header import Header, decode_header, make_header
@@ -16,6 +17,7 @@ from email.message import Message
 from email.parser import BytesHeaderParser, BytesParser
 from email.utils import getaddresses, parsedate_to_datetime
 from html.parser import HTMLParser
+from itertools import islice
 
 # A header value longer than this is cut before it is decoded, so one header
 # can't make decoding slow. Real headers, References included, stay far below it.
@@ -27,6 +29,21 @@ MAX_ATTACHMENTS = 200
 MAX_FILENAME_CHARS = 255
 
 _BOUNDARY_LINE = re.compile(rb"^--\S", re.MULTILINE)
+# Where a header block ends. Matching a little late only means reading more of it.
+_BLANK_LINE = re.compile(rb"\r?\n\r?\n|\r\r")
+
+# The contents of a part at least this long are cut out before the message is parsed, and
+# put back where they are read. The standard library's parser goes line by line, and
+# nearly every line of a mailbox belongs to an attachment or to a newsletter's HTML.
+MIN_CUT_BYTES = 4 * 1024
+_MAX_PART_HEADERS = 16 * 1024
+_BASE64 = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="
+# Stands where contents were cut out. A sender can't guess it.
+_CUT = f"cut-{secrets.token_hex(16)}-"
+
+
+class _CutsDontFitError(Exception):
+    """The parser saw the message differently from the search for contents to cut."""
 
 
 @dataclass(frozen=True)
@@ -89,8 +106,11 @@ def parse_message(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
         parsed.note("size")
         return parsed
 
+    blank = _BLANK_LINE.search(raw)
     try:
-        headers = BytesHeaderParser(policy=policy.compat32).parsebytes(raw)
+        headers = BytesHeaderParser(policy=policy.compat32).parsebytes(
+            raw[: blank.end()] if blank else raw
+        )
     except Exception:
         parsed.note("headers")
         return parsed
@@ -100,15 +120,27 @@ def parse_message(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
         # Each header is read defensively; this is the backstop.
         parsed.note("headers")
 
-    # Count boundary-like lines before building the tree of a message with
-    # parts: 50 MB of tiny parts would otherwise become hundreds of thousands of
-    # objects. A message of one part is never split, whatever its lines hold.
-    if (
-        _has_parts(headers)
-        and _count_up_to(_BOUNDARY_LINE, raw, 4 * limits.max_parts) >= 4 * limits.max_parts
-    ):
+    if not _has_parts(headers):
+        # One part: what follows the headers is its contents, so there is nothing to parse.
+        try:
+            if blank and headers.get_payload():
+                # The headers ended early, at a line that isn't one.
+                headers = BytesHeaderParser(policy=policy.compat32).parsebytes(raw)
+            elif blank:
+                headers.set_payload(_as_payload(raw[blank.end() :]))
+            _read_body(headers, parsed, limits, {})
+        except Exception:
+            parsed.note("body")
+        return parsed
+
+    # Count boundary-like lines before building the tree: 50 MB of tiny parts would
+    # otherwise become hundreds of thousands of objects.
+    if _boundary_lines_reach(raw, 4 * limits.max_parts):
         parsed.note("parts")
         return parsed
+    quick = _read_with_cuts(raw, parsed, limits)
+    if quick:
+        return quick
     try:
         message = BytesParser(policy=policy.compat32).parsebytes(raw)
     except RecursionError:
@@ -118,10 +150,78 @@ def parse_message(raw: bytes, limits: Limits | None = None) -> ParsedMessage:
         parsed.note("body")
         return parsed
     try:
-        _read_body(message, parsed, limits)
+        _read_body(message, parsed, limits, {})
     except Exception:
         parsed.note("body")
     return parsed
+
+
+def _read_with_cuts(raw: bytes, parsed: ParsedMessage, limits: Limits) -> ParsedMessage | None:
+    """The message read from a shorter copy of it, or None when it has to be read whole.
+
+    The copy counts only if every cut turned out to be the whole contents of one part.
+    """
+    try:
+        shorter, cuts = _cut_contents(raw)
+        if not cuts:
+            return None
+        attempt = replace(parsed, attachments=[], problems=list(parsed.problems))
+        _read_body(BytesParser(policy=policy.compat32).parsebytes(shorter), attempt, limits, cuts)
+    except Exception:
+        return None
+    return None if cuts else attempt
+
+
+def _as_payload(contents: bytes) -> str:
+    """Contents as the standard library's parser keeps them."""
+    return contents.decode("ascii", errors="surrogateescape")
+
+
+def _cut_contents(raw: bytes) -> tuple[bytes, dict[str, bytes]]:
+    """`raw` with the contents of its long parts replaced by markers, and what stood
+    behind each marker."""
+    pieces: list[bytes] = []
+    cuts: dict[str, bytes] = {}
+    kept = 0
+    line = raw.find(b"\n--")
+    while line != -1:
+        following = raw.find(b"\n--", line + 1)
+        end = len(raw) if following == -1 else following
+        if end - line >= MIN_CUT_BYTES:
+            first = raw.find(b"\n", line + 1, line + _MAX_PART_HEADERS)
+            blank = (
+                None if first == -1 else _BLANK_LINE.search(raw, first, line + _MAX_PART_HEADERS)
+            )
+            # The line end before a boundary belongs to the boundary.
+            stop = end - 1 if raw[end - 1 : end] == b"\r" else end
+            if blank and blank.end() < stop and _can_cut(raw, first + 1, blank.end(), stop):
+                marker = f"{_CUT}{len(cuts)}"
+                cuts[marker] = raw[blank.end() : stop]
+                pieces += (raw[kept : blank.end()], marker.encode("ascii"))
+                kept = stop
+        line = following
+    pieces.append(raw[kept:])
+    return b"".join(pieces) if cuts else raw, cuts
+
+
+def _can_cut(raw: bytes, headers: int, contents: int, end: int) -> bool:
+    """Whether the parser would take what lies from `contents` to `end` as it is."""
+    # A lone CR also ends a line, so a boundary could follow one. The contents of a
+    # multipart or a message part are parsed further.
+    if raw.find(b"\r--", contents, end) != -1:
+        return False
+    part = BytesHeaderParser(policy=policy.compat32).parsebytes(raw[headers:contents])
+    return not _has_parts(part)
+
+
+def _base64_size(contents: bytes) -> int | None:
+    """The decoded size of well-formed base64, or None when it is anything else."""
+    compact = contents.translate(None, b"\r\n")
+    digits = compact.rstrip(b"=")
+    padding = len(compact) - len(digits)
+    if len(compact) % 4 or padding > 2 or b"=" in digits or digits.translate(None, _BASE64):
+        return None
+    return len(compact) // 4 * 3 - padding
 
 
 def _has_parts(headers: Message) -> bool:
@@ -131,13 +231,12 @@ def _has_parts(headers: Message) -> bool:
         return True
 
 
-def _count_up_to(pattern: re.Pattern[bytes], data: bytes, stop: int) -> int:
-    count = 0
-    for _ in pattern.finditer(data):
-        count += 1
-        if count >= stop:
-            break
-    return count
+def _boundary_lines_reach(raw: bytes, stop: int) -> bool:
+    """Whether at least `stop` lines look like MIME boundaries."""
+    # A plain count that is never too low, about ten times as fast as the pattern.
+    if raw.count(b"\n--") + 1 < stop:
+        return False
+    return sum(1 for _ in islice(_BOUNDARY_LINE.finditer(raw), stop)) >= stop
 
 
 # --- Headers -------------------------------------------------------------------
@@ -250,7 +349,11 @@ def _read_headers(message: Message, parsed: ParsedMessage) -> None:
 # --- Body ----------------------------------------------------------------------
 
 
-def _read_body(message: Message, parsed: ParsedMessage, limits: Limits) -> None:
+def _read_body(
+    message: Message, parsed: ParsedMessage, limits: Limits, cuts: dict[str, bytes]
+) -> None:
+    """Read the text and the attachments. Takes each cut out of `cuts` as it is put back."""
+    had_cuts = bool(cuts)
     plain: str | None = None
     html: str | None = None
     parts = 0
@@ -262,6 +365,8 @@ def _read_body(message: Message, parsed: ParsedMessage, limits: Limits) -> None:
             parsed.note("parts")
             break
         content_type = part.get_content_type()
+        if had_cuts and part.get_content_maintype() == "message":
+            raise _CutsDontFitError
         if content_type == "message/rfc822":
             # A forwarded email is listed as an attachment; its text isn't read.
             _add_attachment(part, parsed, name_fallback="message.eml")
@@ -277,8 +382,9 @@ def _read_body(message: Message, parsed: ParsedMessage, limits: Limits) -> None:
                     (child, depth + 1) for child in reversed(children) if isinstance(child, Message)
                 )
             continue
+        contents = _put_back(part, cuts) if had_cuts else None
         if _is_attachment(part):
-            _add_attachment(part, parsed)
+            _add_attachment(part, parsed, contents=contents)
             continue
         if content_type == "text/plain" and plain is None:
             plain = _part_text(part, parsed, 2 * limits.max_text_bytes)
@@ -311,12 +417,31 @@ def _is_attachment(part: Message) -> bool:
     return has_name or part.get_content_maintype() not in ("text",)
 
 
-def _add_attachment(part: Message, parsed: ParsedMessage, name_fallback: str = "") -> None:
+def _put_back(part: Message, cuts: dict[str, bytes]) -> bytes | None:
+    """Give a part its contents back if they were cut out, and return them."""
+    marker = part.get_payload()
+    if not isinstance(marker, str) or _CUT not in marker:
+        return None
+    if marker not in cuts:
+        # There is more in the part than the marker.
+        raise _CutsDontFitError
+    contents = cuts.pop(marker)
+    part.set_payload(_as_payload(contents))
+    return contents
+
+
+def _add_attachment(
+    part: Message, parsed: ParsedMessage, contents: bytes | None = None, name_fallback: str = ""
+) -> None:
     if len(parsed.attachments) >= MAX_ATTACHMENTS:
         parsed.note("attachments")
         return
     name = _filename(part, parsed) or name_fallback
-    parsed.attachments.append((name, _attachment_size(part)))
+    size = None
+    if contents and str(part.get("Content-Transfer-Encoding", "")).lower() == "base64":
+        # Counting is much quicker than decoding.
+        size = _base64_size(contents)
+    parsed.attachments.append((name, _attachment_size(part) if size is None else size))
 
 
 def _filename(part: Message, parsed: ParsedMessage) -> str:
