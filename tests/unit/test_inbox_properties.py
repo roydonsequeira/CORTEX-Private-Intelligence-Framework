@@ -166,6 +166,8 @@ _part_body = st.one_of(
         ]
     ),
 )
+_MIXED = b"multipart/mixed; boundary=x"
+_PDF = b"Content-Type: application/pdf; name=a.pdf"
 _mime_line = st.one_of(
     st.sampled_from([b"--x", b"--y", b"--x--", b"--y--", b"--z", b"", b"-- "]),
     _part_header,
@@ -183,6 +185,11 @@ _mime_line = st.one_of(
 )
 @example(b"text/plain", [b"Caf\xc3\xa9", b"", b"Hello, there"], b"\n", b"not a header", 1)
 @example(b"multipart/mixed; boundary=x", [b"--x", b"", b"one\r--x\rtwo", b"--x--"], b"\n", b"", 1)
+# Broken off before the closing boundary, with a line end as the last thing.
+@example(_MIXED, [b"--x", _PDF, b"", b"QUJD\n\nQUJD\n"], b"\n", b"", 1)
+@example(_MIXED, [b"--x", _PDF, b"", b"QUJD\r\n"], b"\r\n", b"", 1)
+@example(_MIXED, [b"--x", _PDF, b"", b"QUJD\r"], b"\n", b"", 1)
+@example(_MIXED, [b"--x", _PDF, b"", b"QUJD\n\n"], b"\n", b"", 1)
 def test_the_shortcuts_never_change_what_is_stored(
     kind: bytes, lines: list[bytes], newline: bytes, separator: bytes, shortest: int
 ) -> None:
