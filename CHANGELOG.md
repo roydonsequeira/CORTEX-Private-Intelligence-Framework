@@ -127,6 +127,10 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   own pages only. While `quietpost serve` runs, connections that a plugin opens are recorded
   as well. Name lookups, what other programs do, and sockets that a library opens in C aren't
   seen: see `docs/design/inbox.md`.
+- `scripts/airplane_mode.py` reads a synthetic mailbox and audits it with the network taken
+  away, and compares the result with a run that has one. On 24 Dec 2026 it found the same
+  and made no attempt to connect or to look a name up, on Windows and on Linux
+  (`evidence/airplane-mode.json`). CI runs it on a small mailbox.
 - The Public Suffix List ships with the package (355 KB, Mozilla Public License
   2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
   use it instead of their approximation (version 3). No count on the public
@@ -143,6 +147,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   public addresses for `web_fetch`, haveibeenpwned.com for the breach list, and example.com
   for `quietpost doctor --online`. A model server whose name moves to a public address while
   Quietpost runs is refused, where before it was checked at the start only.
+- Chroma's usage reports are switched off in code. In Chroma 1.5.9 they do nothing, and now
+  that doesn't depend on its version.
 - `httpx` is held at 0.28 and `httpcore` at 1.0, the versions whose connections Quietpost
   can check. With another version it would make no connections.
 - `quietpost serve` and the Docker image run on asyncio's own event loop instead of uvloop,

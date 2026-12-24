@@ -1,0 +1,72 @@
+{
+ "what": "Reading a synthetic mailbox and auditing it with the network taken away.",
+ "command": "python scripts/airplane_mode.py",
+ "results": {
+  "Linux": {
+   "date": "2026-12-24",
+   "quietpost": "2.0.0a1",
+   "python": "3.12.3",
+   "platform": "Linux-5.15.153.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+   "messages": 5000,
+   "printed": [
+    "Read 5,000 emails; 5,000 in the store.",
+    "    151  emails wait for your answer",
+    "     10  of 45 newsletters you never open",
+    "    107  organisations have your address; you have an account with 72",
+    "     13  of them had a known breach",
+    "     15  senders look risky",
+    "The file wasn't changed, and nothing was sent anywhere. Next: quietpost serve"
+   ],
+   "runs": {
+    "one process": {
+     "finished": true,
+     "same_result": true,
+     "attempts": 0,
+     "processes": 1
+    },
+    "several processes": {
+     "finished": true,
+     "same_result": true,
+     "attempts": 0,
+     "processes": 6
+    },
+    "no network for the whole process": {
+     "finished": true,
+     "same_result": true,
+     "attempts": null,
+     "processes": null
+    }
+   }
+  },
+  "Windows": {
+   "date": "2026-12-24",
+   "quietpost": "2.0.0a1",
+   "python": "3.13.1",
+   "platform": "Windows-11-10.0.26300-SP0",
+   "messages": 5000,
+   "printed": [
+    "Read 5,000 emails; 5,000 in the store.",
+    "    151  emails wait for your answer",
+    "     10  of 45 newsletters you never open",
+    "    107  organisations have your address; you have an account with 72",
+    "     13  of them had a known breach",
+    "     15  senders look risky",
+    "The file wasn't changed, and nothing was sent anywhere. Next: quietpost serve"
+   ],
+   "runs": {
+    "one process": {
+     "finished": true,
+     "same_result": true,
+     "attempts": 0,
+     "processes": 1
+    },
+    "several processes": {
+     "finished": true,
+     "same_result": true,
+     "attempts": 0,
+     "processes": 5
+    }
+   }
+  }
+ }
+}
