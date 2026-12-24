@@ -13,6 +13,7 @@ that produced it.
 | `signals-public-labels.csv` | The verdicts on the messages that were read, by question and the SHA-256 of the message: 1,237 from round 1, before the rules were changed, and 689 from round 2, on new messages. A sender verdict also says how many received messages it stands for | `python scripts/eval_signals_public.py review CORPORA --work WORK` lists what still needs one |
 | `audit.json` | The audit without a model (`src/quietpost/audit/`) against the labels of synthetic mailboxes | `python scripts/eval_audit.py` |
 | `import-speed.json` | Time from a Google Takeout file to the audit's first result, on a synthetic mailbox of 100,000 messages with large attachments. Needs 9 GB in `WORK` | `python scripts/measure_import.py WORK` |
+| `airplane-mode.json` | Reading a synthetic mailbox and auditing it with the network taken away: whether it finds the same, and how often it tried to use a network. One result for each operating system | `python scripts/airplane_mode.py` |
 | `audit-public.json` | The audit's list of people waiting, its organisations and how many senders look risky, on the mailboxes of the Enron collection | `python scripts/eval_audit_public.py report CORPORA --work WORK` |
 | `audit-public-labels.csv` | The 550 verdicts behind `audit-public.json`, by question, the SHA-256 of the message and the round it was read in | `python scripts/eval_audit_public.py review CORPORA --work WORK` lists what would be read next |
 
@@ -21,7 +22,8 @@ and fails when its counts differ, so the file can't fall behind the code
 unnoticed. The public collections aren't in the repository, so
 `tests/unit/test_eval_signals_public.py` checks that `signals-public.json` was made
 with the current version of the rules and that every verdict it counts is on file.
-`tests/unit/test_eval_audit.py` does both for the audit's files.
+`tests/unit/test_eval_audit.py` does both for the audit's files, and
+`tests/security/test_airplane_mode.py` repeats that check on a small mailbox.
 
 To run the public measurement, download the collections from the pages linked in
 [the design note](../docs/design/signals.md#measured-on-real-mail) into

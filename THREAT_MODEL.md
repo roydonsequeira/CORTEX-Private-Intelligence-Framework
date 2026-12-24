@@ -56,7 +56,7 @@ These are on `main` and not in 2.0.0a1.
 |---|---|---|
 | Only Quietpost's own pages can use the routes under `/inbox`. A request that another web page caused is refused, by its `Origin` and `Sec-Fetch-Site` headers, also from another port of this computer, which CORS allows for the rest of the API. Browsers are told not to cache the answers. | `api/own_page.py`, `api/routes/inbox.py` | `tests/unit/test_inbox_api.py` |
 | The agent can't read imported mail. It has no tool for it, `web_fetch` refuses addresses on this computer, and code in the sandbox has no network. The store lies outside the workspace unless you put it there. | `tools/builtin/`, `tools/sandbox.py` | `tests/unit/test_inbox_api.py`, `tests/unit/test_tools.py`, `tests/unit/test_sandbox.py` |
-| Reading mail and the audit connect to nothing. One route does, on a click: it downloads the public breach list, with nothing from the mailbox in the request. | `audit/breaches.py`, `api/routes/inbox.py` | `tests/unit/test_audit_breaches.py`, `tests/unit/test_inbox_api.py` |
+| Reading mail and the audit connect to nothing. One route does, on a click: it downloads the public breach list, with nothing from the mailbox in the request. | `audit/breaches.py`, `api/routes/inbox.py` | `tests/unit/test_audit_breaches.py`, `tests/unit/test_inbox_api.py`, and `tests/security/test_airplane_mode.py`, which reads and audits a mailbox with the network taken away |
 | A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
 | An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | An email shown in the terminal (`quietpost check-audit`) can't act on it: control characters, direction marks and invisible characters are removed. It is shown on the terminal's separate screen, which keeps nothing to scroll back to, and never when the output goes to a file or another program. The result file holds counts and no text from an email. | `terminal.py`, `check_cli.py`, `audit/check.py` | `tests/unit/test_terminal.py`, `tests/unit/test_check_audit.py` |
@@ -100,9 +100,10 @@ has the details and the limits.
   write the file can compute its hashes again.
 - The default sandbox runs RestrictedPython, which is best effort. Use
   `code_sandbox: container` for code you don't trust.
-- Quietpost doesn't switch off Chroma's own telemetry setting. In Chroma 1.5.9,
+- 2.0.0a1 doesn't switch off Chroma's own telemetry setting. In Chroma 1.5.9,
   the version this was checked against, its telemetry client does nothing, so
-  nothing is sent, but that depends on Chroma's version.
+  nothing is sent, but that depends on Chroma's version. `main` switches it off
+  in code.
 - `api_key` and `model_server_api_key` are kept as plain text in the config file
   or the environment.
 - The image rule in the UI has no automated test.

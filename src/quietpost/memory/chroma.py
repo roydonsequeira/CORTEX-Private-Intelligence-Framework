@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+from chromadb.config import Settings
 
 if sys.platform == "win32":
     import ctypes
@@ -54,6 +55,15 @@ def _raise_open_file_limit() -> None:
                 resource.setrlimit(resource.RLIMIT_NOFILE, (limit, hard))
 
 
+def _no_telemetry() -> Settings:
+    """Chroma's settings with its usage reports off.
+
+    Chroma 1.5.9 has the setting on by default and a reporter that does nothing. Off in
+    code, it stays off when a later version sends something again.
+    """
+    return Settings(anonymized_telemetry=False)
+
+
 def get_chroma_client(path: str | Path) -> Any:
     """Return the process-wide PersistentClient for ``path``, creating it once."""
     resolved = Path(path).resolve()
@@ -63,7 +73,7 @@ def get_chroma_client(path: str | Path) -> Any:
         if client is None:
             resolved.mkdir(parents=True, exist_ok=True)
             _raise_open_file_limit()
-            client = chromadb.PersistentClient(path=str(resolved))
+            client = chromadb.PersistentClient(path=str(resolved), settings=_no_telemetry())
             _clients[key] = client
         return client
 
