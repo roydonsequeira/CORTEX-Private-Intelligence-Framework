@@ -149,6 +149,21 @@ def test_raw_utf8_headers_are_read_as_utf8() -> None:
     assert parsed.problems == []
 
 
+@pytest.mark.parametrize("line", ["Return-Path: <a@b.example>", "Received: from a by b", "Delivered-To: me@b.example"])
+def test_a_sender_cant_write_googles_headers(line: str) -> None:
+    """In a file that isn't Takeout's, "Sent" on a stranger's email made it the owner's."""
+    google = "X-GM-THRID: 17\nX-Gmail-Labels: Sent\n"
+    parsed = parse_message(f"{line}\n{google}From: Eve <eve@evil.example>\n\nHi\n".encode())
+    assert (parsed.gm_labels, parsed.gm_thread_id) == ([], "")
+
+    takeout = f"X-GM-THRID: 5\nX-Gmail-Labels: Inbox\n{line}\n{google}From: a@b.example\n\nHi\n"
+    parsed = parse_message(takeout.encode())
+    assert (parsed.gm_labels, parsed.gm_thread_id) == (["Inbox"], "5")
+    # Takeout may leave a header out, and then the sender's doesn't take its place.
+    parsed = parse_message(f"X-GM-THRID: 5\n{line}\n{google}\nHi\n".encode())
+    assert (parsed.gm_labels, parsed.gm_thread_id) == ([], "5")
+
+
 def encoded(text: str) -> bytes:
     return b"=?UTF-8?B?" + base64.b64encode(text.encode()) + b"?="
 

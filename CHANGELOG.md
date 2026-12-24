@@ -170,6 +170,11 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- A stranger's email could count as yours. The import read Gmail's labels from an email's
+  own `X-Gmail-Labels` header, so in an mbox file that isn't a Google Takeout export, a
+  sender who wrote `X-Gmail-Labels: Sent` was taken for the owner, and whoever they wrote
+  to for one of the owner's contacts. Google's headers count only above the lines that
+  mail servers add, where a sender can't write.
 - `web_fetch` checked the addresses of a host and then looked the host up again to connect,
   so a DNS server that changed its answer in between could lead it to this computer or the
   local network. It now connects to an address that it checked
