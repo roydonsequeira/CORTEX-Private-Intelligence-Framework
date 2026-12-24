@@ -6,8 +6,10 @@
     quietpost check-audit FILE
                              show a sample of your emails and ask how often the audit is
                              right about them; only counts are kept
+    quietpost delete-mail    delete the mail store (asks first, or --yes)
     quietpost serve          start the API (uvicorn) with the settings from quietpost.yaml
-    quietpost doctor         check Python, config, the model server, models and ports
+    quietpost doctor         check Python, config, the model server, models, ports and
+                             whether the drive with your data is encrypted
                              (--online: HTTPS too, which connects to example.com)
     quietpost reset-memory   wipe stored memory (asks for --yes)
     quietpost --version      print the installed version
@@ -91,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
         "--replace", action="store_true", help="remove the mail read from another file first"
     )
 
+    delete = sub.add_parser(
+        "delete-mail", help="delete the stored mail and its index; memory is kept"
+    )
+    delete.add_argument("--yes", action="store_true", help="delete without asking")
+
     check = sub.add_parser(
         "check-audit",
         help="say how often the audit is right on your mail: it asks you, and keeps only counts",
@@ -137,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
         from quietpost import mail_cli
 
         return mail_cli.import_file(args.file, args.replace)
+    if args.command == "delete-mail":
+        from quietpost import mail_cli
+
+        return mail_cli.delete_mail(args.yes)
     if args.command == "check-audit":
         from quietpost import check_cli
 
@@ -395,6 +406,9 @@ def doctor(online: bool = False) -> int:
             failures += 1
     else:
         _print_start_folder_data(settings)
+    if not (no_config and no_config[0] == _FAIL):
+        # Before the model server, which the audit doesn't need: without one, doctor stops there.
+        _print_encryption(settings)
 
     from quietpost.api.server import missing_model_fix, missing_models, start_server_fix
     from quietpost.models.endpoints import model_refusal
@@ -499,6 +513,25 @@ def doctor(online: bool = False) -> int:
     else:
         print("All checks passed. Start the API with: quietpost serve")
     return 1 if failures else 0
+
+
+def _print_encryption(settings: "Settings") -> None:
+    """Say whether the drives that hold what Quietpost stores are encrypted (ADR-007)."""
+    from quietpost.trust.disk import encryption
+
+    stored = (settings.inbox_file.parent, settings.db_path.parent, settings.chroma_path)
+    # Normally one drive, and then one answer.
+    for disk in dict.fromkeys(encryption(folder) for folder in stored):
+        if disk.state == "on":
+            print(f"{_OK} {disk.says}")
+            continue
+        lines = [
+            *disk.says.splitlines(),
+            "Unless the drive is encrypted, whoever has this computer can read what Quietpost",
+            "stores: memory, and your mail once you import it.",
+            *disk.advice.splitlines(),
+        ]
+        print(f"{_WARN} " + "\n       ".join(lines))
 
 
 @dataclass

@@ -6,9 +6,10 @@ are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
 described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
 them, the API serves the results, and the [Audit page](pages/audit.md) shows
-them. `quietpost check-audit` measures them on your own mail. The guard on
-outbound connections and its record are built too (`src/quietpost/trust/`, 24 Dec
-2026). The rest isn't built.
+them. `quietpost check-audit` measures them on your own mail, and `quietpost
+delete-mail` deletes the store. The guard on outbound connections and its record,
+and the check of the drive's encryption, are built too (`src/quietpost/trust/`,
+24 Dec 2026). The rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -61,10 +62,57 @@ never goes into a config file, a log or a model's context.
 Not kept: attachment contents, images and other remote content, the HTML of a
 message, and mail you haven't imported.
 
-[ADR-007](../architecture-decisions/ADR-007-encryption-at-rest.md) covers
-encryption at rest. One command will delete the mail store, its search index and
-its Chroma collection. Deleting the data folder removes everything Quietpost
-stored.
+## Encryption at rest
+
+The store is plain text. On a lost laptop, what protects it is the encryption of
+the drive ([ADR-007](../architecture-decisions/ADR-007-encryption-at-rest.md)).
+`quietpost doctor` says what the system tells about the drive that holds the data
+folder, and how to turn encryption on. `quietpost import` says so too, unless the
+system confirms that the drive is encrypted. The check is `trust/disk.py`. It needs no
+administrator rights and counts a drive as encrypted only on a plain yes:
+
+| System | What it reads | Counts as encrypted |
+|---|---|---|
+| Windows | The value behind File Explorer's lock icon, `System.Volume.BitLockerProtection`. Microsoft doesn't document its values; Windows itself has a name for each, and a test compares them. | On and Locked. Not Suspended or Waiting for activation, because the key can then be read from the drive, and not a drive that is still being encrypted. |
+| macOS | `fdesetup status`, for a folder on the startup disk | FileVault on, with no encryption still in progress |
+| Linux | The devices below the file system, in `/sys` | dm-crypt (LUKS among them) below everything that is written, through LVM, RAID and Btrfs. dm-verity and dm-integrity use the same names and don't count: they check data and don't encrypt it. |
+
+Anything else is "doesn't say": a network drive, ZFS, a second disk on macOS, WSL and
+containers, which don't see the computer's own drive. It can't see encryption by other
+means either, such as a drive that encrypts itself or VeraCrypt on Windows, and a virtual
+machine can't tell that its disk is a file on another computer.
+
+Checked on real systems: Windows 11 Home on a drive that BitLocker knows nothing about,
+where Windows gives no value, and WSL. CI makes a real LUKS volume and a plain one and
+compares them. An encrypted Windows drive and macOS weren't available, so what those
+systems answer is faked in the tests.
+
+## Deleting the mail
+
+`quietpost delete-mail` shows what the store holds, asks, and deletes `inbox.db` with the
+files SQLite keeps beside it. The full-text index, the signals, the breach list and the
+entries you dismissed are in that file, so they go too. It also deletes copies that an
+interrupted `check-audit` left in the temporary folder. It keeps memory, the record of
+connections and the export file, whose path it prints. When Ask is built, its Chroma
+collection will go the same way.
+
+- It refuses while another program has the store open, because an import would go on
+  writing to the deleted file on Linux.
+- It refuses a file that isn't a mail store, so a wrong `inbox_path` can't cost you
+  another file. A store too damaged to read is deleted.
+- A running `quietpost serve` answers "no mail" from then on. The lists it already made
+  stay in its memory until it stops.
+- A folder that you gave to `check-audit --keep` is yours to delete.
+
+SQLite marks the space of deleted rows as free and leaves their contents in the file, and
+the full-text index keeps the words. So when a new file takes the place of an earlier one
+(`import --replace`, or another export at the same path), the store is rewritten before the
+first new email. Without that, 918 of 1,256 lines that only the removed mail had could still
+be read in the file, in a test with 2,000 made-up emails.
+
+Deleting a file doesn't overwrite it. Its contents can be on the drive until the space is
+used again, and a backup may have a copy. On an encrypted drive, reading them takes the key.
+Deleting the data folder removes everything Quietpost stored.
 
 ## How the parts fit
 
@@ -96,9 +144,9 @@ src/quietpost/
                risky.py  check.py
   reader/      reader.py  grounding.py
   ask/         retrieve.py  answer.py
-  trust/       guard.py  ledger.py  watch.py  approvals.py  tripwires.py
+  trust/       guard.py  ledger.py  watch.py  disk.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
-  mail_cli.py  the commands quietpost import and quietpost demo
+  mail_cli.py  the commands quietpost import, delete-mail and demo
   check_cli.py the command quietpost check-audit
   terminal.py  showing an email in a terminal
   api/routes/  inbox.py (the audit too)  connections.py  ask.py  trust.py

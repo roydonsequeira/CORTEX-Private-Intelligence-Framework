@@ -63,7 +63,7 @@ Then open http://localhost:8000.
 |---|---|
 | `quietpost init` | Sets up the models and writes the config, as above. `--data-dir` and `--workspace` choose other folders, `--yes` accepts every suggestion and `--force` replaces an existing config. |
 | `quietpost serve` | Runs the API, and the UI that ships in the package, on port 8000 unless the config or `--port` says otherwise. It uses the uvicorn installed next to Quietpost; starting `uvicorn` directly can pick up another Python's copy and fail with `No module named 'quietpost'`. It refuses a port that's already in use and a model that doesn't run on this computer or your network, warns if you bind beyond loopback without an `api_key`, and loads the chat model in the background. |
-| `quietpost doctor` | Checks Python, the config file, the model server, each configured model, the data folders and the API port, and prints a fix for each failure. `--online` adds an HTTPS check for `web_fetch`, which connects to example.com. |
+| `quietpost doctor` | Checks Python, the config file, the model server, each configured model, the data folders and the API port, and prints a fix for each failure. In a clone it also says whether the drive with your data is encrypted, as far as the system tells a normal program. `--online` adds an HTTPS check for `web_fetch`, which connects to example.com. |
 | `quietpost reset-memory --yes` | Deletes all stored memory (episodic, semantic and procedural). Stop the server first. |
 | `quietpost --version` | Prints the installed version. |
 
@@ -93,7 +93,8 @@ A clone also has the first inbox commands, which aren't in 2.0.0a1. None of them
 | Command | What it does |
 |---|---|
 | `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the UI's Audit page, which shows each finding with the email it comes from. It needs no config. Everything it stores is deleted when you stop it. |
-| `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. |
+| `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. The mail is stored as plain text, so the command says when the system doesn't confirm that the drive is encrypted. |
+| `quietpost delete-mail` | Deletes the mail store with its search index and everything the audit worked out. It shows what is there and asks first; `--yes` skips the question. Memory, the record of connections and the `.mbox` file stay. |
 | `quietpost check-audit FILE` | Measures how often the audit is right on your own mail. It reads the `.mbox` file into a temporary folder, shows you a random sample of the emails in the terminal and asks what each one is. It writes counts to a JSON file, nothing from an email, and deletes the folder. A first round asks about 20 emails of each kind; you can stop at any of them. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md#checking-it-on-your-own-mail). |
 
 After an import, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).

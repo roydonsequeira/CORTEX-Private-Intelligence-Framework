@@ -1,6 +1,8 @@
 # ADR-007: Stored Mail Relies on Full-Disk Encryption
 
-Status: accepted, 26 Nov 2026. Not built yet.
+Status: accepted, 26 Nov 2026. The check in `quietpost doctor` and the command, `quietpost
+delete-mail`, are built (24 Dec 2026). The line on the Trust page isn't, and neither is the
+Chroma collection for Ask that the command will have to cover.
 
 ## Context
 
