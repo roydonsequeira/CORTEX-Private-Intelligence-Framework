@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-/** One part of the audit, as it comes from its own route. */
+/** One part of a page, as it comes from its own route. */
 export type Section<T> =
   | { state: "loading" }
   | { state: "failed"; message: string }
@@ -19,7 +19,7 @@ export interface Loaded<T> {
 }
 
 /**
- * Loads a part of the audit, and again whenever `stamp` changes. `load` has to be
+ * Loads a part of a page, and again whenever `stamp` changes. `load` has to be
  * the same function on every render.
  */
 export function useSection<T>(load: () => Promise<T>, stamp: string): Loaded<T> {

@@ -1,15 +1,16 @@
-"""Where a host name points: shared by web_fetch (public only) and the model
-server check (never public). And how HTTPS connections are verified."""
+"""Where a host name points: shared by the guard on outbound connections and the
+model server check. And how HTTPS connections are verified."""
 
 import asyncio
 import ipaddress
 import socket
 import ssl
+from typing import Any
 
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 
-async def resolve_addresses(host: str) -> list[IPAddress] | None:
+def look_up(host: str) -> list[IPAddress] | None:
     """The IP addresses ``host`` resolves to, or None if it does not resolve.
 
     An IP literal (with or without IPv6 brackets) is returned as is.
@@ -22,10 +23,27 @@ async def resolve_addresses(host: str) -> list[IPAddress] | None:
     except ValueError:
         pass
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, None)
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, UnicodeError):
         return None
-    return [ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos]
+    return list(dict.fromkeys(_address(info[4]) for info in infos))
+
+
+async def resolve_addresses(host: str) -> list[IPAddress] | None:
+    """`look_up` without holding up the event loop."""
+    return await asyncio.to_thread(look_up, host)
+
+
+def _address(sockaddr: tuple[Any, ...]) -> IPAddress:
+    """The address in what getaddrinfo returns.
+
+    A link-local IPv6 address only works with its zone, which Linux gives as a number
+    apart from the address.
+    """
+    text = str(sockaddr[0])
+    if len(sockaddr) == 4 and sockaddr[3] and "%" not in text:
+        text = f"{text}%{sockaddr[3]}"
+    return ipaddress.ip_address(text)
 
 
 def is_public_address(address: IPAddress) -> bool:

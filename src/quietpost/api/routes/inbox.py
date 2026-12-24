@@ -18,10 +18,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import Path as PathParam
 from pydantic import BaseModel, ConfigDict
 
+from quietpost.api.own_page import own_page_only
 from quietpost.audit import breaches
 from quietpost.audit.footprint import organisations
 from quietpost.audit.mailings import mailing_lists, never_opened
@@ -38,26 +39,6 @@ STILL_READING = (
     "The mail file hasn't been read to its end. If no import is running, run the same "
     "`quietpost import` command again: it goes on where it stopped."
 )
-
-
-def own_page_only(request: Request, response: Response) -> None:
-    """Refuse a request that a web page other than Quietpost's own UI caused.
-
-    CORS doesn't cover this. It lets a page on any local port read the API, which is
-    more than mail should allow, and it doesn't stop another site from sending a POST
-    with no body. A browser names the page in Origin, or says in Sec-Fetch-Site that it
-    is another one; a program on this computer sends neither.
-    """
-    response.headers["Cache-Control"] = "no-store"
-    origin = request.headers.get("origin")
-    if origin is None:
-        own = request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")
-    else:
-        allowed = get_settings().cors_origins
-        same = origin.partition("://")[2] == request.headers.get("host")
-        own = same or origin in allowed or "*" in allowed
-    if not own:
-        raise HTTPException(403, "Only Quietpost's own pages can read mail.")
 
 
 router = APIRouter(prefix="/inbox", tags=["inbox"], dependencies=[Depends(own_page_only)])

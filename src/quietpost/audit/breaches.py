@@ -22,6 +22,7 @@ from quietpost.audit.footprint import Organisation
 from quietpost.domains import registrable_domain
 from quietpost.inbox.store import InboxStore
 from quietpost.network import ssl_context
+from quietpost.trust import guard
 
 CATALOGUE_URL = "https://haveibeenpwned.com/api/v3/breaches"
 # The data is under CC BY 4.0: wherever it is shown, name the source and link to it.
@@ -111,7 +112,8 @@ def refresh_catalogue(store: InboxStore, client: httpx.Client | None = None) -> 
     This is the only thing in the audit that connects to anything, and it sends one
     request with nothing from the mailbox in it. On a failure the stored copy stays.
     """
-    own = client or httpx.Client(
+    own = client or guard.client(
+        guard.BREACH_LIST,
         timeout=30.0,
         follow_redirects=False,
         verify=ssl_context(),
@@ -120,7 +122,8 @@ def refresh_catalogue(store: InboxStore, client: httpx.Client | None = None) -> 
     try:
         raw = _download(own)
     except httpx.HTTPError as error:
-        raise CatalogueError(f"Couldn't reach {SOURCE}: {error}") from error
+        why = guard.refusal(error) or f"Couldn't reach {SOURCE}: {error}"
+        raise CatalogueError(why) from error
     finally:
         if client is None:
             own.close()

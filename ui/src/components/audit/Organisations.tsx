@@ -3,17 +3,19 @@
 import { useState } from "react";
 
 import { api } from "@/lib/api";
+import { recheckConnections } from "@/lib/connections";
 import { formatCompact, formatDay, formatMonth, formatNumber } from "@/lib/format";
 import type { Breach, BreachList, Evidence, Organisation, Organisations } from "@/lib/mail";
 import { count } from "@/lib/turns";
+import type { Loaded } from "@/lib/useSection";
 
 import { Button } from "../Button";
 import { WarningIcon } from "../icons";
 import { Notice } from "../Notice";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "../Table";
 import { toast } from "../Toast";
-import { AuditSection, Nothing, Shown, SourceMark, WithCommands } from "./parts";
-import type { Loaded } from "./useSection";
+import { WithCommands } from "../WithCommands";
+import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
 
 const SHOWS: Record<Evidence, string> = {
   account: "An account",
@@ -235,7 +237,9 @@ function useDownload(onSaved: () => void): [DownloadState, () => void] {
         document.getElementById("organisations-title")?.focus({ preventScroll: true });
         onSaved();
       })
-      .catch((error: Error) => setState({ failed: error.message }));
+      .catch((error: Error) => setState({ failed: error.message }))
+      // Either way, a connection may have left this computer.
+      .finally(recheckConnections);
   }
   return [state, download];
 }

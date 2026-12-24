@@ -1266,6 +1266,15 @@
     color: var(--ink);
     overflow-wrap: anywhere;
   }
+  /* Room for a pointer in the rail, and for a finger in the menu. */
+  .model-line-value a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+  .sheet .model-line-value a {
+    min-height: 44px;
+  }
   .model-line-value .icon {
     flex: none;
     width: 18px;
@@ -1924,6 +1933,63 @@
   }
 
   /* ---------- Trust ---------- */
+  .record-counts {
+    max-width: 68ch;
+    margin-top: var(--s-4);
+  }
+  .record-counts strong {
+    font-weight: 650;
+  }
+  .connections-table .when {
+    width: 1%;
+    white-space: nowrap;
+  }
+  .connections-table .host {
+    color: var(--ink);
+    font-weight: 600;
+    /* A long name breaks inside its column, and leaves the reasons their room. */
+    overflow-wrap: anywhere;
+  }
+  .cell-note {
+    display: block;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  /* The guard did its job, so nothing here needs the reader: words and an icon, no red. */
+  .refused {
+    font-weight: 600;
+  }
+  .refused .icon {
+    display: inline-block;
+    margin-inline-end: var(--s-1);
+    vertical-align: -2px;
+  }
+  .record-limits {
+    max-width: 68ch;
+    margin-top: var(--s-4);
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .record-limits:focus {
+    outline: none;
+  }
+  .record-limits .mono {
+    overflow-wrap: anywhere;
+  }
+  @media (width < 40rem) {
+    .connections-table .when {
+      width: auto;
+    }
+  }
+  @media (width >= 40rem) {
+    .connections-table th:last-child {
+      width: 46%;
+    }
+  }
   .tools-table td:first-child {
     width: 1%;
     white-space: nowrap;

@@ -118,6 +118,15 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   the audit was right and how much it missed. The result holds counts only. The mail is read
   into a temporary folder that is deleted at the end, on Ctrl+C and when the window is closed;
   `--keep FOLDER` keeps it, to go on later. See `docs/design/audit.md`.
+- A record of every connection that Quietpost makes to another computer
+  (`connections.db`, next to `db_path`). An entry is written before the connection is made,
+  and without one there is no connection. It has the time, the host, the address and the
+  reason, and refused connections are in it too. The entries are chained by hashes, so one
+  that was changed or removed later shows. The Trust page lists them, and the foot of the
+  rail says how many left the computer today. `GET /connections` serves them to Quietpost's
+  own pages only. While `quietpost serve` runs, connections that a plugin opens are recorded
+  as well. Name lookups, what other programs do, and sockets that a library opens in C aren't
+  seen: see `docs/design/inbox.md`.
 - The Public Suffix List ships with the package (355 KB, Mozilla Public License
   2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
   use it instead of their approximation (version 3). No count on the public
@@ -130,12 +139,25 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   or more in up to four processes. The rule that finds text aimed at an AI first looks for
   the words it needs. What is stored is the same. On a laptop, an 8.1 GB file with 100,000
   messages gives its first result after 88.5 s (`evidence/import-speed.json`).
+- Quietpost's HTTP clients connect only where each may: the model server in the settings,
+  public addresses for `web_fetch`, haveibeenpwned.com for the breach list, and example.com
+  for `quietpost doctor --online`. A model server whose name moves to a public address while
+  Quietpost runs is refused, where before it was checked at the start only.
+- `httpx` is held at 0.28 and `httpcore` at 1.0, the versions whose connections Quietpost
+  can check. With another version it would make no connections.
+- `quietpost serve` and the Docker image run on asyncio's own event loop instead of uvloop,
+  which opens connections where Quietpost can't see them.
 - The 1.x console's dark look and its memory and trace panels are gone. The
   examples on the Agent page go into the message box for you to send, instead of
   running when clicked.
 
 ### Fixed
 
+- `web_fetch` checked the addresses of a host and then looked the host up again to connect,
+  so a DNS server that changed its answer in between could lead it to this computer or the
+  local network. It now connects to an address that it checked
+  ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
+  Through a proxy, the proxy still looks the name up itself.
 - One config file could have several memories. A folder setting that `quietpost.yaml` left out
   was relative to the folder Quietpost was started in, so a start from a subfolder used a new,
   empty memory and workspace. It is now relative to the config file's folder, as the paths

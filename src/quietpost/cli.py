@@ -279,6 +279,8 @@ def run_server(
         port=bind_port,
         reload=reload,
         log_level=settings.log_level.lower(),
+        # Not uvloop, which connects in C, where trust/watch.py doesn't see it.
+        loop="asyncio",
     )
     return 0
 
@@ -365,8 +367,6 @@ def doctor(online: bool = False) -> int:
     Every check stays on this computer and the local network unless ``online`` is
     set, which adds the HTTPS check against example.com.
     """
-    import httpx
-
     from quietpost.config.settings import Settings, _resolve_config_path
     from quietpost.exceptions import QuietpostConfigError, QuietpostModelError
 
@@ -399,6 +399,7 @@ def doctor(online: bool = False) -> int:
     from quietpost.api.server import missing_model_fix, missing_models, start_server_fix
     from quietpost.models.endpoints import model_refusal
     from quietpost.models.provider import error_reply
+    from quietpost.trust import guard
 
     server = "Ollama" if settings.model_server == "ollama" else "Model server"
     try:
@@ -409,6 +410,9 @@ def doctor(online: bool = False) -> int:
         print(f"{_FAIL} {exc}")
         return failures + 1
     except QuietpostModelError as exc:
+        if guard.refusal(exc):
+            print(f"{_FAIL} {exc}")
+            return failures + 1
         reply = error_reply(exc)
         if reply is None:
             print(f"{_FAIL} {server} not reachable at {settings.model_url}: {exc}")
@@ -480,7 +484,8 @@ def doctor(online: bool = False) -> int:
         try:
             from quietpost.network import ssl_context
 
-            httpx.get(_HTTPS_CHECK_URL, timeout=8.0, verify=ssl_context())
+            with guard.client(guard.HTTPS_CHECK, timeout=8.0, verify=ssl_context()) as client:
+                client.get(_HTTPS_CHECK_URL)
             print(f"{_OK} HTTPS works for web_fetch (connected to {_HTTPS_CHECK_URL})")
         except Exception as exc:
             print(f"{_WARN} HTTPS check against {_HTTPS_CHECK_URL} failed, so web_fetch won't work: {exc}")

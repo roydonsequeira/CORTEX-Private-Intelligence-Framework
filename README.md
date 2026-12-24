@@ -121,6 +121,7 @@ A 1.x setup keeps working. A `cortex.yaml`, the `CORTEX_*` variables and memory 
 - The API talks to the model server (`model_server_url`), which must be on this computer or your local network. When `telemetry_enabled` is on, it also sends traces to an OpenTelemetry collector (`otel_endpoint`, localhost by default). Tracing is off by default.
 - `web_fetch` is the only tool with network access. The default Python sandbox can import only pure-computation modules, and the `container` sandbox runs with networking disabled.
 - `quietpost init` asks Ollama to download the models you agreed to, and Ollama fetches them from its own registry. `quietpost doctor --online` connects to example.com; without `--online`, `doctor` connects only to this computer and the model server.
+- Every connection that Quietpost makes to another computer is recorded before it is made, and the UI's Trust page lists them with the time, the host, the address and the reason, refusals included. The record is `connections.db`, next to `db_path`. Name lookups and what other programs do, Ollama among them, aren't in it. [What it covers](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md#the-record-of-connections).
 - In a clone, Next.js sends anonymous usage statistics about its build tooling (not your prompts) to Vercel when you run the UI's dev server or a build, unless you run `npx next telemetry disable` once in `ui/`. The UI's Docker image turns it off. The UI inside the Python package is already built, so an installed Quietpost runs no Next.js tooling.
 
 ## Testing and evaluation
@@ -167,7 +168,7 @@ Content from files, documents and web pages is treated as data, and the defenses
 
 ### Web fetch
 
-It opens only addresses you wrote in the conversation. The host must match as written, `http` may become `https` but never the reverse, and a trailing slash may differ. Loopback, private, link-local (cloud metadata) and reserved addresses are refused after DNS resolution and again on every redirect. It honors `robots.txt`, verifies TLS against the operating system's trust store, stops reading at 2 MB and doesn't download binary content such as PDFs or images. Known gap: the HTTP client resolves the host again when it connects, so a DNS-rebinding server could swap in a private address between the check and the connection ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
+It opens only addresses you wrote in the conversation. The host must match as written, `http` may become `https` but never the reverse, and a trailing slash may differ. Loopback, private, link-local (cloud metadata) and reserved addresses are refused after DNS resolution and again on every redirect, and the connection goes to an address that was checked, so a DNS server that changes its answer can't redirect it. It honors `robots.txt`, verifies TLS against the operating system's trust store, stops reading at 2 MB and doesn't download binary content such as PDFs or images. Known gap: with a proxy in the system's settings, the proxy resolves the host again.
 
 ### API
 
@@ -326,7 +327,7 @@ curl -X POST http://localhost:8000/chat/message \
 - Answer quality is capped by the local model. Long multi-step tasks can hit the 10-step or 120-second budget and end with a best-effort answer.
 - The `restricted` sandbox is best effort. Use `container` for code you don't trust.
 - Pasted text with no quotes and no request in front of it reads as your own words, so it can still ask for a file write.
-- `web_fetch` has a DNS-rebinding window between its address check and the connection ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
+- In 2.0.0a1, `web_fetch` has a DNS-rebinding window between its address check and the connection ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)). `main` closes it, except through a proxy.
 - With `model_server: openai-compatible`, Quietpost checks only the model's name, so it can't tell when that server passes a model on to another computer.
 - LATS and the supervisor mode haven't been evaluated against a live model.
 - CI runs on Linux. Installing a wheel was tested on Windows 11 and on Ubuntu 24.04 under WSL (14 Nov 2026). macOS is untested.
@@ -337,7 +338,6 @@ Open work is tracked in [issues](https://github.com/roydonsequeira/CORTEX-Privat
 
 - Hybrid retrieval (BM25 and vectors) with reranking and citations ([#40](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/40))
 - Skip near-duplicate memory facts ([#39](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/39))
-- Connect `web_fetch` to the address it checked ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41))
 - Show learned tool sequences in the UI's memory panel ([#38](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/38))
 - A "New chat" button ([#37](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/37))
 

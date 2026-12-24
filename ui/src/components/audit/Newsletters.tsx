@@ -1,10 +1,10 @@
 import { formatMonth, formatNumber } from "@/lib/format";
 import type { Newsletters } from "@/lib/mail";
 import { count } from "@/lib/turns";
+import type { Loaded } from "@/lib/useSection";
 
 import { OutsideText } from "../OutsideText";
 import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
-import type { Loaded } from "./useSection";
 
 /** Mailing lists whose emails were never opened. */
 export function NewslettersSection({ loaded }: { loaded: Loaded<Newsletters> }) {

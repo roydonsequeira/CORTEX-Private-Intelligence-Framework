@@ -11,9 +11,10 @@ from urllib.parse import urljoin, urlparse
 import html2text
 import httpx
 
-from quietpost.network import is_public_address, resolve_addresses, ssl_context
+from quietpost.network import ssl_context
 from quietpost.observability.tracing import get_tracer
 from quietpost.tools.base import BaseTool, ToolResult, ToolSchema
+from quietpost.trust import guard
 
 # Bytes downloaded per page (a Wikipedia article is ~1 MB of HTML, most of it
 # markup), and characters of converted text returned to the model.
@@ -50,29 +51,6 @@ _BINARY_TYPES = (
 _tracer = get_tracer(__name__)
 
 
-_PRIVATE_HOST_ERROR = (
-    "Refused: {host} is a local or private network address. web_fetch only reaches "
-    "public websites, so a web page or prompt cannot use it to probe this machine or "
-    "the local network."
-)
-
-
-async def _is_public_host(host: str) -> bool:
-    """False when host is, or resolves to, a loopback, private, link-local or reserved IP.
-
-    Blocks server-side request forgery: without it a prompt (or text injected into
-    a fetched page) could make the agent read localhost services such as the
-    Ollama or Quietpost APIs, a router admin page, or cloud metadata at
-    169.254.169.254. A host that does not resolve is left to fail normally.
-    """
-    if not host.strip("[]"):
-        return False
-    addresses = await resolve_addresses(host)
-    if addresses is None:
-        return True
-    return all(is_public_address(address) for address in addresses)
-
-
 class WebFetchTool(BaseTool):
     """Fetch and parse web pages as readable text or markdown."""
 
@@ -94,8 +72,12 @@ class WebFetchTool(BaseTool):
     )
 
     def __init__(self, timeout_seconds: float = 20.0, client: Any | None = None) -> None:
-        # Redirects are followed by hand so every hop is checked (see _fetch).
-        self._client = client or httpx.AsyncClient(
+        # The guard keeps every connection to public addresses. Without it a prompt, or
+        # text injected into a fetched page, could make the agent read services on this
+        # computer (Ollama, Quietpost's own API), a router's admin page or a cloud
+        # server's metadata at 169.254.169.254.
+        self._client = client or guard.async_client(
+            guard.WEB_PAGES,
             timeout=timeout_seconds,
             follow_redirects=False,
             verify=ssl_context(),
@@ -118,14 +100,10 @@ class WebFetchTool(BaseTool):
                 span.set_attribute("url.full", url)
                 span.set_attribute("server.address", parsed.netloc)
                 span.set_attribute("http.request.method", "GET")
-                if not await _is_public_host(parsed.hostname or ""):
-                    return _result(False, "", start, _PRIVATE_HOST_ERROR.format(host=parsed.hostname))
+                await asyncio.to_thread(guard.check, guard.WEB_PAGES, url)
                 if not await self._allowed_by_robots(url):
                     return _result(False, "", start, "Blocked by the site's robots.txt.")
-                fetched = await self._fetch(url)
-                if fetched is None:
-                    return _result(False, "", start, _PRIVATE_HOST_ERROR.format(host="a redirect target"))
-                response, body = fetched
+                response, body = await self._fetch(url)
                 span.set_attribute("http.response.status_code", response.status_code)
             if response.status_code >= 400:
                 return _result(
@@ -156,9 +134,14 @@ class WebFetchTool(BaseTool):
             if len(output) > _MAX_OUTPUT_CHARS:
                 output = output[:_MAX_OUTPUT_CHARS] + "\n[content truncated]"
             return _result(True, output or "(the page has no readable text)", start)
+        except guard.Refused as refused:
+            return _result(False, "", start, f"Refused: {refused}")
         except httpx.TimeoutException:
             return _result(False, "", start, f"Timed out fetching {url}.")
         except httpx.ConnectError as exc:
+            why = guard.refusal(exc)
+            if why:
+                return _result(False, "", start, f"Refused: {why}")
             message = str(exc)
             if "CERTIFICATE_VERIFY_FAILED" in message:
                 return _result(
@@ -173,16 +156,18 @@ class WebFetchTool(BaseTool):
         except httpx.HTTPError as exc:
             return _result(False, "", start, f"Request to {parsed.netloc} failed: {exc}")
 
-    async def _fetch(self, url: str) -> tuple[httpx.Response, bytes] | None:
-        """GET url, following redirects only to public hosts (None if one is not)."""
+    async def _fetch(self, url: str) -> tuple[httpx.Response, bytes]:
+        """GET url and follow its redirects. guard.Refused for one to a private host."""
         response, body = await self._get(url, _MAX_DOWNLOAD_BYTES)
         for _ in range(_MAX_REDIRECTS):
             location = response.headers.get("location")
             if not response.is_redirect or not location:
                 return response, body
             url = urljoin(url, location)
-            if not await _is_public_host(urlparse(url).hostname or ""):
-                return None
+            try:
+                await asyncio.to_thread(guard.check, guard.WEB_PAGES, url)
+            except guard.Refused as refused:
+                raise guard.Refused(f"a redirect target isn't a public website. {refused}") from None
             response, body = await self._get(url, _MAX_DOWNLOAD_BYTES)
         return response, body
 
@@ -216,7 +201,9 @@ class WebFetchTool(BaseTool):
                 return True
             parser.parse(body.decode("utf-8", errors="replace").splitlines())
             return parser.can_fetch(_ROBOTS_AGENT, url)
-        except httpx.HTTPError:
+        except httpx.HTTPError as error:
+            if guard.refusal(error):
+                raise
             return True
 
     async def aclose(self) -> None:

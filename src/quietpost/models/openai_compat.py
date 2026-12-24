@@ -24,6 +24,7 @@ from quietpost.models.provider import (
 )
 from quietpost.observability.metrics import record_llm_latency
 from quietpost.observability.tracing import get_tracer
+from quietpost.trust import guard
 
 logger = structlog.get_logger(__name__)
 _tracer = get_tracer(__name__)
@@ -41,7 +42,8 @@ class OpenAICompatibleProvider:
     def __init__(self, base_url: str, timeout: float = 300.0, api_key: str | None = None) -> None:
         url = prefer_ipv4_loopback(base_url.rstrip("/"))
         self._base_url = url if urlsplit(url).path else f"{url}/v1"
-        self._client = httpx.AsyncClient(
+        self._client = guard.async_client(
+            guard.model_route(self._base_url),
             base_url=self._base_url,
             timeout=httpx.Timeout(timeout, connect=10.0),
             headers={"Authorization": f"Bearer {api_key}"} if api_key else None,
@@ -85,6 +87,9 @@ class OpenAICompatibleProvider:
 
     def _describe_error(self, exc: httpx.HTTPError, model: str) -> str:
         """Turn an httpx failure into an actionable, human-readable message."""
+        refused = guard.refusal(exc)
+        if refused:
+            return refused
         if isinstance(exc, httpx.ConnectError):
             return (
                 f"Cannot reach the model server at {self._base_url}. Start it (LM Studio's "

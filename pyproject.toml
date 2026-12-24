@@ -29,7 +29,10 @@ dependencies = [
     "uvicorn[standard]>=0.54.0,<1.0",
     "pydantic>=2.14.1,<3.0",
     "pydantic-settings>=2.16.1,<3.0",
-    "httpx>=0.28.1,<1.0",
+    # Held to the versions whose connections trust/guard.py can check. It sets a private
+    # attribute, and makes no client at all when a new version has moved it.
+    "httpx>=0.28.1,<0.29",
+    "httpcore>=1.0.9,<1.1",
     "chromadb>=1.5.9,<2.0",
     "aiosqlite>=0.22.1,<1.0",
     "opentelemetry-sdk>=1.45.1,<2.0",

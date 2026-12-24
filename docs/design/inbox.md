@@ -6,8 +6,9 @@ are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
 described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
 them, the API serves the results, and the [Audit page](pages/audit.md) shows
-them. `quietpost check-audit` measures them on your own mail. The rest isn't
-built.
+them. `quietpost check-audit` measures them on your own mail. The guard on
+outbound connections and its record are built too (`src/quietpost/trust/`, 24 Dec
+2026). The rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -25,6 +26,7 @@ Support/quietpost` on macOS, and `~/.config/quietpost` for the config and
 | `quietpost.yaml`, in the config folder | Settings. `api_key` and `model_server_api_key`, when set here, are plain text. |
 | `quietpost.db`, in the data folder | SQLite, table `episodes`: each chat turn, with its session, role, text and time. |
 | `chroma/`, in the data folder | Two Chroma collections: `cortex_semantic`, with facts about you and the chunks of documents that `doc_search` indexed, and `cortex_procedural`, with the tool sequences of successful runs. |
+| `connections.db`, in the data folder | The [record of outbound connections](#the-record-of-connections). |
 | `tasks.db`, in the data folder | Background task results, only with `task_store: sqlite`. By default they stay in memory. |
 | The workspace | The files the agent reads and writes. |
 
@@ -47,7 +49,6 @@ go into Chroma.
 | Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)). The audit's results aren't stored; they are worked out from these when asked for | The audit |
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
 | The public breach catalogue's entries that name a site (name, domain, date, number of accounts, kinds of data), with the date it was downloaded | Matching breaches on this machine |
-| The network ledger: one row per outbound connection (time, host, port, purpose). Each row holds the hash of the row before it, so an edit to an earlier row shows. | The Trust page |
 | Entries you took off the list of people waiting: a hash of the message and the time | Keeping them off the list, also when a newer export is read |
 | Proposed actions that wait for your click, and what you decided | The approval queue |
 | The results of the attack drill | The Trust page |
@@ -82,7 +83,7 @@ stored.
 4. Ask. `ask/` finds the emails with code (full-text search and
    embeddings). The model then answers from them with no tools and cites them.
    The tool-using chat agent never receives email text and has no inbox tools.
-5. Trust. `trust/` holds the network guard and its ledger (I4), the
+5. Trust. `trust/` holds the guard on connections and its record (I4), the
    approval queue (I8), the tripwires, and the attack drill.
 
 The proposed layout:
@@ -95,12 +96,12 @@ src/quietpost/
                risky.py  check.py
   reader/      reader.py  grounding.py
   ask/         retrieve.py  answer.py
-  trust/       guard.py  ledger.py  approvals.py  tripwires.py
+  trust/       guard.py  ledger.py  watch.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
   mail_cli.py  the commands quietpost import and quietpost demo
   check_cli.py the command quietpost check-audit
   terminal.py  showing an email in a terminal
-  api/routes/  inbox.py (the audit too)  ask.py  trust.py
+  api/routes/  inbox.py (the audit too)  connections.py  ask.py  trust.py
 ui/src/app/    today/  audit/  ask/  trust/  settings/
 ```
 
@@ -108,6 +109,48 @@ Every model call ends in one of two classes: `OllamaProvider` in
 `models/provider.py` or `OpenAICompatibleProvider` in `models/openai_compat.py`.
 I1 is checked in a helper that both call before sending, so a new code path
 can't skip it.
+
+## The record of connections
+
+`trust/guard.py` builds every HTTP client that Quietpost uses. A client gets a route, which
+says what it is for and where it may connect: one host and port, public addresses only, or
+addresses on this computer and the local network only. The rule is applied where the
+connection is made. The guard looks the host up, checks every address, adds an entry to the
+record, and connects to an address that it checked. So a name that points somewhere else a
+moment later changes nothing, and a connection that can't be recorded isn't made.
+
+| What for | Where it may go |
+|---|---|
+| `model`: the model server | The host and port in the settings, and only while every address of that host is on this computer or the local network |
+| `web-page`: `web_fetch` | Public addresses |
+| `breach-list`: the list of known breaches | haveibeenpwned.com, port 443 |
+| `https-check`: `quietpost doctor --online` | example.com, port 443 |
+| `traces`: the export of traces and metrics, off by default | The collector in the settings. It is recorded once, when the export starts: gRPC opens its own sockets, and again when they drop. |
+| `other`: anything that isn't one of these clients | Recorded and not stopped (see below) |
+
+With a proxy in the system's settings, the guard checks and records each request, and lets
+the client connect to the proxy only. The proxy looks the name up again, so its choice of
+address isn't checked.
+
+The record is `connections.db`, a file of its own in the data folder. An import can then
+never hold up a connection, and deleting the mail keeps the record. Each entry has the time,
+the host, the port, the address, the purpose and whether it was refused, and a hash of these
+and of the entry before it. An entry that was changed or removed later shows, also one that
+was removed from the end. This catches a damaged file and an edit by hand. It doesn't stop
+someone who can write the file from computing all the hashes again, or from deleting it.
+
+Not in the record:
+
+- connections to this computer, because nothing leaves by them. A refused one is recorded.
+- name lookups. The operating system's resolver makes them.
+- what other programs connect to, Ollama among them.
+
+While `quietpost serve` runs, `trust/watch.py` also notices TCP connections that don't come
+from the guard, such as those of a plugin, and records them as `other`. They aren't stopped,
+because a plugin is your choice. On Windows, Python's audit events don't report the
+connections of asyncio, so the watcher wraps that call. It can't see sockets that a library
+opens in C, and it can't see UDP. The server runs on asyncio's own event loop for this
+reason; uvloop connects in C.
 
 ## Limits on hostile mail
 
@@ -159,7 +202,7 @@ by a style sheet, by its colour or by its size isn't marked, though it is kept.
 | I1. A model call that contains text from outside (an email, a page, a file) gets no tool schemas. | Each `Message` records where its text came from, and the providers' shared helper raises an error for a call with outside text and tools, before anything is sent. | A test sends outside text with tools on every path that calls a model and expects the error each time. |
 | I2. The mailbox is opened read-only, with `EXAMINE` and `BODY.PEEK`, and no command that changes it is sent. There is no code that sends mail. | `inbox/imap.py` ([ADR-005](../architecture-decisions/ADR-005-read-only-mailbox.md)) | A test mail server records every command, and the test fails on any command outside a fixed list. |
 | I3. Models run on this machine or the local network. | Built: see THREAT_MODEL.md. | |
-| I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and the IMAP connection | A test that fails on any other host, and an `.mbox` audit with networking blocked. |
+| I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and later the IMAP connection. Built for the clients there are. | `tests/security/test_network_gate.py` runs the app and fails on any other host, or on a connection that isn't in the record. Still to come: an `.mbox` audit with networking blocked. |
 | I5. Every number, date and name the Reader returns appears in its email, or it is dropped. | `reader/grounding.py` | A mocked model that returns invented values, and property tests on how amounts and dates are normalised. |
 | I6. Text from an email is shown as quoted sender content, never in Quietpost's own voice. It loads nothing remote, and links show their real domain. | `inbox/html_text.py`, `inbox/letter.py`, the UI's envelope and its Content-Security-Policy. Built for the Audit page. | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, browser checks, and the existing test of the policy. |
 | I7. Memory learns only from your own words, so email text never becomes a fact about you. | `memory/semantic.py`, built for chat | The existing tests, plus fixtures made of email text. |

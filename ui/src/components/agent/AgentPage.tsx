@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef } from "react";
 
 import { useAgentSession } from "@/lib/agentSession";
+import { recheckConnections } from "@/lib/connections";
 import { recheckModels, useModelStatus } from "@/lib/health";
 import { count, groupTurns, isFinished, phaseOf, summarize, type Turn } from "@/lib/turns";
 
@@ -53,6 +54,14 @@ export function AgentPage() {
       recheckModels();
     }
   }, [failed]);
+
+  // An answer can have fetched a web page: the count in the rail asks again.
+  const answering = session.isStreaming;
+  useEffect(() => {
+    if (!answering) {
+      recheckConnections();
+    }
+  }, [answering]);
 
   function send(message: string, capability: Turn["capability"]) {
     void session.sendMessage(message, capability);

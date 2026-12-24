@@ -6,12 +6,12 @@ import { api } from "@/lib/api";
 import { formatDay } from "@/lib/format";
 import type { Waiting, WaitingEntry } from "@/lib/mail";
 import { count } from "@/lib/turns";
+import type { Loaded } from "@/lib/useSection";
 
 import { Button } from "../Button";
 import { OutsideText } from "../OutsideText";
 import { dismissToast, toast } from "../Toast";
 import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
-import type { Loaded } from "./useSection";
 
 export function waitingOnYou(data: Waiting): WaitingEntry[] {
   return data.entries.filter((entry) => entry.known && !entry.dismissed);

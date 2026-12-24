@@ -7,6 +7,7 @@ import { formatDate, formatNumber, formatPercent, formatWhen } from "@/lib/forma
 import type { Mailbox } from "@/lib/mail";
 import { recheckMailbox, useMailbox } from "@/lib/mailbox";
 import { count } from "@/lib/turns";
+import { useSection } from "@/lib/useSection";
 
 import { Button } from "../Button";
 import { CopyIcon } from "../icons";
@@ -17,7 +18,6 @@ import { NewslettersSection } from "./Newsletters";
 import { OrganisationsSection } from "./Organisations";
 import { RiskySection } from "./Risky";
 import { SourceSheet } from "./SourceSheet";
-import { useSection } from "./useSection";
 import { peopleIn, WaitingSection, waitingOnYou } from "./Waiting";
 
 /** The audit that needs no model: who is waiting, who has your data, what to leave, whom to doubt. */

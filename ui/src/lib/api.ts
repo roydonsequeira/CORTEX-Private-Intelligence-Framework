@@ -1,3 +1,4 @@
+import type { Connections, ConnectionTotals } from "./connections";
 import type { BreachList, MailMessage, Mailbox, Newsletters, Organisations, Risky, Waiting } from "./mail";
 import type { AgentState, HealthResponse, MemorySearchResult, ToolSchema } from "./types";
 
@@ -69,6 +70,11 @@ export const api = {
     const data = await request<{ sessions: string[] }>("/memory/sessions");
     return data.sessions;
   },
+
+  /** The record of connections, the newest first, from before the entry `before`. */
+  connections: (limit: number, before?: number) =>
+    request<Connections>(`/connections?limit=${limit}${before === undefined ? "" : `&before=${before}`}`),
+  connectionTotals: () => request<ConnectionTotals>("/connections/totals"),
 
   mailbox: () => request<Mailbox>("/inbox"),
   waiting: () => request<Waiting>("/inbox/waiting"),

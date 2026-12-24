@@ -9,12 +9,12 @@ from quietpost import cli
 from quietpost.config import settings as settings_module
 from quietpost.exceptions import QuietpostModelError
 from quietpost.models import factory
+from quietpost.trust import guard
 from tests.unit._fake_ollama import OLLAMA_COM, FakeOllama, route_ollama
 
 
 def _doctor_stays_offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No HTTPS check, and no look at port 8000, where a real Quietpost may be running."""
-    monkeypatch.setattr("httpx.get", lambda *args, **kwargs: None)
+    """No look at port 8000, where a real Quietpost may be running."""
     monkeypatch.setattr(cli, "_port_free", lambda host, port: True)
 
 
@@ -69,7 +69,15 @@ def test_doctor_connects_to_example_com_only_with_online(
 ) -> None:
     """The HTTPS check is the one connection doctor makes off this computer."""
     fetched: list[str] = []
-    monkeypatch.setattr("httpx.get", lambda url, **kwargs: fetched.append(url))
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        fetched.append(str(request.url))
+        return httpx.Response(200)
+
+    guarded, transport = guard.client, httpx.MockTransport(answer)
+    monkeypatch.setattr(
+        guard, "client", lambda route, **kwargs: guarded(route, transport=transport, **kwargs)
+    )
     monkeypatch.setattr(cli, "_port_free", lambda host, port: True)
     route_ollama(monkeypatch, factory, FakeOllama({"qwen2.5:7b": None, "nomic-embed-text": None}).transport())
 
