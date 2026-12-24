@@ -87,7 +87,8 @@ the limits.
 - On a mail server that adds no `Authentication-Results` header, an email that a filter
   moves out of the inbox and that has your address in From counts as yours.
 - `quietpost sync` was tested against a mail server from another project and one written
-  for the tests, not yet against Gmail itself.
+  for the tests. It has run against Gmail once (24 Dec 2026). There, the commands sent are
+  known from Quietpost's own count, not from a recorder between the two.
 - Imported mail is stored as plain text, and Quietpost relies on full-disk encryption
   ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)).
   `quietpost doctor`, `import` and `sync` say when the system doesn't confirm that the

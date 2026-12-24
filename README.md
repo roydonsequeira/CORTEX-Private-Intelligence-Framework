@@ -32,7 +32,7 @@ quietpost sync you@gmail.com        # or: quietpost import "All mail Including S
 quietpost serve
 ```
 
-`quietpost sync` reads the last 12 months of the mailbox from its server over IMAP. It can't change anything there: its client has seven commands, all for reading, and marks nothing as read. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which you type into the terminal once and the operating system's keyring keeps. Other providers work with `--server`, but not Outlook.com, which needs OAuth. It was tested on made-up mail with [GreenMail](https://greenmail-mail-test.github.io/greenmail/), a mail server from another project, and not yet with Gmail itself. `quietpost import` reads the `.mbox` file of a [Google Takeout](https://takeout.google.com/) export instead, without changing the file.
+`quietpost sync` reads the last 12 months of the mailbox from its server over IMAP. It can't change anything there: its client has seven commands, all for reading, and marks nothing as read. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which you type into the terminal once and the operating system's keyring keeps. Other providers work with `--server`, but not Outlook.com, which needs OAuth. It was tested on made-up mail with [GreenMail](https://greenmail-mail-test.github.io/greenmail/), a mail server from another project, and run on one Gmail mailbox (24 Dec 2026, one month of mail). `quietpost import` reads the `.mbox` file of a [Google Takeout](https://takeout.google.com/) export instead, without changing the file.
 
 The audit lists:
 
@@ -366,7 +366,7 @@ curl -X POST http://localhost:8000/chat/message \
 - The `restricted` sandbox is best effort. Use `container` for code you don't trust.
 - Pasted text with no quotes and no request in front of it reads as your own words, so it can still ask for a file write.
 - Through a proxy in the system's settings, `web_fetch` can't check the address it reaches, because the proxy looks the name up itself.
-- `quietpost sync` hasn't been tried with Gmail itself. The audit's accuracy on recent real mail isn't measured.
+- `quietpost sync` has run on one Gmail mailbox, once. Reading only the new mail in a later run was tested on made-up mail, not on Gmail. The audit's accuracy on recent real mail isn't measured.
 - With `model_server: openai-compatible`, Quietpost checks only the model's name, so it can't tell when that server passes a model on to another computer.
 - LATS and the supervisor mode haven't been evaluated against a live model.
 - CI runs on Linux. Installing a wheel was tested on Windows 11 and on Ubuntu 24.04 under WSL (14 Nov 2026). macOS is untested.

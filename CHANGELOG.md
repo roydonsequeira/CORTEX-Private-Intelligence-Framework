@@ -13,7 +13,7 @@ The first version that reads mail. `quietpost sync` reads a mailbox from its ser
 audit then lists who is waiting for an answer, which newsletters you never open, which
 organisations have your address, and which senders look risky. No model is involved, and
 nothing from your mail leaves the computer. It's an alpha: `quietpost sync` was tested on
-made-up mail and not yet with Gmail itself.
+made-up mail and has run on one Gmail mailbox, once.
 
 ### Upgrading from 2.0.0a1
 
