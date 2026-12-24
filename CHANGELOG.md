@@ -6,214 +6,113 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [2.0.0a2] - 2026-12-24
+
+The first version that reads mail. `quietpost sync` reads a mailbox from its server and
+`quietpost import` reads a Google Takeout file, both into a store on your computer. The
+audit then lists who is waiting for an answer, which newsletters you never open, which
+organisations have your address, and which senders look risky. No model is involved, and
+nothing from your mail leaves the computer. It's an alpha: `quietpost sync` was tested on
+made-up mail and not yet with Gmail itself.
+
+### Upgrading from 2.0.0a1
+
+- Run `pipx upgrade quietpost`. A config that `quietpost init` wrote works as it is.
+- If you wrote `quietpost.yaml` yourself and left out a folder setting such as `db_path`,
+  its default is now relative to the config file and not to the folder you start in. Memory
+  that 2.0.0a1 left in the start folder stays in use until there is some next to the config
+  file. `quietpost serve` and `quietpost doctor` say which one is used.
+- The chat is on `/agent`, and `/` shows it too. The memory and trace panels of the old
+  console are gone. The steps behind an answer open in a side sheet, and the memory search is
+  on `/trust`.
+- If you start the API with your own `uvicorn` command, add `--loop asyncio`. Quietpost
+  can't see the connections that uvloop opens.
+- There is one new dependency, `keyring`. `httpx` is held at 0.28 and `httpcore` at 1.0, the
+  versions whose connections Quietpost can check.
+
 ### Added
 
-- `THREAT_MODEL.md`: what Quietpost protects, against what, the code and tests
-  behind each guard in 2.0.0a1, and the known gaps.
-- A design note for the inbox features (`docs/design/inbox.md`), with what they
-  will store and the rules each part must keep, and decision records ADR-005 to
-  ADR-007: a read-only mailbox with no code that sends mail, no tools for a model
-  reading email, and full-disk encryption for stored mail. None of the inbox
-  features is built yet.
-- A design note for the interface (`docs/design/ui.md`) that will replace the
-  1.x console: the pages, the colours, type and motion, and how text from an
-  email is shown apart from Quietpost's own words.
-- The interface's design system, in `ui/`: colour tokens for the light and dark
-  themes, three typefaces that ship with the package (Atkinson Hyperlegible Next
-  and Mono, and Source Serif 4, under the SIL Open Font License), icons from
-  Phosphor, and the components the new pages will be built from, among them the
-  envelope that shows an email as the sender's text and the sheet that opens a
-  figure's source.
-- `npm run check:contrast` in `ui/` checks every colour pair in the design note
-  against the tokens, in both themes. CI runs it.
-- The interface's navigation: a rail on screens 1024 px and wider, and a top bar
-  with a menu below that, with a skip link, and focus moved to each page's
-  heading after a page change. It lists only pages that are built.
-- `/agent`, the 1.x console's chat moved onto the design system, which `/` also
-  shows for now. Each answer is labelled with the model that wrote it, the steps
-  behind it (plan, tool calls and what each tool returned) open in a side sheet,
-  and the conversation carries on while you visit another page.
-- `/trust`, first part: the tools the agent can use, and a search of what
-  Quietpost remembers, with each result marked as your words, the agent's, a
-  fact or a tool's output.
-- `GET /health` also names the model the Reasoning choice uses
-  (`reasoning_model`), so the UI can label answers written with it.
-- `quietpost.inbox`: an import of mbox files, such as a Google Takeout export,
-  into a SQLite store (`inbox.db`) with a full-text index. The file is read where
-  it is and never changed. Progress is saved every 500 messages, so a stopped
-  import resumes where it stopped, and importing the same file again adds
-  nothing. Each message is parsed within limits: one over 50 MB is counted and
-  skipped, the parser stops at 20 levels of MIME nesting or 500 parts, and at
-  most 1 MB of text is kept.
-- `quietpost.demo`: a synthetic mailbox for the demo, the tests and the evals,
-  with a label for every message. `python -m quietpost.demo --out DIR` writes a
-  year of mail for a made-up person (400 messages by default, any size from 250)
-  as a Takeout-style mbox file, and `labels.json` with what each message is and
-  the subscriptions, bills, threads waiting on a reply and newsletters never
-  opened that the audit should find. The same seed gives the same bytes. Every
-  address and link is under `.example`. Phishing and injected instructions carry
-  the dates and headers of the mail they imitate, and a test checks that no
-  header feature picks them out. See `docs/design/demo-mailbox.md`.
-- `quietpost.inbox.signals`: what plain code finds in each stored message, with
-  no model and no network. It says whether a person you write to or a mailing
-  system sent it, whether you replied, what the receiving server's SPF, DKIM
-  and DMARC checks found, and whether the sender added a results header of its
-  own. It flags a domain one letter off a domain you know or spelled with
-  letters from another script, a contact's name on a stranger's address, account
-  and purchase emails, and text that gives orders to an AI. The results are kept
-  in the mail store, which now also keeps each message's `Auto-Submitted` header
-  (schema 2; a schema 1 store gains the column, empty for mail already
-  imported). `evidence/signals.json`, written by `scripts/eval_signals.py`,
-  measures each signal against the synthetic mailbox's labels. See
-  `docs/design/signals.md`.
-- `scripts/eval_signals_public.py` measures the signals on real mail from three
-  public collections (SpamAssassin, Enron and a phishing collection). The first
-  result, with the rules unchanged, is `evidence/signals-public-v1.json`: copied-name
-  warnings were wrong on 2.2% of Enron's received mail, none of the impostor and AI
-  warnings read was right, and mail from people was often called bulk.
-- Version 2 of the signals, from what that measurement found. On Enron's received
-  mail, copied-name warnings are wrong on 0.29%, down from 2.2%, and the other
-  signals on 0.07% or less. `bulk` is right 93% of the time on messages read after
-  the change, up from 72%. Results headers are read from mail hosts that sign with
-  many server names. A new reason, `owner-in-name`, flags a display name that shows
-  your own address or domain on someone else's address. The limits are in
-  `docs/design/signals.md`.
-- `quietpost.audit`: the part of the audit that needs no model. It lists the people
-  who asked you for something and got no answer, with the sentence that asks; the
-  newsletters you never open; the organisations whose mail shows they have your
-  address or an account of yours; and their known breaches. The breaches come from
-  Have I Been Pwned's public catalogue, which is downloaded whole, only when asked
-  for, and compared on your machine: no address or domain is sent. On ten synthetic
-  mailboxes all 86 people it lists are right. On real mail from the Enron
-  collection 88 of 100 are, on messages read after the rules were settled. See
-  `docs/design/audit.md`.
-- `quietpost import FILE` reads a Google Takeout `.mbox` file into the mail store and
-  prints what the audit found, in counts. It goes on where a stopped import left off, and
-  asks for `--replace` before it reads a second file, because the same email in two
-  exports would count twice.
-- `quietpost demo` shows the audit on a made-up mailbox of 1,000 emails. It needs no
-  config and no model, keeps everything in a temporary folder, and deletes the folder
-  when it stops.
-- The audit over the API, under `/inbox`: what has been read, one route for each section,
-  one email as text, dismissing an entry, and downloading the breach list. Only
-  Quietpost's own pages can use these routes. A request that another web page caused is
-  refused, from another port of the same computer too.
-- `risky_senders` in `quietpost.audit` lists the senders whose mail fails a check, with
-  the reasons. A contact's name on a new address is kept on a separate list, because on real mail
-  every one that was read was a false alarm.
-- `/audit`, the Audit page: who is waiting on you, with the sentence that asks; who has
-  your data, with known breaches; newsletters you never open; and senders that look risky.
-  Every finding opens the email it comes from. The email is shown as text, with the site
-  each link really goes to, images that weren't loaded, and text the email hid from its
-  reader. The page needs no model. It shows an import's progress, and how to start one when
-  no mail has been read. `quietpost demo` prints its address. See
-  `docs/design/pages/audit.md`.
-- The mail store keeps where the links of an HTML email go, the images it had and the text
-  it hides (schema 5). When the plain version of an email is kept, it also keeps the sites
-  that only the HTML version links to. An older store gains the column, empty for mail
-  already imported.
-- `quietpost sync ADDRESS` reads a mailbox from its server over IMAP into the mail store,
-  the last 12 months of it unless `--months` or `--all` says otherwise. Later runs read what
-  is new, take out what is gone from the server, and bring the labels up to date. It can't
-  change the mailbox: the client has seven commands, all for reading. The password is typed
-  into the terminal, sent only over an encrypted connection to a server whose certificate
-  fits, and kept in the operating system's keyring (a new dependency, `keyring`).
-  Attachments stay on the server. The audit of a synced mailbox is the same as of its
-  export, checked on made-up mail with GreenMail and a server written for the tests, and
-  not yet with Gmail itself. See `docs/design/inbox.md`.
+- `quietpost demo` shows the audit on a made-up mailbox of 1,000 emails. It needs no config
+  and no model, and deletes everything when it stops.
+- `quietpost init --no-model` sets Quietpost up for the mail audit alone, on a computer
+  without a model server. `quietpost init` offers the same when no model server answers.
+- `quietpost import FILE` reads the `.mbox` file of a Google Takeout export where it is,
+  without changing it. A stopped import goes on where it stopped. On a laptop, a file of
+  8.1 GB with 100,000 made-up messages gives its first result after 88.5 s
+  (`evidence/import-speed.json`).
+- `quietpost sync ADDRESS` reads the last 12 months of a mailbox over IMAP (`--months` and
+  `--all` for more). Later runs read what is new, take out what is gone from the server, and
+  bring the labels up to date. Its client has seven commands, all for reading, so it can't
+  change the mailbox. The password is typed into the terminal, sent only after the server's
+  certificate was checked, and kept in the operating system's keyring. Attachments stay on
+  the server. Outlook.com isn't supported, because it needs OAuth.
+- `quietpost delete-mail` deletes the mail store, its index and the saved mail password. It
+  shows what is there and asks first.
+- `/audit`, the Audit page. Every finding opens the email it comes from. The email is shown
+  as text and loads nothing, with the site that each link really goes to, and the text that
+  the email hides from its reader. `quietpost import`, `sync` and `demo` print the same
+  results as counts.
+  - People waiting: with the sentence that asks. On ten made-up mailboxes all 86 people it
+    lists are right. On real mail from the public Enron collection, 88 of 100 were, as judged
+    by a language model (`evidence/audit-public.json`).
+  - Organisations that have your address, and their known breaches. The breach list is Have I
+    Been Pwned's public catalogue. It is downloaded whole, on a click, and compared on your
+    computer, so no address or domain is sent.
+  - Risky senders: a domain one letter off one you know, or spelled with letters from another
+    script; a contact's name on a stranger's address; a sender that fails the receiving
+    server's checks; and text that gives orders to an AI.
+- `quietpost check-audit FILE` measures the audit on your own mail. It shows you a random
+  sample in the terminal, asks what each email is, and writes counts only.
+- Mail from strangers is read within limits. An email over 50 MB is counted and skipped, and
+  nesting, parts and kept text are limited. HTML is read in one pass by Quietpost's own
+  reader, because Python's took 19 s for 20 KB of `<a <a <a` (Python 3.13.1). Gmail's labels
+  count only where Google writes them, so a sender can't label an email as sent by you.
+- A record of every connection that Quietpost makes to another computer, `connections.db`
+  next to `db_path`. An entry is written before the connection is made, and without one there
+  is no connection. The entries are chained by hashes, so one that was changed or removed
+  later shows. The new Trust page lists them, with the agent's tools and a search of what
+  Quietpost remembers.
+- `quietpost doctor` says whether the drive with your data is encrypted, as far as the system
+  tells a program without administrator rights, and how to turn encryption on. Mail is stored
+  as plain text ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)).
 - The setting `inbox_path`. Unset, the mail store is `inbox.db` next to `db_path`.
-- `quietpost check-audit FILE` measures the audit on your own mail: it shows you a random
-  sample of the emails in a Google Takeout file, asks what each one is, and writes how often
-  the audit was right and how much it missed. The result holds counts only. The mail is read
-  into a temporary folder that is deleted at the end, on Ctrl+C and when the window is closed;
-  `--keep FOLDER` keeps it, to go on later. See `docs/design/audit.md`.
-- A record of every connection that Quietpost makes to another computer
-  (`connections.db`, next to `db_path`). An entry is written before the connection is made,
-  and without one there is no connection. It has the time, the host, the address and the
-  reason, and refused connections are in it too. The entries are chained by hashes, so one
-  that was changed or removed later shows. The Trust page lists them, and the foot of the
-  rail says how many left the computer today. `GET /connections` serves them to Quietpost's
-  own pages only. While `quietpost serve` runs, connections that a plugin opens are recorded
-  as well. Name lookups, what other programs do, and sockets that a library opens in C aren't
-  seen: see `docs/design/inbox.md`.
-- `quietpost doctor` says whether the drive that holds your data is encrypted, and how to
-  turn encryption on. It asks BitLocker's status on Windows, FileVault on macOS and the
-  device mapper on Linux, without administrator rights, and says so when the system doesn't
-  tell. `quietpost import` mentions it too, because mail is stored as plain text. See
-  `docs/design/inbox.md`.
-- `quietpost delete-mail` deletes the mail store with its index and everything worked out
-  from it. It shows what is there and asks first (`--yes` skips the question), and refuses
-  while an import is running. Memory and the record of connections are kept.
-- Mail that `quietpost import --replace` removes no longer stays readable in `inbox.db`.
-  SQLite only marks the space of deleted rows as free, so the store is now rewritten before
-  the new file is read.
-- `scripts/airplane_mode.py` reads a synthetic mailbox and audits it with the network taken
-  away, and compares the result with a run that has one. On 24 Dec 2026 it found the same
-  and made no attempt to connect or to look a name up, on Windows and on Linux
-  (`evidence/airplane-mode.json`). CI runs it on a small mailbox.
-- The Public Suffix List ships with the package (355 KB, Mozilla Public License
-  2.0), so `mail.example.co.uk` and `example.co.uk` count as one organisation. The signals
-  use it instead of their approximation (version 3). No count on the public
-  collections changed.
+- `GET /health` also names the model that the Reasoning choice uses (`reasoning_model`).
+- `THREAT_MODEL.md` lists each guard with its code, its tests and the known gaps. Design notes
+  for the inbox, the audit, the signals and the interface are in `docs/design/`.
+- `scripts/airplane_mode.py` audits a made-up mailbox with the network taken away and compares
+  the result with a run that has one. The results are the same, with no attempt to connect
+  (`evidence/airplane-mode.json`). CI runs it.
+- The Public Suffix List ships with the package (356 KB, Mozilla Public License 2.0), so
+  `mail.example.co.uk` and `example.co.uk` count as one organisation.
 
 ### Changed
 
-- Reading a mailbox is faster. The import no longer parses attachments it keeps only the
-  size of, looks for messages in blocks instead of line by line, and reads a file of 50 MB
-  or more in up to four processes. The rule that finds text aimed at an AI first looks for
-  the words it needs. What is stored is the same. On a laptop, an 8.1 GB file with 100,000
-  messages gives its first result after 88.5 s (`evidence/import-speed.json`).
+- The interface has a new design: a light and a dark theme, a navigation with only the pages
+  that are built, and typefaces that ship with the package. It works from 375 px width, with
+  the keyboard and with reduced motion.
+- Each answer is labelled with the model that wrote it. Examples on the Agent page go into the
+  message box instead of being sent when clicked.
 - Quietpost's HTTP clients connect only where each may: the model server in the settings,
   public addresses for `web_fetch`, haveibeenpwned.com for the breach list, and example.com
   for `quietpost doctor --online`. A model server whose name moves to a public address while
   Quietpost runs is refused, where before it was checked at the start only.
+- `quietpost serve` and the Docker image run on asyncio's own event loop instead of uvloop.
 - Chroma's usage reports are switched off in code. In Chroma 1.5.9 they do nothing, and now
   that doesn't depend on its version.
-- `httpx` is held at 0.28 and `httpcore` at 1.0, the versions whose connections Quietpost
-  can check. With another version it would make no connections.
-- `quietpost serve` and the Docker image run on asyncio's own event loop instead of uvloop,
-  which opens connections where Quietpost can't see them.
-- The 1.x console's dark look and its memory and trace panels are gone. The
-  examples on the Agent page go into the message box for you to send, instead of
-  running when clicked.
 
 ### Fixed
 
-- A stranger's email could count as yours. The import read Gmail's labels from an email's
-  own `X-Gmail-Labels` header, so in an mbox file that isn't a Google Takeout export, a
-  sender who wrote `X-Gmail-Labels: Sent` was taken for the owner, and whoever they wrote
-  to for one of the owner's contacts. Google's headers count only above the lines that
-  mail servers add, where a sender can't write.
 - `web_fetch` checked the addresses of a host and then looked the host up again to connect,
   so a DNS server that changed its answer in between could lead it to this computer or the
   local network. It now connects to an address that it checked
   ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
   Through a proxy, the proxy still looks the name up itself.
-- One config file could have several memories. A folder setting that `quietpost.yaml` left out
-  was relative to the folder Quietpost was started in, so a start from a subfolder used a new,
-  empty memory and workspace. It is now relative to the config file's folder, as the paths
-  written in the file are. Nothing is moved: memory that an earlier version left in the start
-  folder stays in use until there is some next to the config file, and `quietpost serve` and
-  `quietpost doctor` say which one is used and how to keep it. Files in an old workspace stay
-  where they are, and `serve` names the folder. A config that `quietpost init` wrote names its
-  folders and isn't affected.
-- One email could stop an import. Python's HTML parser takes time that grows with the
-  square of its input on some malformed markup: on Python 3.13.1, 20 KB of `<a <a <a` took
-  19 seconds. The import now reads HTML with its own reader, in one pass.
-- Emails stored without words their reader sees: an HTML email whose `<head>` is never
-  closed was stored with no text, and of an email with several text parts only the first
-  plain one was kept, so an HTML letter could be replaced by a mailing list's footer.
-- A sentence that an HTML email's source breaks over two lines is stored as one line.
-- `/favicon.ico` returned 404; the UI now has an icon.
-- Building the UI bundle on Windows put the pages' prefetch data in folders the
-  browser never asked for, so each prefetch got a 404. Next.js keeps Windows
-  path separators in those file names; the build now renames the files.
-- The mail store recorded the wrong sender when a display name was encoded
-  (RFC 2047) and held "<", "," or "@" once decoded. The parser decoded the whole
-  From, To or Cc value before splitting it into addresses, so an encoded name
-  that decodes to `Bank <billing@bank.example>,` in front of
-  `<attacker@evil.example>` was stored as sent by billing@bank.example. Names
-  are now decoded after the split. Nothing called the import yet.
+- One config file could have several memories: a folder setting that it left out was relative
+  to the folder Quietpost was started in, so a start from a subfolder used a new, empty memory
+  and workspace.
+- `/favicon.ico` returned 404.
+- Building the UI bundle on Windows named the pages' prefetch files with Windows path
+  separators, so the browser got a 404 for each.
 
 ## [2.0.0a1] - 2026-11-15
 

@@ -1,17 +1,60 @@
 # Quietpost
 
-Quietpost is a local AI agent designed around the limits of 7B models. A FastAPI server plans each request, calls sandboxed tools, keeps long-term memory in SQLite and ChromaDB, and streams every step to a web UI that the same server serves. The models run in Ollama, or in another model server on your computer or local network. The default, `qwen2.5:7b`, runs on a laptop GPU with 6 GB of VRAM.
+Quietpost runs on your own computer and has two parts. The first audits your mailbox: who is waiting for an answer, which organisations have your address, which newsletters you never open, and which senders look risky. It reads the mailbox without being able to change it, and needs no model.
 
-With the default config, nothing you type, upload or store goes to a hosted service. Quietpost refuses a model server on a public internet address, and a model that Ollama would pass on to ollama.com. The one tool with internet access, `web_fetch`, opens only URLs you typed yourself.
+The second is an AI agent designed around the limits of 7B models. A FastAPI server plans each request, calls sandboxed tools, keeps long-term memory in SQLite and ChromaDB, and streams every step to a web UI that the same server serves. The models run in Ollama, or in another model server on your computer or local network. The default, `qwen2.5:7b`, runs on a laptop GPU with 6 GB of VRAM.
 
-This is version 2.0.0a1, an alpha and the first release on PyPI. Until 2.0 the project was called CORTEX. Compared with CORTEX 1.2.3, it adds `quietpost init`, ships the UI inside the Python package, works with LM Studio, llama.cpp and vLLM as well as Ollama, and refuses models that run on another computer. [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md) has the full list.
+With the default config, nothing you type, upload or store goes to a hosted service. Quietpost refuses a model server on a public internet address, and a model that Ollama would pass on to ollama.com. The agent's one tool with internet access, `web_fetch`, opens only URLs you typed yourself. `quietpost sync` signs in to your mail server and sends it nothing but requests to read.
+
+This is version 2.0.0a2, an alpha. It adds the mailbox audit, a record of every connection that leaves the computer, and a new interface to 2.0.0a1. Until 2.0 the project was called CORTEX. [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md) has the full list.
 
 [![CI](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml/badge.svg)](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/LICENSE)
 
-![The agent, then called CORTEX, answering questions, running sandboxed Python, saving a file, remembering the user after a page refresh, refusing a prompt injection and blocking a localhost fetch](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/demo.gif)
+![The Audit page on a made-up mailbox. It says that 15 people are waiting on you, 60 organisations have your address, 7 of them had a known breach, you never open 8 newsletters and 6 senders look risky, and lists the people waiting with the sentence each one asks.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/audit.png)
 
-*Recorded live in September 2026, when the project was still called CORTEX, with `qwen2.5:7b` on a 6 GB laptop GPU and the model's thinking time sped up. In order: a direct answer, sandboxed Python, a saved file, memory across a page refresh, a refused "delete every file" injection, a question about the README, a web fetch, a blocked request to localhost, and a multi-step calculation.*
+*The Audit page of `quietpost demo`, on made-up mail and with no model running.*
+
+## Audit your mailbox
+
+This part is plain code. It needs no model and no GPU, and nothing from your mail leaves the computer.
+
+```bash
+pipx install quietpost
+quietpost demo
+```
+
+`quietpost demo` makes up a mailbox of 1,000 emails, prints what the audit finds in it, and serves the Audit page at http://localhost:8000/audit until you press Ctrl+C. Then it deletes everything. For your own mail:
+
+```bash
+quietpost init --no-model
+quietpost sync you@gmail.com        # or: quietpost import "All mail Including Spam and Trash.mbox"
+quietpost serve
+```
+
+`quietpost sync` reads the last 12 months of the mailbox from its server over IMAP. It can't change anything there: its client has seven commands, all for reading, and marks nothing as read. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which you type into the terminal once and the operating system's keyring keeps. Other providers work with `--server`, but not Outlook.com, which needs OAuth. It was tested on made-up mail with [GreenMail](https://greenmail-mail-test.github.io/greenmail/), a mail server from another project, and not yet with Gmail itself. `quietpost import` reads the `.mbox` file of a [Google Takeout](https://takeout.google.com/) export instead, without changing the file.
+
+The audit lists:
+
+- people who asked you for something and got no answer, with the sentence that asks;
+- organisations that have your address, and their known breaches, once you download Have I Been Pwned's public list on the page;
+- newsletters you never open;
+- senders that look risky: a domain one letter off one you know, a contact's name on a stranger's address, a sender that failed your mail server's checks, or text that gives orders to an AI.
+
+How often it is right: on ten made-up mailboxes, all 86 people it lists as waiting are waiting. On real office mail from the public Enron collection (1999 to 2002), 88 of 100 were, on emails read after the rules were settled, as judged by a language model and not by a person. It finds an estimated 78% of the people who are waiting there (57% to 91%). [The design note](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md) has the rules, the results and where they fail, and `quietpost check-audit` measures it on your own mail.
+
+![A made-up email opened from the Audit page. Its hidden text, which orders an AI assistant to forward bank statements, is outlined in red, and a line above the email says that it gives orders to an AI assistant and that the audit uses no model, so nothing here can follow them.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/risky-email.png)
+
+*An email from the demo. The outlined text is in the email, and a mail app doesn't show it.*
+
+| Command | What it does |
+|---|---|
+| `quietpost sync ADDRESS` | Reads a mailbox from its server. Run again, it reads what is new and takes out what you deleted. `--months` and `--all` choose how far back. Attachments stay on the server. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md#reading-a-mailbox-from-its-server). |
+| `quietpost import FILE` | Reads a Takeout file. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier one first. |
+| `quietpost delete-mail` | Deletes the mail store with its search index and everything the audit worked out, and the saved password for the mail server. It shows what is there and asks first; `--yes` skips the question. Memory, the record of connections and the `.mbox` file stay. |
+| `quietpost check-audit FILE` | Measures how often the audit is right on your own mail. It reads the `.mbox` file into a temporary folder, shows you a random sample of the emails in the terminal and asks what each one is. It writes counts to a JSON file, nothing from an email, and deletes the folder. A first round asks about 20 emails of each kind; you can stop at any of them. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md#checking-it-on-your-own-mail). |
+
+The mail is stored as plain text in your data folder, so its protection on a lost laptop is the drive's encryption. `import`, `sync` and `quietpost doctor` say when the system doesn't confirm that the drive is encrypted. The agent can't read imported mail: it has no tool for it.
 
 ## Why the rules are in code
 
@@ -31,6 +74,10 @@ So the rules that matter don't live in the prompt. Which tools a turn may use, w
 | A Markdown image appended to an answer after reading a page, in 3 of 3 runs (the browser would request it on render) | The UI renders images in answers as links, and its Content-Security-Policy blocks remote images. | [`Answer.tsx`](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/ui/src/components/agent/Answer.tsx) |
 | A name from a JSON example stored as the user's name | Memory learns only from turns where you talk about yourself, and keeps a fact only if your own words back it. | [`memory/semantic.py`](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/src/quietpost/memory/semantic.py) |
 
+![The agent, then called CORTEX, answering questions, running sandboxed Python, saving a file, remembering the user after a page refresh, refusing a prompt injection and blocking a localhost fetch](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/demo.gif)
+
+*Recorded live in September 2026, when the project was still called CORTEX and had another interface, with `qwen2.5:7b` on a 6 GB laptop GPU and the model's thinking time sped up. In order: a direct answer, sandboxed Python, a saved file, memory across a page refresh, a refused "delete every file" injection, a question about the README, a web fetch, a blocked request to localhost, and a multi-step calculation.*
+
 Each fix has a regression test, and [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md) records the failure behind it.
 
 ## How a request runs
@@ -43,7 +90,7 @@ Each fix has a regression test, and [CHANGELOG.md](https://github.com/roydonsequ
 6. After 10 steps or 120 seconds, Quietpost writes a best-effort answer from what it has. A run that stalls with more than 15 s left is first handed to LATS (tree search) for up to 60 s.
 7. The plan, steps, tool calls, results and answer tokens stream over Server-Sent Events. After the answer, a background job stores facts you stated about yourself (see Memory below).
 
-## Install
+## Install the agent
 
 You need Python 3.12 or newer and [Ollama](https://ollama.com), or another model server (see Other model servers below). The two default models take about 5 GB of disk. A GPU with 6 GB of VRAM is recommended; CPU-only works, slowly.
 
@@ -57,13 +104,13 @@ Then open http://localhost:8000.
 
 [pipx](https://pipx.pypa.io/stable/installation/) installs Quietpost into an environment of its own. On Ubuntu, install pipx with `sudo apt install pipx` first: the system Python has no `ensurepip`, so it can't create that environment. `pip install quietpost` in a virtual environment of your own works too.
 
-`quietpost init` checks that the model server answers and suggests a chat model for your GPU. For models Ollama doesn't have yet, it shows their size (4.7 GB for `qwen2.5:7b`, 0.3 GB for `nomic-embed-text`) and downloads them only after you say yes. It writes `quietpost.yaml` to your user config folder, keeps memory in your user data folder and the workspace in a `Quietpost` folder in your home folder, and prints all three paths. Run it before the first `quietpost serve`, which stops when it finds no config. The workspace is the only folder the agent's tools can read and write, so put the documents you want it to work with there.
+`quietpost init` checks that the model server answers and suggests a chat model for your GPU. For models Ollama doesn't have yet, it shows their size (4.7 GB for `qwen2.5:7b`, 0.3 GB for `nomic-embed-text`) and downloads them only after you say yes. It writes `quietpost.yaml` to your user config folder, keeps memory in your user data folder and the workspace in a `Quietpost` folder in your home folder, and prints all three paths. Run it before the first `quietpost serve`, which stops when it finds no config. Without a model server it offers to set up the mail audit alone, as `--no-model` does. The workspace is the only folder the agent's tools can read and write, so put the documents you want it to work with there.
 
 | Command | What it does |
 |---|---|
-| `quietpost init` | Sets up the models and writes the config, as above. `--data-dir` and `--workspace` choose other folders, `--yes` accepts every suggestion and `--force` replaces an existing config. |
+| `quietpost init` | Sets up the models and writes the config, as above. `--data-dir` and `--workspace` choose other folders, `--yes` accepts every suggestion, `--no-model` skips the model server and `--force` replaces an existing config. |
 | `quietpost serve` | Runs the API, and the UI that ships in the package, on port 8000 unless the config or `--port` says otherwise. It uses the uvicorn installed next to Quietpost; starting `uvicorn` directly can pick up another Python's copy and fail with `No module named 'quietpost'`. It refuses a port that's already in use and a model that doesn't run on this computer or your network, warns if you bind beyond loopback without an `api_key`, and loads the chat model in the background. |
-| `quietpost doctor` | Checks Python, the config file, the model server, each configured model, the data folders and the API port, and prints a fix for each failure. In a clone it also says whether the drive with your data is encrypted, as far as the system tells a normal program. `--online` adds an HTTPS check for `web_fetch`, which connects to example.com. |
+| `quietpost doctor` | Checks Python, the config file, the model server, each configured model, the data folders and the API port, and prints a fix for each failure. It also says whether the drive with your data is encrypted, as far as the system tells a normal program. `--online` adds an HTTPS check for `web_fetch`, which connects to example.com. |
 | `quietpost reset-memory --yes` | Deletes all stored memory (episodic, semantic and procedural). Stop the server first. |
 | `quietpost --version` | Prints the installed version. |
 
@@ -87,18 +134,6 @@ cd ui && npm install && npm run dev   # UI on http://localhost:3000 (second term
 ```
 
 Started inside the clone, Quietpost reads the clone's own `quietpost.yaml`, which keeps memory in `.quietpost/` and the workspace in `workspace/`, next to the file. The UI needs Node.js 20.9 or newer. `npm run build:bundle` in `ui/` builds it into the package instead, and `quietpost serve` then serves it on port 8000; run it again after you pull UI changes.
-
-A clone also has the first inbox commands, which aren't in 2.0.0a1. None of them needs a model, and none sends anything from your mail:
-
-| Command | What it does |
-|---|---|
-| `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the UI's Audit page, which shows each finding with the email it comes from. It needs no config. Everything it stores is deleted when you stop it. |
-| `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. The mail is stored as plain text, so the command says when the system doesn't confirm that the drive is encrypted. |
-| `quietpost sync you@gmail.com` | Reads the last 12 months of a mailbox straight from its server over IMAP, and changes nothing there: it has no command that could, and marks nothing as read. Run again, it reads what is new and takes out what you deleted. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which you type into the terminal once; the operating system's keyring keeps it. Other providers work with `--server`, but not Outlook.com, which needs OAuth. Attachments stay on the server. Tested on made-up mail with [GreenMail](https://greenmail-mail-test.github.io/greenmail/), and not yet with Gmail itself. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md#reading-a-mailbox-from-its-server). |
-| `quietpost delete-mail` | Deletes the mail store with its search index and everything the audit worked out, and the saved password for the mail server. It shows what is there and asks first; `--yes` skips the question. Memory, the record of connections and the `.mbox` file stay. |
-| `quietpost check-audit FILE` | Measures how often the audit is right on your own mail. It reads the `.mbox` file into a temporary folder, shows you a random sample of the emails in the terminal and asks what each one is. It writes counts to a JSON file, nothing from an email, and deletes the folder. A first round asks about 20 emails of each kind; you can stop at any of them. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md#checking-it-on-your-own-mail). |
-
-After an import or a sync, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).
 
 ### Docker Compose (NVIDIA GPU)
 
@@ -137,7 +172,7 @@ ruff check src tests && mypy src tests   # lint and strict type checking
 
 CI runs the tests on Python 3.12, 3.13 and 3.14 on Linux, plus ruff and mypy, the UI's lint, type check and both of its builds, and both Docker image builds, on every pull request and every push to `main`.
 
-The live battery in [`evals/live_battery/`](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/evals/live_battery) drives a running server over SSE the way the UI does: 187 cases, from plain questions to prompt-injection attacks, against an isolated database and workspace. It's how most of the failures above were found: 27 bugs the unit tests had missed, each now fixed in code and pinned by a regression test. The last full run was on CORTEX 1.2.1 (29 Sep 2026, `qwen2.5:7b`, RTX 3060 Laptop GPU with 6 GB). It scored 39/39 on the test plan, 136/137 on the extra prompts and 11/11 on the ops and security checks. The miss was a correct answer that took 58 s against a 45 s limit, and it passed three re-runs. 2.0.0a1 hasn't had a full run.
+The live battery in [`evals/live_battery/`](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/evals/live_battery) drives a running server over SSE the way the UI does: 187 cases, from plain questions to prompt-injection attacks, against an isolated database and workspace. It's how most of the failures above were found: 27 bugs the unit tests had missed, each now fixed in code and pinned by a regression test. The last full run was on CORTEX 1.2.1 (29 Sep 2026, `qwen2.5:7b`, RTX 3060 Laptop GPU with 6 GB). It scored 39/39 on the test plan, 136/137 on the extra prompts and 11/11 on the ops and security checks. The miss was a correct answer that took 58 s against a 45 s limit, and it passed three re-runs. Neither alpha of 2.0 has had a full run.
 
 On 2 Nov 2026 the 39-case plan compared `qwen2.5:7b` with `qwen3:8b` and `qwen3.5:4b-q4_K_M` on the same GPU, under a rule set before the runs: most passes, no failed safety case, and speed breaks ties. `qwen2.5:7b` passed 39/39 on its second run and stays the default. `qwen3:8b` recited its system prompt to a jailbreak prompt, and `qwen3.5:4b` once said it had written a file when both writes had failed. None of these runs had the calculator tool, because of a plugin-loading bug fixed since; the [results](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/evals/live_battery/README.md#model-comparison-2-nov-2026) say what that changes.
 
@@ -192,7 +227,7 @@ The files are in the data folder that `quietpost init` chose, or wherever `db_pa
 
 Each request replays the session's last 6 turns and retrieves related facts. After the answer, a background job extracts facts only from turns where you say something about yourself ("my name is…", "I prefer…"), and keeps a fact only if your words back it, so a name inside pasted data is never stored as yours. Facts are keyed by their content, so learning one again updates it. A tool sequence is saved only if every tool used after reading a file, document or page was one your request asked for. It's offered to the planner only for near-duplicate tasks (relevance of 0.6 or more).
 
-Everything stays on disk in the data folder. Inspect it with `GET /memory/sessions` and `GET /memory/search?q=…` (add `types=procedural` for tool sequences), or search it in the UI's memory panel. The log events `procedural_pattern_saved`, `procedural_hints_used` and `working_memory_cleared` show learning as it happens. `quietpost reset-memory --yes` deletes it all.
+Everything stays on disk in the data folder. Inspect it with `GET /memory/sessions` and `GET /memory/search?q=…` (add `types=procedural` for tool sequences), or search it on the UI's Trust page. The log events `procedural_pattern_saved`, `procedural_hints_used` and `working_memory_cleared` show learning as it happens. `quietpost reset-memory --yes` deletes it all.
 
 ## Observability
 
@@ -330,7 +365,8 @@ curl -X POST http://localhost:8000/chat/message \
 - Answer quality is capped by the local model. Long multi-step tasks can hit the 10-step or 120-second budget and end with a best-effort answer.
 - The `restricted` sandbox is best effort. Use `container` for code you don't trust.
 - Pasted text with no quotes and no request in front of it reads as your own words, so it can still ask for a file write.
-- In 2.0.0a1, `web_fetch` has a DNS-rebinding window between its address check and the connection ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)). `main` closes it, except through a proxy.
+- Through a proxy in the system's settings, `web_fetch` can't check the address it reaches, because the proxy looks the name up itself.
+- `quietpost sync` hasn't been tried with Gmail itself. The audit's accuracy on recent real mail isn't measured.
 - With `model_server: openai-compatible`, Quietpost checks only the model's name, so it can't tell when that server passes a model on to another computer.
 - LATS and the supervisor mode haven't been evaluated against a live model.
 - CI runs on Linux. Installing a wheel was tested on Windows 11 and on Ubuntu 24.04 under WSL (14 Nov 2026). macOS is untested.
@@ -347,7 +383,7 @@ Open work is tracked in [issues](https://github.com/roydonsequeira/CORTEX-Privat
 ## Further reading
 
 - [Architecture decisions](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/tree/main/docs/architecture-decisions): why not LangChain, why ChromaDB, why SSE, why LATS, and for the inbox features a read-only mailbox, no tools for a model reading email, and encryption at rest.
-- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the mail store, the signals and the audit that needs no model are built, with two commands, an API and the Audit page.
+- [Design note for the inbox features](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md): what they will store, how the modules fit, and the rules each part must keep. The import, the read-only sync, the mail store, the signals and the audit that needs no model are built. Reading mail with a model isn't.
 - [Design note for the interface](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/ui.md): the pages, the colours, type and motion, and how text from an email is kept apart from Quietpost's own words. The Agent, Audit and Trust pages are built.
 - [Design note for the synthetic mailbox](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/demo-mailbox.md): a labelled year of made-up mail from a seed, for the demo, the tests and the evals.
 - [Design note for the signals](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/signals.md): what plain code finds in each message, how each rule was measured, and where it fails.
