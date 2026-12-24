@@ -86,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     init.add_argument("--yes", action="store_true", help="accept every suggestion without asking")
     init.add_argument("--force", action="store_true", help="replace an existing config")
+    init.add_argument(
+        "--no-model",
+        action="store_true",
+        help="don't look for a model server: the mail audit needs none",
+    )
 
     import_parser = sub.add_parser(
         "import", help="read a Google Takeout .mbox file, without changing it"
@@ -213,6 +218,7 @@ def main(argv: list[str] | None = None) -> int:
                 force=args.force,
                 data_dir=args.data_dir,
                 workspace=args.workspace,
+                no_model=args.no_model,
             )
         )
     if args.command == "doctor":
@@ -383,8 +389,9 @@ def _no_config(settings: "Settings") -> tuple[str, list[str]] | None:
     return _FAIL, [
         f"No config found: {looked}.",
         "Run `quietpost init` first. It picks the models and keeps memory in your user data",
-        "folder, whichever folder you start Quietpost in. To keep memory and the workspace",
-        "in this folder instead, create an empty quietpost.yaml here.",
+        "folder, whichever folder you start Quietpost in. For the mail audit alone, which needs",
+        "no model: `quietpost init --no-model`. To keep memory and the workspace in this folder",
+        "instead, create an empty quietpost.yaml here.",
     ]
 
 
@@ -419,6 +426,9 @@ async def _check_model_server(settings: "Settings") -> None:
     try:
         if await provider.health_check():
             await ensure_models_run_here(provider, settings)
+        else:
+            print(f"{_WARN} No model server answers at {settings.model_url}. The agent needs one;")
+            print("       the mail audit doesn't.")
     finally:
         await provider.aclose()
 
@@ -481,7 +491,7 @@ def doctor(online: bool = False) -> int:
         reply = error_reply(exc)
         if reply is None:
             print(f"{_FAIL} {server} not reachable at {settings.model_url}: {exc}")
-            print(f"       Fix: {start_server_fix(settings)}.")
+            print(f"       Fix: {start_server_fix(settings)}. The mail audit works without it.")
             return failures + 1
         status, detail = reply
         print(f"{_FAIL} {server} at {settings.model_url} answered HTTP {status}: {detail}")

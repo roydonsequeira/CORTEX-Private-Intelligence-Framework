@@ -1,12 +1,11 @@
 # Threat model
 
 This file says what Quietpost protects, against what, and which code and tests
-enforce each guard. It covers 2.0.0a1, the release on PyPI from 15 Nov 2026: a
-local agent with a chat UI, tools and memory. The `main` branch can also read a
-mailbox file and keeps a record of its outbound connections, and the guards for
-those are listed apart below. The rest of the inbox features aren't built yet. Their design, and the rules they must keep, are
-in [docs/design/inbox.md](docs/design/inbox.md). A rule moves into this file
-when the code and the test that enforce it are merged.
+enforce each guard. It covers 2.0.0a2: a local agent with a chat UI, tools and
+memory, an audit of your mailbox that uses no model, and a record of outbound
+connections. Reading mail with a model isn't built yet. Its design, and the rules
+it must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A rule moves
+into this file when the code and the test that enforce it are merged.
 
 To report a problem, see [SECURITY.md](SECURITY.md).
 
@@ -28,10 +27,11 @@ To report a problem, see [SECURITY.md](SECURITY.md).
 | Text the agent reads (a file, a document, a web page) making it write files, fetch addresses or send data off the machine | Text that misleads you. A page can put false statements into an answer. |
 | Code the model writes reaching outside the workspace | Malware, or another administrator, on the same computer |
 | A web page in your browser reaching the local API | A malicious model file. You choose and pull models yourself. |
+| An email making Quietpost change your mailbox, connect somewhere or act in another way | An email that lies to you. Quietpost flags some senders, and one it doesn't flag isn't safe for that reason. |
 | Your prompts going to a model server on the internet | Loss of the device. [ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md) covers stored data. |
 | A release changed between its build and PyPI | Denial of service through your own use of local resources |
 
-## Guards in 2.0.0a1
+## Guards on the agent and the server
 
 Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.github/`.
 
@@ -46,12 +46,10 @@ Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.git
 | The model server must be on this machine or the local network. A public address is refused, and so are Ollama's cloud models: by name before any request, and by the `remote_host` Ollama reports for a model. | `models/endpoints.py`, `models/provider.py` | `tests/unit/test_model_endpoints.py`, `tests/unit/test_provider.py` |
 | Answers can't load anything from another host. The UI shows images in an answer as links, and its Content-Security-Policy lets the page connect only to Quietpost's own server. | `ui/src/components/agent/Answer.tsx`, `api/web.py` | `tests/unit/test_web.py` (the policy). The image rule has no automated test. |
 | Memory learns only from your own words, judged the same way as for file writes, so quoted material never becomes a fact about you. A run in which text from a file or page may have chosen a tool isn't learned as a habit. | `provenance.py`, `memory/semantic.py`, `agent/kernel.py` | `tests/security/test_sr03_instruction_text.py`, `test_sr04_semantic_memory.py`, `test_sr05_procedural_memory.py` |
-| No telemetry. Trace and metric export is off by default (`telemetry_enabled: false`). | `config/settings.py`, `observability/` | `tests/unit/test_config.py` |
+| No telemetry. Trace and metric export is off by default (`telemetry_enabled: false`), and Chroma's usage reports are switched off in code. | `config/settings.py`, `observability/`, `memory/chroma.py` | `tests/unit/test_config.py`, `tests/security/test_airplane_mode.py` |
 | Releases are built by a GitHub workflow from the tag and published through PyPI's trusted publishing, with an attestation for each file. | `.github/workflows/release.yml`, `scripts/check_dist.py` | `tests/unit/test_release_workflow.py` |
 
-## Guards for imported mail
-
-These are on `main` and not in 2.0.0a1.
+## Guards on your mail
 
 | Guard | Code | Tests |
 |---|---|---|
@@ -69,8 +67,8 @@ These are on `main` and not in 2.0.0a1.
 
 ## Guards on outbound connections
 
-These are on `main` and not in 2.0.0a1. [The design note](docs/design/inbox.md#the-record-of-connections)
-has the details and the limits.
+[The design note](docs/design/inbox.md#the-record-of-connections) has the details and
+the limits.
 
 | Guard | Code | Tests |
 |---|---|---|
@@ -89,10 +87,11 @@ has the details and the limits.
 - On a mail server that adds no `Authentication-Results` header, an email that a filter
   moves out of the inbox and that has your address in From counts as yours.
 - `quietpost sync` was tested against a mail server from another project and one written
-  for the tests, not yet against Gmail itself.
+  for the tests. It has run against Gmail once (24 Dec 2026). There, the commands sent are
+  known from Quietpost's own count, not from a recorder between the two.
 - Imported mail is stored as plain text, and Quietpost relies on full-disk encryption
-  ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)). On `main`,
-  `quietpost doctor` and `quietpost import` say when the system doesn't confirm that the
+  ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)).
+  `quietpost doctor`, `import` and `sync` say when the system doesn't confirm that the
   drive is encrypted, but nothing stops you from storing mail there. The check can't see
   every kind of encryption, and its answers on an encrypted Windows drive and on macOS were
   tested with made-up replies only ([details](docs/design/inbox.md#encryption-at-rest)).
@@ -104,21 +103,13 @@ has the details and the limits.
   The guards above limit what those calls can do, but nothing stops the model
   from trying what the text says. The inbox features use a different design for
   this reason ([ADR-006](docs/architecture-decisions/ADR-006-no-tools-while-reading-mail.md)).
-- In 2.0.0a1, `web_fetch` resolves a host name to check it, and the HTTP client
-  resolves it again to connect. A DNS server that answers differently the second
-  time could point the fetch at a private address
-  ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
-  `main` connects to the address it checked. With a proxy in the system's settings
-  the gap remains there too: the proxy looks the name up itself.
+- With a proxy in the system's settings, `web_fetch` can't check the address it
+  reaches: the proxy looks the name up itself.
 - The record of connections can't show name lookups (DNS), sockets that a library
   opens in C, UDP, or what other programs do, Ollama among them. Someone who can
   write the file can compute its hashes again.
 - The default sandbox runs RestrictedPython, which is best effort. Use
   `code_sandbox: container` for code you don't trust.
-- 2.0.0a1 doesn't switch off Chroma's own telemetry setting. In Chroma 1.5.9,
-  the version this was checked against, its telemetry client does nothing, so
-  nothing is sent, but that depends on Chroma's version. `main` switches it off
-  in code.
 - `api_key` and `model_server_api_key` are kept as plain text in the config file
   or the environment.
 - The image rule in the UI has no automated test.

@@ -69,7 +69,7 @@ A very long email shows its first 80 paragraphs, and a button shows the rest.
 
 | State | What the page shows |
 |---|---|
-| No mail read | How to get the file from Google, the `quietpost import` command with a Copy button, and `quietpost demo` |
+| No mail read | `quietpost sync` with where to make Gmail's app password, then how to get the file from Google and the `quietpost import` command, then `quietpost demo`, each with a Copy button |
 | An import is running | A bar with the emails read and the share of the file, updated every two seconds. The audit appears by itself when the import ends |
 | An import that saved nothing for a minute | The same, and that the same command goes on from there |
 | A section failed | The API's sentence and Try again; the other sections stay |

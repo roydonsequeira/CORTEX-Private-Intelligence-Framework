@@ -297,6 +297,76 @@ def test_when_ollama_is_not_running_it_says_how_to_get_it(
     assert not _folders(tmp_path).config.exists()
 
 
+def test_without_a_model_server_the_mail_audit_can_be_set_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit needs no model, so a computer without one isn't turned away."""
+    _server_lists(monkeypatch, _server_error(httpx.ConnectError("connection refused")))
+    monkeypatch.setattr("quietpost.api.web.has_page", lambda name: name == "audit")
+    session = _Session("")
+
+    assert _run(tmp_path, session) == 0
+    assert session.questions == [
+        "\nThe mail audit needs no model. Set up without one for now? [Y/n] "
+    ]
+    assert "quietpost sync" in session.output and "quietpost import" in session.output
+    assert "http://localhost:8000/audit" in session.output
+    assert "`quietpost doctor` says what is missing" in session.output
+    config = yaml.safe_load(_folders(tmp_path).config.read_text(encoding="utf-8"))
+    assert config["chat_model"] == "qwen2.5:7b"
+    assert config["db_path"] == str(_folders(tmp_path).data / "quietpost.db")
+
+
+@pytest.mark.parametrize(("answers", "options"), [(["n"], {}), ([], {}), (["y"], {"yes": True})])
+def test_nothing_is_set_up_without_a_model_unless_somebody_agrees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answers: list[str], options: dict[str, Any]
+) -> None:
+    """--yes takes suggestions about models; a script has to say --no-model."""
+    _server_lists(monkeypatch, _server_error(httpx.ConnectError("connection refused")))
+    session = _Session(*answers)
+
+    assert _run(tmp_path, session, **options) == 1
+    assert "`quietpost init --no-model` sets up without one" in session.output
+    assert not _folders(tmp_path).config.exists()
+
+
+def test_no_model_on_the_command_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys = _server_lists(monkeypatch, ["qwen2.5:7b"])
+
+    assert cli.main(["init", "--no-model"]) == 0
+    assert keys == []
+    assert settings_module.user_config_file().is_file()
+    assert "quietpost sync" in capsys.readouterr().out
+
+
+def test_no_model_asks_no_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = _server_lists(monkeypatch, ["qwen2.5:7b"])
+    session = _Session()
+
+    assert _run(tmp_path, session, no_model=True) == 0
+    assert keys == [] and session.questions == [] and session.pulled == []
+    assert _folders(tmp_path).config.is_file()
+
+
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        ({"url": "http://93.184.215.14:11434"}, "public"),
+        ({"chat_model": "gpt-oss:120b-cloud"}, "--chat-model"),
+    ],
+)
+def test_no_model_doesnt_write_down_a_model_that_would_be_refused(
+    tmp_path: Path, options: dict[str, Any], reason: str
+) -> None:
+    session = _Session()
+
+    assert _run(tmp_path, session, no_model=True, **options) == 1
+    assert reason in session.output
+    assert not _folders(tmp_path).config.exists()
+
+
 def test_a_server_that_refuses_shows_its_reply_and_how_to_give_the_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -312,6 +382,17 @@ def test_a_server_that_refuses_shows_its_reply_and_how_to_give_the_key(
     ) in session.output
     assert "set QUIETPOST_MODEL_SERVER_API_KEY to it" in session.output
     assert "isn't answering" not in session.output
+
+
+def test_a_server_that_answers_isnt_taken_for_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The offer to go on without a model is for a computer that has none."""
+    _server_lists(monkeypatch, _server_error(_http_error(401, "no key")))
+    session = _Session("y")
+
+    assert _run(tmp_path, session) == 1
+    assert session.questions == []
 
 
 def test_any_other_model_server_error_is_shown_as_it_is(

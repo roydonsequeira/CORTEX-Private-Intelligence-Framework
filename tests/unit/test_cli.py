@@ -1,5 +1,6 @@
 """The quietpost command: what `serve` and `doctor` say about the config and the model server."""
 
+import socket
 from pathlib import Path
 
 import httpx
@@ -152,6 +153,7 @@ def test_serve_without_a_config_says_to_run_init_and_creates_nothing(
     out = capsys.readouterr().out
     assert f"[FAIL] No config found: no quietpost.yaml in {tmp_path} or above it" in out
     assert "Run `quietpost init` first." in out
+    assert "`quietpost init --no-model`" in out
     assert "create an empty quietpost.yaml here." in out
     assert started == []
     assert fake.requests == []
@@ -262,6 +264,21 @@ def test_serve_says_to_open_the_ui_only_when_the_browser_can_use_it(
     assert "open it in your browser" not in out
     assert "The UI can't send an API key yet" in out
     assert started == [8019, 8019]
+
+
+def test_serve_starts_without_a_model_server_and_says_what_works(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+    monkeypatch.setenv("QUIETPOST_MODEL_SERVER_URL", f"http://127.0.0.1:{port}")
+    started = _no_server(monkeypatch)
+
+    assert cli.main(["serve", "--port", "8019"]) == 0
+    out = capsys.readouterr().out
+    assert f"No model server answers at http://127.0.0.1:{port}. The agent needs one;" in out
+    assert "the mail audit doesn't" in out
+    assert started == [8019]
 
 
 def test_serve_refuses_a_public_model_server(
@@ -486,6 +503,7 @@ def test_doctor_says_how_to_start_ollama_when_nothing_answers(
 
     out = capsys.readouterr().out
     assert "[FAIL] Ollama not reachable at http://localhost:11434" in out
+    assert "The mail audit works without it." in out
     assert "Fix: Start Ollama (`ollama serve` or the Ollama app)." in out
 
 

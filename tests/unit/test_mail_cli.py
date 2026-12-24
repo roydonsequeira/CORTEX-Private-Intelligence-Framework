@@ -7,6 +7,7 @@ import signal
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -51,6 +52,34 @@ def test_import_reads_a_file_and_prints_counts_only(
             assert not row["subject"] or row["subject"] not in out
     # No breach list has been downloaded, so nothing is said about breaches.
     assert "breach" not in out
+
+
+@pytest.mark.parametrize(
+    ("count", "lines"),
+    [
+        (1, ["1  email waits for", "1  organisation has your", "1  sender looks risky"]),
+        (2, ["2  emails wait for", "2  organisations have your", "2  senders look risky"]),
+    ],
+)
+def test_the_counts_agree_with_their_words(
+    count: int,
+    lines: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    found = {
+        "people_waiting": SimpleNamespace(known=True),
+        "organisations": SimpleNamespace(has_account=False),
+        "risky_senders": SimpleNamespace(only_new_address=False),
+    }
+    for name, one in found.items():
+        monkeypatch.setattr(mail_cli, name, lambda *_, one=one: [one] * count)
+    with InboxStore(tmp_path / "inbox.db") as store:
+        mail_cli.print_audit(store)
+    out = capsys.readouterr().out
+    for line in lines:
+        assert line in out
 
 
 def test_importing_the_same_file_again_adds_nothing(

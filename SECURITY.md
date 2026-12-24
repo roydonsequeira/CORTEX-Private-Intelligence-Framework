@@ -53,12 +53,18 @@ In scope:
   data off the machine, for example through a fetched URL or an image in an answer,
 - authentication/authorization bypasses when `api_key` is configured,
 - request handling that lets one client affect another,
-- ways for a web page or another origin to reach a default (loopback) instance.
+- ways for a web page or another origin to reach a default (loopback) instance,
+- ways to make `quietpost sync` change a mailbox, or send the mail password anywhere
+  but to a server whose certificate fits its name,
+- ways for an email to load something from another host, to act on the page or the
+  terminal that shows it, or to be read by another web page or by the agent's tools,
+- connections to another computer that the record on the Trust page leaves out, apart
+  from the ones that [THREAT_MODEL.md](THREAT_MODEL.md) names.
 
 Out of scope:
 
 - attacks that assume untrusted code is safe to run in the best-effort
-  in-process RestrictedPython sandbox — run the executor inside the provided
+  in-process RestrictedPython sandbox: run the executor inside the provided
   Docker container for OS-level isolation of untrusted workloads,
 - denial of service from unbounded local resource use on your own machine,
 - issues in third-party models or Ollama itself (report those upstream).

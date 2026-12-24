@@ -31,6 +31,7 @@ from quietpost.inbox.signals import refresh_signals
 from quietpost.inbox.store import InboxStore, Source
 from quietpost.inbox.sync import SyncResult, sync_mailbox
 from quietpost.mail_cli import print_audit, print_encryption, remove_sources, source_name
+from quietpost.terminal import has_keyboard
 
 _FAIL = "[FAIL]"
 MONTHS = 12
@@ -227,7 +228,7 @@ class _Session:
 
     def _ask(self) -> str | None:
         account = self.account
-        if not sys.stdin.isatty():
+        if not has_keyboard():
             print(
                 f"{_FAIL} There is no saved password for {account.name}, and it can only be typed into a"
             )

@@ -171,16 +171,17 @@ def print_audit(store: InboxStore) -> None:
     found = organisations(store, now)
     risky = [r for r in risky_senders(store, now) if not r.only_new_address]
     known = sum(w.known for w in waiting)
-    print(f"\n{known:>7,}  emails wait for your answer")
+    print(f"\n{known:>7,}  {'email waits' if known == 1 else 'emails wait'} for your answer")
     if known < len(waiting):
         print(f"{len(waiting) - known:>7,}  more, from people you never wrote to")
     print(f"{len(never_opened(lists)):>7,}  of {len(lists):,} newsletters you never open")
     accounts = sum(o.has_account for o in found)
-    print(f"{len(found):>7,}  organisations have your address; you have an account with {accounts:,}")
+    have = "organisation has" if len(found) == 1 else "organisations have"
+    print(f"{len(found):>7,}  {have} your address; you have an account with {accounts:,}")
     if store.catalogue_info():
         breached = {m.organisation.domain for m in find_breaches(store, found, now)}
         print(f"{len(breached):>7,}  of them had a known breach")
-    print(f"{len(risky):>7,}  senders look risky")
+    print(f"{len(risky):>7,}  {'sender looks' if len(risky) == 1 else 'senders look'} risky")
 
 
 # --- quietpost delete-mail --------------------------------------------------------

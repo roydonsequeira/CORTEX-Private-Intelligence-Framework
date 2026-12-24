@@ -198,7 +198,11 @@ def _cut_contents(raw: bytes) -> tuple[bytes, dict[str, bytes]]:
             blank = (
                 None if first == -1 else _BLANK_LINE.search(raw, first, line + _MAX_PART_HEADERS)
             )
-            # The line end before a boundary belongs to the boundary.
+            # The line end before a boundary belongs to the boundary. The parser also takes
+            # the last one off an email that breaks off before its closing boundary, so that
+            # one stays where it is.
+            if following == -1 and raw.endswith(b"\n"):
+                end -= 1
             stop = end - 1 if raw[end - 1 : end] == b"\r" else end
             if blank and blank.end() < stop and _can_cut(raw, first + 1, blank.end(), stop):
                 marker = f"{_CUT}{len(cuts)}"

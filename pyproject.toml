@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quietpost"
-version = "2.0.0a1"
-description = "A local AI agent built around the limits of 7B models, with sandboxed tools, long-term memory and a web UI."
+version = "2.0.0a2"
+description = "Audits your mailbox on your own computer, read-only and without a model, and runs a local AI agent built around the limits of 7B models."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Roydon Sequeira" }]
 requires-python = ">=3.12"
-keywords = ["ai-agent", "local-llm", "ollama", "rag", "react-agent", "privacy", "fastapi", "llm"]
+keywords = ["ai-agent", "local-llm", "ollama", "email", "imap", "privacy", "prompt-injection", "fastapi", "llm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -22,6 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Framework :: FastAPI",
+    "Topic :: Communications :: Email",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [

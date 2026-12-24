@@ -53,7 +53,7 @@ def vault(monkeypatch: pytest.MonkeyPatch) -> Vault:
 def typed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What the user types when asked for a password, in order. Empty: asking fails."""
     answers: list[str] = []
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(sync_cli, "has_keyboard", lambda: True)
     monkeypatch.setattr(sync_cli, "getpass", lambda prompt: (print(prompt), answers.pop(0))[1])
     monkeypatch.setattr("quietpost.mail_cli.encryption", lambda folder: Encryption("on", ""))
     return answers
@@ -176,7 +176,7 @@ def test_without_a_terminal_no_password_is_read(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """So a program that runs this command can't be the one that types it."""
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: False, raising=False)
+    monkeypatch.setattr(sync_cli, "has_keyboard", lambda: False)
     typed.append(PASSWORD)
     assert sync(server) == 1
     assert "terminal window" in capsys.readouterr().out

@@ -5,6 +5,8 @@ Ollama is missing once the user agrees, and writes the quietpost.yaml that
 Quietpost will read, with data and workspace folders that don't depend on where
 a command is run from. A model that would run on another computer, such as one
 of Ollama's cloud models, is refused before anything is downloaded.
+
+The mail audit needs no model, so a computer without a model server can be set up too.
 """
 
 import asyncio
@@ -66,6 +68,7 @@ class InitOptions:
     embed_model: str | None = None
     yes: bool = False  # accept every suggestion without asking
     force: bool = False  # replace an existing config
+    no_model: bool = False  # don't look for a model server
     config_path: Path | None = None
     data_dir: Path | None = None
     workspace: Path | None = None
@@ -88,6 +91,7 @@ class _Setup:
     embed_model: str
     missing: list[str]  # models still to download
     download_failed: bool = False
+    without_model: bool = False  # no model server was found, or none was looked for
 
 
 def folders_for(options: InitOptions) -> Folders:
@@ -159,10 +163,15 @@ def run(
     _warn_if_another_config_is_read(folders.config, say)
     if options.model_server == "openai-compatible" and _api_key():
         say(f"       Keep {API_KEY_ENV_VAR} set when you run `quietpost serve`.")
-    from quietpost.api.web import has_bundled_ui
+    from quietpost.api.web import has_bundled_ui, has_page
 
     first = "download the models above, then " if setup.missing else ""
-    if has_bundled_ui():
+    if setup.without_model:
+        page = "/audit" if has_page("audit") else ""
+        say("\nNext: read your mail with `quietpost sync you@gmail.com` or `quietpost import FILE`,")
+        say(f"then run `quietpost serve` and open http://localhost:{_serve_port()}{page}")
+        say("The agent needs a model server. When you want it, `quietpost doctor` says what is missing.")
+    elif has_bundled_ui():
         say(f"\nNext: {first}run `quietpost serve`, then open http://localhost:{_serve_port()}")
     else:
         say(f"\nNext: {first}run `quietpost serve`, then start the UI with `npm run dev` in ui/")
@@ -187,13 +196,24 @@ def _choose_models(
 
     url = options.url or config_settings._DEFAULT_MODEL_URLS[options.model_server]
     server_name = "Ollama" if options.model_server == "ollama" else "The model server"
+    if options.no_model:
+        return _without_model(options, say)
     try:
         available = asyncio.run(_list_models(options.model_server, url, _api_key()))
     except QuietpostConfigError as exc:
         say(f"[FAIL] {exc}")
         return 1
     except QuietpostModelError as exc:
-        _explain_model_server_error(exc, options.model_server, server_name, url, say)
+        nobody_there = _explain_model_server_error(
+            exc, options.model_server, server_name, url, say
+        )
+        if not nobody_there:
+            return 1
+        if not options.yes and _confirm(
+            ask, say, "\nThe mail audit needs no model. Set up without one for now?", True
+        ):
+            return _without_model(options, say)
+        say("       The mail audit needs no model: `quietpost init --no-model` sets up without one.")
         return 1
     say(f"[ ok ] {server_name} is running at {url} ({len(available)} models)")
 
@@ -223,10 +243,26 @@ def _choose_models(
     return _Setup(chat_model, embed_model, missing, failed)
 
 
+def _without_model(options: InitOptions, say: Say) -> _Setup | int:
+    """The models for later. They are only named in the config, so nothing is asked."""
+    chat_model = options.chat_model or config_settings.Settings.model_fields["chat_model"].default
+    embed_model = options.embed_model or EMBED_MODEL
+    try:
+        if options.url:
+            asyncio.run(ensure_local_model_server(options.url))
+    except QuietpostConfigError as exc:
+        say(f"[FAIL] {exc}")
+        return 1
+    if not _all_run_here(_by_option(chat_model, embed_model), say):
+        return 1
+    return _Setup(chat_model, embed_model, missing=[], without_model=True)
+
+
 def _explain_model_server_error(
     exc: QuietpostModelError, model_server: ModelServer, server_name: str, url: str, say: Say
-) -> None:
-    """Say why the models couldn't be listed: no answer at all, or the server's reply."""
+) -> bool:
+    """Say why the models couldn't be listed: no answer at all, or the server's reply.
+    True when nothing answered."""
     reply = error_reply(exc)
     if reply is not None:
         status, detail = reply
@@ -235,11 +271,11 @@ def _explain_model_server_error(
             say(f"       Ollama itself doesn't ask for a key: is {url} your Ollama?")
         elif status in (401, 403):
             say(f"       If it needs an API key, set {API_KEY_ENV_VAR} to it and run `quietpost init` again.")
-        return
+        return False
     no_answer = isinstance(exc.__cause__, httpx.ConnectError | httpx.TimeoutException)
     if not no_answer or guard.refusal(exc):
         say(f"[FAIL] {exc}")
-        return
+        return False
     say(f"[FAIL] {server_name} isn't answering at {url}.")
     if model_server == "ollama":
         say("       Install Ollama from https://ollama.com/download, start it, and run")
@@ -247,6 +283,7 @@ def _explain_model_server_error(
         say("       quietpost init --model-server openai-compatible --url http://localhost:1234/v1")
     else:
         say("       Start it, check --url, and run `quietpost init` again.")
+    return True
 
 
 def _ollama_models(

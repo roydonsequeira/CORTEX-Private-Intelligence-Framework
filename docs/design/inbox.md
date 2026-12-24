@@ -139,8 +139,12 @@ took 1.5 s for 20,000 emails and 11 s for 60,000, in a test with made-up text.
 Checked on 24 Dec 2026, on made-up mail only: against [GreenMail](https://greenmail-mail-test.github.io/greenmail/)
 2.1.18, with a recorder between the two that keeps every byte sent
 (`tests/integration/test_greenmail.py`), and against a server written for the tests that has
-Gmail's extensions. The audit of a synced mailbox is the same as of its `.mbox` export. Not
-checked yet: Gmail itself.
+Gmail's extensions. The audit of a synced mailbox is the same as of its `.mbox` export.
+
+Run on one Gmail mailbox on 24 Dec 2026, with one month of mail. It signed in with an app
+password and read the month. By the client's own count it sent `LOGIN`, `CAPABILITY`, `LIST`,
+`EXAMINE`, `UID SEARCH`, `UID FETCH` and `LOGOUT`. Not checked on Gmail: a later run that reads
+only what is new, a comparison with the Takeout export, and whether the findings are right.
 
 Not supported: STARTTLS, OAuth (which Outlook.com needs), names and passwords with letters
 outside ASCII, and a proxy.

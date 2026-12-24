@@ -7,7 +7,6 @@ the second.
 """
 
 import ast
-import sys
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -161,7 +160,7 @@ def test_sync_connects_only_to_the_mail_server(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("quietpost.sync_cli.has_keyboard", lambda: True)
     monkeypatch.setattr("quietpost.sync_cli.getpass", lambda prompt: "secret")
 
     # A web server is there, which shows no certificate, so it never sees the password.
