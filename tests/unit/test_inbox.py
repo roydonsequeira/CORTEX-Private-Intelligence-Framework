@@ -722,3 +722,63 @@ def test_store_refuses_a_newer_schema(tmp_path: Path) -> None:
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION + 1}")
     with pytest.raises(RuntimeError, match="newer Quietpost"):
         InboxStore(path)
+
+
+# --- Mail that was removed --------------------------------------------------------
+
+
+def secret(number: int) -> bytes:
+    """An email whose sender, subject, attachment and long text no other one has."""
+    words = " ".join(f"zebra{number}x{index}" for index in range(2_000))
+    return (
+        f"From: Sender{number} <sender{number}@old.example>\n"
+        f"Subject: heading{number}\n"
+        f"Message-ID: <id{number}@old.example>\n"
+        "Date: Mon, 01 Dec 2025 10:00:00 +0000\n\n"
+        f"{words}\n"
+    ).encode()
+
+
+@pytest.mark.parametrize("count", [1, 40])
+@pytest.mark.parametrize("way", ["another file", "same path", "stopped in between"])
+def test_mail_of_an_earlier_file_does_not_stay_in_the_store(
+    tmp_path: Path, count: int, way: str
+) -> None:
+    """SQLite marks the space of deleted rows as free and leaves what is in it, and the
+    full-text index keeps its words."""
+    old = write_mbox(tmp_path / "old.mbox", *(secret(number) for number in range(count)))
+    path = tmp_path / "inbox.db"
+    with InboxStore(path) as store:
+        import_mbox(store, old)
+        store.set_dismissed("a" * 64, True)
+        assert store.search("zebra0x1999")
+    for word in (b"zebra0x1999", b"sender0@old.example", b"heading0", b"id0@old.example"):
+        assert word in path.read_bytes()
+    new = write_mbox(old if way == "same path" else tmp_path / "new.mbox", *all_fixtures())
+    if way != "same path":
+        with InboxStore(path) as store:
+            for source in store.sources():
+                store.remove_source(source.id)
+    if way == "stopped in between":
+        with InboxStore(path) as store:
+            assert store.message_count() == 0
+    with InboxStore(path) as store:
+        result = import_mbox(store, new)
+        assert result.added == len(all_fixtures()) == store.message_count()
+        # What the owner decided is kept, and the new mail can be found.
+        assert store.dismissed_keys() == {"a" * 64}
+        assert not store.search("zebra0x1999")
+        rebuilt = store.db.execute("SELECT count(*) FROM messages_fts").fetchone()[0]
+        assert rebuilt == store.message_count()
+        store.db.execute("INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')")
+    left = path.read_bytes().lower()
+    for word in (b"zebra", b"old.example", b"heading", b"sender0"):
+        assert word not in left
+
+
+def test_reading_on_keeps_the_mail_that_is_there(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", secret(1))
+    import_mbox(store, mbox)
+    mbox = write_mbox(tmp_path / "a.mbox", secret(1), secret(2))
+    assert import_mbox(store, mbox).added == 1
+    assert len(store.search("zebra1x7")) == len(store.search("zebra2x7")) == 1

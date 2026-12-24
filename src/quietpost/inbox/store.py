@@ -269,6 +269,7 @@ class InboxStore:
 
     def start_source(self, path: str, size: int, head: bytes, demo: bool = False) -> Source:
         """Register an mbox file, or update its size when it has grown. Commits."""
+        self._erase_removed_mail()
         with self._db:
             self._db.execute(
                 """
@@ -285,6 +286,20 @@ class InboxStore:
         assert found is not None
         return found
 
+    def _erase_removed_mail(self) -> None:
+        """Before the first message: take the mail of an earlier file out of the database file.
+
+        SQLite only marks the space of deleted rows as free, and the full-text index keeps
+        its words, so both stay readable in the file. Done here and not on removal, so that
+        it also happens when the program was stopped in between.
+        """
+        if self.message_count():
+            return
+        with self._db:
+            self._db.execute("INSERT INTO messages_fts(messages_fts) VALUES ('delete-all')")
+        self._db.execute("VACUUM")
+        self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def is_same_file(self, source: Source, size: int, head: bytes) -> bool:
         """Whether a file is the one `source` was read from, perhaps grown since."""
         return (
@@ -294,7 +309,10 @@ class InboxStore:
         )
 
     def forget_source(self, source_id: int) -> None:
-        """Delete a source's messages and start it again from the beginning. Commits."""
+        """Delete a source's messages and start it again from the beginning. Commits.
+
+        What they held leaves the file when the next source starts (_erase_removed_mail).
+        """
         with self._db:
             self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))
@@ -304,7 +322,8 @@ class InboxStore:
             )
 
     def remove_source(self, source_id: int) -> None:
-        """Delete a source and its messages. Commits."""
+        """Delete a source and its messages. Commits. What they held leaves the file when
+        the next source starts (_erase_removed_mail)."""
         with self._db:
             self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))
