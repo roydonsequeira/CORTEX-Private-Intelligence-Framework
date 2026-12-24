@@ -29,6 +29,9 @@ MAX_ADDRESSES = 1_000
 MAX_ATTACHMENTS = 200
 MAX_FILENAME_CHARS = 255
 
+# Mail servers add these above the headers that a message came with.
+_FROM_SERVERS = frozenset({"received", "return-path", "delivered-to", "x-received"})
+
 _BOUNDARY_LINE = re.compile(rb"^--\S", re.MULTILINE)
 # Where a header block ends. Matching a little late only means reading more of it.
 _BLANK_LINE = re.compile(rb"\r?\n\r?\n|\r\r")
@@ -251,6 +254,21 @@ def _header(message: Message, name: str, parsed: ParsedMessage) -> str:
     return _decode(values[0], parsed) if values else ""
 
 
+def _google_header(message: Message, name: str, parsed: ParsedMessage) -> str:
+    """A header that Google Takeout adds, or "" when the sender could have written it.
+
+    Takeout puts its headers above everything. What a sender wrote stands below the lines
+    that mail servers added on the way, and in a file from another program it would
+    otherwise count: "X-Gmail-Labels: Sent" on a stranger's email made it the owner's.
+    """
+    for key in message:
+        if key.lower() == name.lower():
+            return _header(message, name, parsed)
+        if key.lower() in _FROM_SERVERS:
+            break
+    return ""
+
+
 def _decode(value: object, parsed: ParsedMessage) -> str:
     text = _header_text(value)[:MAX_HEADER_CHARS]
     if "=?" in text:
@@ -319,8 +337,8 @@ def _read_headers(message: Message, parsed: ParsedMessage) -> None:
     parsed.in_reply_to = _header(message, "In-Reply-To", parsed)
     parsed.references = _header(message, "References", parsed)
     # Google Takeout adds the Gmail thread and labels to every message.
-    parsed.gm_thread_id = _header(message, "X-GM-THRID", parsed)
-    labels = _header(message, "X-Gmail-Labels", parsed)
+    parsed.gm_thread_id = _google_header(message, "X-GM-THRID", parsed)
+    labels = _google_header(message, "X-Gmail-Labels", parsed)
     parsed.gm_labels = [label.strip() for label in labels.split(",") if label.strip()]
     parsed.subject = _header(message, "Subject", parsed)
     parsed.list_unsubscribe = _header(message, "List-Unsubscribe", parsed)
@@ -484,6 +502,11 @@ def _read_body(
     parsed.marks = marks
     if found:
         parsed.text_source = "both" if len(found.sources) > 1 else min(found.sources)
+
+
+def is_listed_as_attachment(part: Message) -> bool:
+    """Whether the reader lists a part, which has no parts of its own, as an attachment."""
+    return part.get_content_type() == "message/rfc822" or _is_attachment(part)
 
 
 def _is_attachment(part: Message) -> bool:

@@ -1,6 +1,8 @@
 # ADR-005: The Mailbox Is Read-Only, and Nothing Sends Mail
 
-Status: accepted, recorded 26 Nov 2026. Not built yet; see [the design note](../design/inbox.md).
+Status: accepted, recorded 26 Nov 2026. Built on 24 Dec 2026 for reading a mailbox
+(`src/quietpost/inbox/imap.py`); the unsubscribe and the deletion request aren't built. See
+[the design note](../design/inbox.md#reading-a-mailbox-from-its-server).
 
 ## Context
 
@@ -28,4 +30,7 @@ link in the sender's `List-Unsubscribe` header. A data-deletion request is text 
   code to do it doesn't exist.
 - A test mail server records every command Quietpost sends, and the test fails
   on any command outside a fixed list.
+- Quietpost has its own small IMAP client instead of Python's `imaplib`, which can
+  do everything. That is fewer than 500 lines to keep correct, tested against a
+  mail server from another project.
 - Quietpost can't archive, label or mark mail as read for you.

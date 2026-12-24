@@ -3,6 +3,8 @@
     quietpost init           set up models, settings and folders (asks before downloading)
     quietpost demo           show the audit on a made-up mailbox; nothing is kept
     quietpost import FILE    read a Google Takeout .mbox file into the mail store
+    quietpost sync ADDRESS   read a mailbox from its server (IMAP) into the mail store,
+                             changing nothing there; again: only what is new
     quietpost check-audit FILE
                              show a sample of your emails and ask how often the audit is
                              right about them; only counts are kept
@@ -93,6 +95,37 @@ def main(argv: list[str] | None = None) -> int:
         "--replace", action="store_true", help="remove the mail read from another file first"
     )
 
+    sync = sub.add_parser(
+        "sync", help="read a mailbox from its server, without changing it; again: what is new"
+    )
+    sync.add_argument(
+        "address", nargs="?", help="the address you sign in with (default: the one read before)"
+    )
+    sync.add_argument(
+        "--server",
+        metavar="HOST[:PORT]",
+        help="the mail server (known for Gmail; port 993 unless you name one)",
+    )
+    reach = sync.add_mutually_exclusive_group()
+    reach.add_argument(
+        "--months",
+        type=_months,
+        default=12,
+        help="how far back to read (default: 12). Mail that was read before stays",
+    )
+    reach.add_argument("--all", action="store_true", help="read all mail, however old")
+    sync.add_argument(
+        "--replace", action="store_true", help="remove the mail read from another mailbox first"
+    )
+    sync.add_argument(
+        "--no-save", action="store_true", help="don't save the password; ask for it each time"
+    )
+    sync.add_argument(
+        "--no-tls",
+        action="store_true",
+        help="connect without encryption, which works only for a server on this computer",
+    )
+
     delete = sub.add_parser(
         "delete-mail", help="delete the stored mail and its index; memory is kept"
     )
@@ -144,6 +177,17 @@ def main(argv: list[str] | None = None) -> int:
         from quietpost import mail_cli
 
         return mail_cli.import_file(args.file, args.replace)
+    if args.command == "sync":
+        from quietpost import sync_cli
+
+        return sync_cli.sync(
+            args.address,
+            args.server,
+            None if args.all else args.months,
+            replace=args.replace,
+            keep_password=not args.no_save,
+            tls=not args.no_tls,
+        )
     if args.command == "delete-mail":
         from quietpost import mail_cli
 
@@ -177,6 +221,13 @@ def main(argv: list[str] | None = None) -> int:
         return _reset_memory(args.yes)
     parser.print_help()
     return 0
+
+
+def _months(text: str) -> int:
+    months = int(text)
+    if not 1 <= months <= 1_200:
+        raise argparse.ArgumentTypeError("give a number of months from 1 to 1200")
+    return months
 
 
 def _serve(host: str | None, port: int | None, reload: bool) -> int:

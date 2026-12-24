@@ -1,4 +1,5 @@
 """`quietpost import`, `quietpost delete-mail` and `quietpost demo`: the mail store's commands.
+`quietpost sync` is in sync_cli.py.
 
 They print counts only. A name or a subject comes from whoever sent the email, and a
 terminal acts on control characters.
@@ -27,12 +28,15 @@ from quietpost.audit.mailings import mailing_lists, never_opened
 from quietpost.audit.risky import risky_senders
 from quietpost.audit.waiting import people_waiting
 from quietpost.config import get_settings
+from quietpost.inbox import password
+from quietpost.inbox.imap import Account
 from quietpost.inbox.mbox import NotAnMboxError, import_mbox
 from quietpost.inbox.mime import Limits
 from quietpost.inbox.signals import refresh_signals
 from quietpost.inbox.store import (
     InboxStore,
     NotAStoreError,
+    Source,
     StoreInUseError,
     delete_store,
     store_files,
@@ -65,12 +69,11 @@ def import_file(path: Path, replace: bool = False) -> int:
         with InboxStore(settings.inbox_file) as store:
             others = [s for s in store.sources() if s.path != str(path.resolve())]
             if others and not replace:
-                print(f"{_FAIL} The mail store already holds the mail from {others[0].path}")
-                print("       Quietpost reads one export at a time: the same email in two files would")
+                print(f"{_FAIL} The mail store already holds the mail from {source_name(others[0])}")
+                print("       Quietpost reads one mailbox at a time: the same email in two places would")
                 print("       count twice. To read this file instead, add --replace.")
                 return 1
-            for source in others:
-                store.remove_source(source.id)
+            remove_sources(store, others)
             return _read(store, path)
     except KeyboardInterrupt:
         print("\nStopped. What was read is kept: run the same command again to go on from there.")
@@ -78,6 +81,25 @@ def import_file(path: Path, replace: bool = False) -> int:
     except (NotAnMboxError, OSError) as error:
         print(f"{_FAIL} {error}")
         return 1
+
+
+def source_name(source: Source) -> str:
+    """Where mail was read from, for a person."""
+    account = Account.of(source.path)
+    return f"{account.name} on {account.host}" if account else source.path
+
+
+def remove_sources(store: InboxStore, sources: list[Source]) -> None:
+    """Take out the mail of other mailboxes, and their saved passwords."""
+    for source in sources:
+        store.remove_source(source.id)
+    forget_passwords({account for s in sources if (account := Account.of(s.path))})
+
+
+def forget_passwords(accounts: set[Account]) -> None:
+    for account in sorted(accounts, key=lambda a: (a.name, a.host)):
+        if password.forget(account):
+            print(f"The saved password for {account.name} is deleted.")
 
 
 def not_a_mail_file(path: Path) -> str | None:
@@ -113,15 +135,20 @@ def _read(store: InboxStore, path: Path) -> int:
     if result.skipped_too_large:
         limit = Limits().max_message_bytes // 2**20
         print(f"{result.skipped_too_large:,} were over {limit} MB and were left out.")
-    _print_audit(store)
+    print_audit(store)
+    print_encryption(store)
+    print("\nThe file wasn't changed, and nothing was sent anywhere. Next: quietpost serve")
+    return 0
+
+
+def print_encryption(store: InboxStore) -> None:
+    """Say so when the system doesn't confirm that the drive with the store is encrypted."""
     disk = encryption(store.path.parent)
     if disk.state != "on":
         print(f"\n{disk.says}")
         print("Unless the drive is encrypted, whoever has this computer can read your mail in the")
         print("store. `quietpost doctor` says how to turn encryption on, and `quietpost delete-mail`")
         print("deletes the store.")
-    print("\nThe file wasn't changed, and nothing was sent anywhere. Next: quietpost serve")
-    return 0
 
 
 def workers_for(size: int) -> int:
@@ -136,7 +163,8 @@ def show_progress(done: int, size: int) -> None:
     print(f"\rRead {share}% of {size / 2**20:,.0f} MB", end="", flush=True)
 
 
-def _print_audit(store: InboxStore) -> None:
+def print_audit(store: InboxStore) -> None:
+    """The audit's counts."""
     now = datetime.now(UTC)
     waiting = people_waiting(store, now)
     lists = mailing_lists(store, now)
@@ -161,7 +189,8 @@ def _print_audit(store: InboxStore) -> None:
 def delete_mail(confirmed: bool = False) -> int:
     """Delete the stored mail, with its index and what was worked out from it.
 
-    The store is a file of its own, so memory and the record of connections stay.
+    The store is a file of its own, so memory and the record of connections stay. The
+    password for a mail server is of no use without it, so that goes too.
     """
     from quietpost import check_cli
 
@@ -178,7 +207,7 @@ def delete_mail(confirmed: bool = False) -> int:
     if not files and not copies:
         print(f"No mail is stored: there is no {path}.")
         return 0
-    exports = _describe_store(path, files)
+    exports, accounts = _describe_store(path, files)
     for folder in copies:
         print(f"A copy of your mail that an interrupted check left: {folder}")
     if not confirmed:
@@ -206,6 +235,7 @@ def delete_mail(confirmed: bool = False) -> int:
     if kept:
         print(f"{_FAIL} Still there: {', '.join(str(file) for file in kept)}")
         return 1
+    forget_passwords(accounts)
     print("Deleted. Memory and the record of connections are kept.")
     for export in exports:
         if export.is_file():
@@ -213,22 +243,26 @@ def delete_mail(confirmed: bool = False) -> int:
     return 0
 
 
-def _describe_store(path: Path, files: list[Path]) -> list[Path]:
-    """Print what the store holds. Returns the files it was read from."""
+def _describe_store(path: Path, files: list[Path]) -> tuple[list[Path], set[Account]]:
+    """Print what the store holds. Returns the files and the accounts it was read from."""
     if not files:
-        return []
+        return [], set()
     size = sum(file.stat().st_size for file in files if not file.is_symlink())
     print(f"The mail store: {path} ({size / 2**20:,.1f} MB)")
     try:
         # Not through InboxStore, which refuses a store from a newer version.
         with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
             count = db.execute("SELECT count(*) FROM messages").fetchone()[0]
-            exports = [Path(row[0]) for row in db.execute("SELECT path FROM sources ORDER BY id")]
+            paths = [row[0] for row in db.execute("SELECT path FROM sources ORDER BY id")]
     except sqlite3.Error:
         print("What it holds can't be read.")
-        return []
+        return [], set()
     print(f"It holds {count:,} emails, their index and what the audit worked out.")
-    return exports
+    accounts = {account for path in paths if (account := Account.of(path))}
+    for account in accounts:
+        if password.saved(account) is not None:
+            print(f"The password for {account.name}, in {password.vault_name()}, goes with it.")
+    return [Path(path) for path in paths if not Account.of(path)], accounts
 
 
 # --- quietpost demo ---------------------------------------------------------------
@@ -257,7 +291,7 @@ def demo(port: int | None = None) -> int:
                     f"Made up {store.message_count():,} emails and read them in "
                     f"{time.monotonic() - started:.1f} s. None of them is real."
                 )
-                _print_audit(store)
+                print_audit(store)
             print("\nThe audit needs no model. Press Ctrl+C to stop; everything here is then deleted.")
             page = "/audit" if has_page("audit") else ""
             if not page:

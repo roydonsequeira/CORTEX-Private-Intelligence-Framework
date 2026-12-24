@@ -7,6 +7,7 @@ the second.
 """
 
 import ast
+import sys
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -27,11 +28,14 @@ from tests.unit._fake_ollama import FakeOllama
 MODELS: dict[str, str | None] = {"qwen2.5:7b": None, "nomic-embed-text": None}
 GPU_BOX, NEWS, BREACHES, EXAMPLE = "192.168.7.20", "93.184.215.14", "104.18.0.1", "23.192.228.80"
 TRACES = "151.101.1.69"
+MAIL = "142.251.10.108"
 # Where each host may be connected to from, in the words of the invariant: the model
-# server, addresses the user typed, the breach list, and `doctor --online`'s check.
+# server, addresses the user typed, their mail server, the breach list, and
+# `doctor --online`'s check.
 ALLOWED = {
     (GPU_BOX, 11434): "model",
     (NEWS, 80): "web-page",
+    (MAIL, 993): "mail",
     (BREACHES, 443): "breach-list",
     (EXAMPLE, 443): "https-check",
 }
@@ -44,6 +48,7 @@ def internet(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeInternet]:
     fake.names |= {
         "gpu-box": [GPU_BOX],
         "news.example": [NEWS],
+        "imap.gmail.com": [MAIL],
         "haveibeenpwned.com": [BREACHES],
         "example.com": [EXAMPLE],
         # The hosts of the libraries that Quietpost uses, should one of them call home.
@@ -56,6 +61,7 @@ def internet(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeInternet]:
     with site(answer=FakeOllama(MODELS)._answer) as ollama, site("the news") as news:
         fake.host(GPU_BOX, 11434, ollama)
         fake.host(NEWS, 80, news)
+        fake.host(MAIL, 993, news)
         fake.host(BREACHES, 443, news)
         fake.host(EXAMPLE, 443, news)
         yield fake
@@ -149,6 +155,22 @@ def test_doctor_connects_only_where_it_may(
     assert set(assert_listed_and_recorded(internet)) == purposes
 
 
+def test_sync_connects_only_to_the_mail_server(
+    internet: FakeInternet,
+    config: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("quietpost.sync_cli.getpass", lambda prompt: "secret")
+
+    # A web server is there, which shows no certificate, so it never sees the password.
+    assert cli.main(["sync", "me@gmail.com"]) == 1
+
+    assert "The password wasn't sent" in capsys.readouterr().out
+    assert set(assert_listed_and_recorded(internet)) == {"mail"}
+
+
 def test_init_connects_only_to_the_model_server(
     internet: FakeInternet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,6 +252,7 @@ _EXCEPTIONS = {
     ("trust/guard.py", "httpcore"): "it is the guard",
     ("trust/guard.py", "httpx.Client"): "it is the guard",
     ("trust/guard.py", "httpx.AsyncClient"): "it is the guard",
+    ("trust/guard.py", "socket.create_connection"): "it is the guard",
     ("trust/watch.py", "socket.socket"): "a type, for what the hook is given",
     ("cli.py", "socket.socket"): "asks whether Quietpost's own port is free",
     ("observability/tracing.py", "opentelemetry.exporter"): "guard.announce comes first",

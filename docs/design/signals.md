@@ -22,11 +22,14 @@ mailbox, such as a reply that arrives later, a contact the owner writes to for
 the first time, or a domain that becomes established, so every message's signals
 are computed again, not only the new ones'.
 
-The owner's addresses are the ones given, plus the sender of every message Gmail
-labelled Sent. The owner's mail is mail labelled Sent, or mail from one of those
-addresses that has no `Authentication-Results` header, so it never passed through
-the receiving server. Anyone can put the owner's address in From, and the people
-such a message is sent to mustn't become the owner's contacts.
+The owner's addresses are the ones given, the one a mailbox was read from its
+server with, and the sender of every message labelled Sent. The owner's mail is
+mail labelled Sent, or mail from one of those addresses that has no
+`Authentication-Results` header, so it never passed through the receiving server.
+Anyone can put the owner's address in From, and the people such a message is sent
+to mustn't become the owner's contacts. Not every mail server adds that header, so
+in a mailbox read with `quietpost sync`, mail in the inbox is never the owner's by
+its address alone.
 
 The receiving server is the one given, or else the one that wrote the first
 `Authentication-Results` header of most received mail: for a Google Takeout file,

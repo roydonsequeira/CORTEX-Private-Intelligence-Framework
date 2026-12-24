@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
@@ -20,17 +20,19 @@ from typing import Any
 from quietpost.inbox.html_text import Mark
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 # How long to wait while another process, such as an import, is writing.
 _BUSY_SECONDS = 30.0
 # Windows doesn't delete a file that a program has open.
 _SHARING_VIOLATION = 32
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS sources (
+# Where mail was read from: an mbox file, or one folder on a mail server.
+_SOURCES = """(
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('mbox')),
+  kind TEXT NOT NULL CHECK (kind IN ('mbox', 'imap')),
+  -- The file, or the folder as imap.Account.folder_url writes it.
   path TEXT NOT NULL UNIQUE,
+  -- The file's bytes, and how many of them were read. For a folder, emails.
   size INTEGER NOT NULL,
   -- The SHA-256 of the file's first head_bytes bytes, to tell a file that grew
   -- from one that was replaced.
@@ -40,12 +42,19 @@ CREATE TABLE IF NOT EXISTS sources (
   finished INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   -- 1 for the made-up mailbox of `quietpost demo`.
-  demo INTEGER NOT NULL DEFAULT 0
+  demo INTEGER NOT NULL DEFAULT 0,
+  -- The folder's UIDVALIDITY: when it changes, the numbers in source_offset mean
+  -- other emails.
+  uidvalidity INTEGER NOT NULL DEFAULT 0
 );
+"""
 
+_SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS sources {_SOURCES}
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY,
   source_id INTEGER NOT NULL REFERENCES sources(id),
+  -- Where its "From " line starts in the file, or its UID in the folder.
   source_offset INTEGER NOT NULL,
   message_id TEXT NOT NULL,
   in_reply_to TEXT NOT NULL,
@@ -80,7 +89,9 @@ CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
 CREATE INDEX IF NOT EXISTS idx_messages_from ON messages(from_addr);
 CREATE INDEX IF NOT EXISTS idx_messages_message_id ON messages(message_id);
 
--- Messages over the size limit: counted and placed, never parsed.
+-- Messages that weren't stored. The reason is "size" for one over the size limit, which
+-- is never parsed, or "copy" and the message's key (message_key) for one that is stored
+-- from another folder.
 CREATE TABLE IF NOT EXISTS skipped (
   source_id INTEGER NOT NULL REFERENCES sources(id),
   source_offset INTEGER NOT NULL,
@@ -154,6 +165,7 @@ BreachRow = tuple[str, str, str, str, int, list[str], bool]
 @dataclass(frozen=True)
 class Source:
     id: int
+    kind: str
     path: str
     size: int
     head_sha256: str
@@ -162,6 +174,7 @@ class Source:
     finished: bool
     updated_at: str
     demo: bool
+    uidvalidity: int
 
 
 @dataclass(frozen=True)
@@ -191,6 +204,11 @@ def message_key(message_id: str, from_addr: str, date_raw: str, subject: str) ->
     exported and read again."""
     fields = [message_id, from_addr, date_raw, subject]
     return sha256(_json(fields).encode("utf-8")).hexdigest()
+
+
+def copy_of(key: str) -> str:
+    """Why a message was skipped that is stored from another folder."""
+    return f"copy {key}"
 
 
 class NotAStoreError(ValueError):
@@ -267,7 +285,9 @@ class InboxStore:
     def _open(self) -> None:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA foreign_keys=ON")
+        # Overwrite what is deleted. Always, and not only when an email is removed: the
+        # full-text index frees pages with words in them while mail is being read.
+        self._db.execute("PRAGMA secure_delete=ON")
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
             raise RuntimeError(
@@ -276,6 +296,7 @@ class InboxStore:
             )
         if version == SCHEMA_VERSION:
             # Nothing to create, so opening the store never waits for a writer.
+            self._db.execute("PRAGMA foreign_keys=ON")
             return
         with self._db:
             # Schema 1 had no auto_submitted column, and schemas 1 to 4 no marks. Their
@@ -284,8 +305,26 @@ class InboxStore:
             self._add_column("messages", "marks", "TEXT NOT NULL DEFAULT '[]'")
             # Schemas 1 to 3 had no demo column, and no demo either.
             self._add_column("sources", "demo", "INTEGER NOT NULL DEFAULT 0")
+        self._allow_folders()
+        with self._db:
             self._db.executescript(_SCHEMA)
             self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        self._db.execute("PRAGMA foreign_keys=ON")
+
+    def _allow_folders(self) -> None:
+        """Schemas 1 to 5 knew mbox files only, and SQLite can't change a CHECK, so the table
+        is made again. The steps are the ones in SQLite's documentation of ALTER TABLE:
+        foreign keys off, one transaction, and the new table takes the old one's name last,
+        which leaves the references to it as they are."""
+        columns = [row[1] for row in self._db.execute("PRAGMA table_info(sources)")]
+        if not columns or "uidvalidity" in columns:
+            return
+        names = ", ".join(columns)
+        self._db.executescript(
+            f"BEGIN IMMEDIATE; CREATE TABLE sources_new {_SOURCES}"
+            f"INSERT INTO sources_new ({names}) SELECT {names} FROM sources; "
+            "DROP TABLE sources; ALTER TABLE sources_new RENAME TO sources; COMMIT;"
+        )
 
     def _add_column(self, table: str, column: str, kind: str) -> None:
         """Add a column that an older schema's table doesn't have."""
@@ -324,7 +363,7 @@ class InboxStore:
         return None if row is None else _source(row)
 
     def sources(self) -> list[Source]:
-        """Every file the store was read from."""
+        """Every file or folder the store was read from."""
         return [_source(row) for row in self._db.execute("SELECT * FROM sources ORDER BY id")]
 
     def start_source(self, path: str, size: int, head: bytes, demo: bool = False) -> Source:
@@ -341,6 +380,22 @@ class InboxStore:
                   updated_at = excluded.updated_at
                 """,
                 (path, size, sha256(head).hexdigest(), len(head), _now(), int(demo)),
+            )
+        found = self.source(path)
+        assert found is not None
+        return found
+
+    def start_folder(self, path: str, uidvalidity: int) -> Source:
+        """Register a folder on a mail server. Commits."""
+        self._erase_removed_mail()
+        with self._db:
+            self._db.execute(
+                """
+                INSERT INTO sources
+                  (kind, path, size, head_sha256, head_bytes, updated_at, uidvalidity)
+                VALUES ('imap', ?, 0, '', 0, ?, ?)
+                """,
+                (path, _now(), uidvalidity),
             )
         found = self.source(path)
         assert found is not None
@@ -388,6 +443,82 @@ class InboxStore:
             self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM sources WHERE id = ?", (source_id,))
+
+    def set_size(self, source_id: int, size: int) -> None:
+        """Record how many emails of a folder the store is to hold. Commits."""
+        with self._db:
+            self._db.execute("UPDATE sources SET size = ? WHERE id = ?", (size, source_id))
+
+    def labels_of(self, source_id: int) -> dict[int, list[str]]:
+        """The labels of each stored message of a folder, by its UID."""
+        rows = self._db.execute(
+            "SELECT source_offset, gm_labels FROM messages WHERE source_id = ?", (source_id,)
+        )
+        return {row[0]: json.loads(row[1]) for row in rows}
+
+    def uids(self, source_id: int) -> set[int]:
+        """The UIDs of a folder's messages that were stored or skipped."""
+        rows = self._db.execute(
+            "SELECT source_offset FROM messages WHERE source_id = ? "
+            "UNION ALL SELECT source_offset FROM skipped WHERE source_id = ?",
+            (source_id, source_id),
+        )
+        return {row[0] for row in rows}
+
+    def set_labels(self, source_id: int, labels: dict[int, list[str]]) -> None:
+        """Replace the labels of messages of a folder, by UID. Commits."""
+        with self._db:
+            self._db.executemany(
+                "UPDATE messages SET gm_labels = ? WHERE source_id = ? AND source_offset = ?",
+                ((_json(names), source_id, uid) for uid, names in labels.items()),
+            )
+
+    def remove_messages(self, gone: Mapping[int, Iterable[int]]) -> int:
+        """Delete messages, by source and UID, so that nothing of them stays in the file.
+        Commits. Returns how many there were.
+
+        SQLite overwrites the rows (see _open), but the full-text index only marks its words
+        as deleted. Merging the index into one piece drops them, in the same transaction, so
+        that a program that is stopped can't leave them behind. FTS5 has an option for this
+        too, "secure-delete", which damaged an index like this one in a test with SQLite 3.45.3.
+        """
+        removed = 0
+        with self._db:
+            for source_id, uids in gone.items():
+                removed += sum(self._remove_message(source_id, uid) for uid in uids)
+            if removed:
+                self._db.execute("INSERT INTO messages_fts(messages_fts) VALUES ('optimize')")
+        if removed:
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return removed
+
+    def _remove_message(self, source_id: int, uid: int) -> bool:
+        """Delete a message, or the note that it was skipped. False if it wasn't stored."""
+        place = (source_id, uid)
+        self._db.execute("DELETE FROM skipped WHERE source_id = ? AND source_offset = ?", place)
+        row = self._db.execute(
+            "SELECT id, message_id, from_addr, date_raw, subject FROM messages "
+            "WHERE source_id = ? AND source_offset = ?",
+            place,
+        ).fetchone()
+        if row is None:
+            return False
+        self._db.execute("DELETE FROM messages WHERE id = ?", (row[0],))
+        # A copy in another folder isn't one any more, so the next look at it reads it.
+        self._db.execute("DELETE FROM skipped WHERE reason = ?", (copy_of(message_key(*row[1:])),))
+        return True
+
+    def is_copy(self, source_id: int, message: ParsedMessage) -> str | None:
+        """The key of a message that is already stored from another folder, or None."""
+        if not message.message_id:
+            return None
+        names = (message.message_id, message.from_addr, message.date_raw, message.subject)
+        row = self._db.execute(
+            "SELECT 1 FROM messages WHERE message_id = ? AND from_addr = ? AND date_raw = ? "
+            "AND subject = ? AND source_id != ? LIMIT 1",
+            (*names, source_id),
+        ).fetchone()
+        return message_key(*names) if row else None
 
     def set_offset(self, source_id: int, offset: int, finished: bool = False) -> None:
         """Record how far a source has been read. Part of the caller's transaction."""
@@ -458,7 +589,9 @@ class InboxStore:
         return int(self._db.execute("SELECT count(*) FROM messages").fetchone()[0])
 
     def skipped_count(self) -> int:
-        return int(self._db.execute("SELECT count(*) FROM skipped").fetchone()[0])
+        """How many messages were over the size limit."""
+        row = self._db.execute("SELECT count(*) FROM skipped WHERE reason = 'size'").fetchone()
+        return int(row[0])
 
     def date_range(self, earliest: str, latest: str) -> tuple[str, str] | None:
         """The first and last date of the messages dated between the two, or None.
@@ -712,6 +845,7 @@ _SIGNAL_LISTS = frozenset({"sender_reasons", "auth_warnings", "lookalike_reasons
 def _source(row: sqlite3.Row) -> Source:
     return Source(
         id=row["id"],
+        kind=row["kind"],
         path=row["path"],
         size=row["size"],
         head_sha256=row["head_sha256"],
@@ -720,6 +854,7 @@ def _source(row: sqlite3.Row) -> Source:
         finished=bool(row["finished"]),
         updated_at=row["updated_at"],
         demo=bool(row["demo"]),
+        uidvalidity=row["uidvalidity"],
     )
 
 

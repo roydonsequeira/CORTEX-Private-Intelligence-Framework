@@ -2,10 +2,14 @@
 // "outside" hold text a sender wrote: they belong in the band or the envelope (I6).
 
 export interface Mailbox {
-  /** reading: an import is running, or stopped half-way. */
+  /** reading: an import or a sync is running, or stopped half-way. */
   state: "empty" | "reading" | "ready";
   demo: boolean;
+  /** server: read from a mail server with quietpost sync. */
+  kind: "file" | "server";
+  /** The file's name, or the address on the server. */
   file: string;
+  /** Bytes of a file, emails of a mailbox on a server. */
   read_bytes: number;
   total_bytes: number;
   read_at: string | null;

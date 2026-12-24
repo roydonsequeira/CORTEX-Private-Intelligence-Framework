@@ -94,10 +94,11 @@ A clone also has the first inbox commands, which aren't in 2.0.0a1. None of them
 |---|---|
 | `quietpost demo` | Makes up a mailbox of 1,000 emails, prints what the audit finds in it (people waiting for an answer, newsletters never opened, who has your address, breaches, risky senders) and serves the UI's Audit page, which shows each finding with the email it comes from. It needs no config. Everything it stores is deleted when you stop it. |
 | `quietpost import FILE` | Reads the `.mbox` file of a Google Takeout export into the mail store, without changing the file, and prints the same counts. A stopped import goes on where it stopped. The store holds one mailbox: `--replace` removes the mail from an earlier file first. The mail is stored as plain text, so the command says when the system doesn't confirm that the drive is encrypted. |
-| `quietpost delete-mail` | Deletes the mail store with its search index and everything the audit worked out. It shows what is there and asks first; `--yes` skips the question. Memory, the record of connections and the `.mbox` file stay. |
+| `quietpost sync you@gmail.com` | Reads the last 12 months of a mailbox straight from its server over IMAP, and changes nothing there: it has no command that could, and marks nothing as read. Run again, it reads what is new and takes out what you deleted. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which you type into the terminal once; the operating system's keyring keeps it. Other providers work with `--server`, but not Outlook.com, which needs OAuth. Attachments stay on the server. Tested on made-up mail with [GreenMail](https://greenmail-mail-test.github.io/greenmail/), and not yet with Gmail itself. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md#reading-a-mailbox-from-its-server). |
+| `quietpost delete-mail` | Deletes the mail store with its search index and everything the audit worked out, and the saved password for the mail server. It shows what is there and asks first; `--yes` skips the question. Memory, the record of connections and the `.mbox` file stay. |
 | `quietpost check-audit FILE` | Measures how often the audit is right on your own mail. It reads the `.mbox` file into a temporary folder, shows you a random sample of the emails in the terminal and asks what each one is. It writes counts to a JSON file, nothing from an email, and deletes the folder. A first round asks about 20 emails of each kind; you can stop at any of them. [How it works](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/audit.md#checking-it-on-your-own-mail). |
 
-After an import, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).
+After an import or a sync, `quietpost serve` has the same page at `/audit`. Build the UI into the package first (`npm run build:bundle` in `ui/`).
 
 ### Docker Compose (NVIDIA GPU)
 
@@ -122,6 +123,7 @@ A 1.x setup keeps working. A `cortex.yaml`, the `CORTEX_*` variables and memory 
 - The API talks to the model server (`model_server_url`), which must be on this computer or your local network. When `telemetry_enabled` is on, it also sends traces to an OpenTelemetry collector (`otel_endpoint`, localhost by default). Tracing is off by default.
 - `web_fetch` is the only tool with network access. The default Python sandbox can import only pure-computation modules, and the `container` sandbox runs with networking disabled.
 - `quietpost init` asks Ollama to download the models you agreed to, and Ollama fetches them from its own registry. `quietpost doctor --online` connects to example.com; without `--online`, `doctor` connects only to this computer and the model server.
+- `quietpost sync` connects to the mail server that you name, or to imap.gmail.com for a Gmail address. The connection has to be encrypted unless the server is on this computer.
 - Every connection that Quietpost makes to another computer is recorded before it is made, and the UI's Trust page lists them with the time, the host, the address and the reason, refusals included. The record is `connections.db`, next to `db_path`. Name lookups and what other programs do, Ollama among them, aren't in it. [What it covers](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/design/inbox.md#the-record-of-connections).
 - In a clone, Next.js sends anonymous usage statistics about its build tooling (not your prompts) to Vercel when you run the UI's dev server or a build, unless you run `npx next telemetry disable` once in `ui/`. The UI's Docker image turns it off. The UI inside the Python package is already built, so an installed Quietpost runs no Next.js tooling.
 
@@ -246,7 +248,7 @@ To turn off cloud models in Ollama itself as well, set `OLLAMA_NO_CLOUD=1` for O
 | `procedural_min_relevance` | `0.6` | Only sequences from near-duplicate past tasks become planner hints |
 | `chroma_path` | `./.quietpost/chroma` | ChromaDB folder |
 | `db_path` | `./.quietpost/quietpost.db` | SQLite file for episodic memory |
-| `inbox_path` | `null` | The mail store that `quietpost import` writes; unset, it is `inbox.db` next to `db_path` |
+| `inbox_path` | `null` | The mail store that `quietpost import` and `quietpost sync` write; unset, it is `inbox.db` next to `db_path` |
 | `task_store` | `memory` | Background task results: `memory` (lost on restart) or `sqlite` (durable) |
 | `task_db_path` | `./.quietpost/tasks.db` | SQLite file for the durable task store |
 | `allowed_root` | `./workspace` | The only folder the tools can read and write |

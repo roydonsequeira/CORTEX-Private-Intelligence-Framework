@@ -34,7 +34,7 @@ _BUSY_SECONDS = 5.0
 # refused before it looked the name up.
 Place = Literal["this-computer", "local-network", "internet", "proxy", "unknown"]
 # "other": something in the process that isn't one of Quietpost's own clients.
-Purpose = Literal["model", "web-page", "breach-list", "https-check", "traces", "other"]
+Purpose = Literal["model", "mail", "web-page", "breach-list", "https-check", "traces", "other"]
 
 # Entries are only ever added. The triggers stop a bug in Quietpost from changing one.
 # AUTOINCREMENT keeps the highest number used, so entries removed from the end show too.

@@ -154,23 +154,26 @@ function Results({ mailbox }: { mailbox: Mailbox }) {
 
 function Reading({ mailbox, stalled }: { mailbox: Mailbox; stalled: boolean }) {
   const share = formatPercent(mailbox.read_bytes, mailbox.total_bytes);
+  const online = mailbox.kind === "server";
   return (
     <section className="page-section reading" aria-label="Reading your mail">
       <Progress
         name="Reading your mail"
         value={mailbox.read_bytes}
         max={mailbox.total_bytes}
-        label={`Read ${count(mailbox.messages, "email", "emails")}, ${share} of the file`}
+        label={`Read ${count(mailbox.messages, "email", "emails")}, ${share} of the ${online ? "mailbox" : "file"}`}
       />
       {stalled ? (
         <Notice role="status">
           <p>
             Nothing has been read since {mailbox.read_at ? formatWhen(mailbox.read_at).replace(/^today at /, "") : "a while ago"}.
-            If the import was stopped, run the same command again: it goes on from there.
+            If the {online ? "sync" : "import"} was stopped, run the same command again: it goes on from there.
           </p>
         </Notice>
       ) : (
-        <p className="method">The audit appears here when the whole file has been read.</p>
+        <p className="method">
+          The audit appears here when the whole {online ? "mailbox" : "file"} has been read.
+        </p>
       )}
     </section>
   );

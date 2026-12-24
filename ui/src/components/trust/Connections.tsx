@@ -172,6 +172,10 @@ function describe({ purpose, allowed, place }: ConnectionEntry): { what: string;
       return place === "internet"
         ? { what: "a model server on the internet", rule: "Models may only run here or on your local network." }
         : { what: "not the model server", rule: "Only the one in your settings may be asked." };
+    case "mail":
+      return allowed
+        ? { what: "Your mail server", rule: "The one you named to quietpost sync, and only to read." }
+        : { what: "a mail server without encryption", rule: "Only one on this computer may be used without it." };
     case "web-page":
       return allowed
         ? { what: "A web page for the agent", rule: "Only from public addresses." }

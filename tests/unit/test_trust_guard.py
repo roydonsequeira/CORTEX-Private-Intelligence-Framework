@@ -493,3 +493,70 @@ def test_refusal_finds_the_guards_words_behind_other_errors() -> None:
         wrapped.__cause__ = error
     assert guard.refusal(wrapped) == "because"
     assert guard.refusal(sqlite3.Error("z")) is None
+
+
+# --- A connection for another protocol (guard.connect)
+
+
+def _talk(route: guard.Route, host: str, port: int) -> bytes:
+    with guard.connect(route, host, port, 5) as conn:
+        conn.sendall(b"GET / HTTP/1.0\r\nHost: x\r\n\r\n")
+        return conn.recv(8)
+
+
+def test_a_mail_connection_is_recorded_and_made_to_the_address_that_was_checked(
+    internet: FakeInternet, web: Site
+) -> None:
+    internet.names["mail.example"] = [PUBLIC]
+    internet.host(PUBLIC, 993, web)
+    assert _talk(guard.mail_route("MAIL.example.", 993), "Mail.example", 993) == b"HTTP/1.0"
+    assert internet.connected == [(PUBLIC, 993)]
+    assert internet.looked_up == ["mail.example"]
+    assert recorded() == [Connection("mail.example", 993, PUBLIC, "internet", "mail")]
+
+
+def test_a_mail_connection_goes_nowhere_else(internet: FakeInternet) -> None:
+    internet.names["mail.example"] = [PUBLIC]
+    route = guard.mail_route("mail.example", 993)
+    for host, port in (("other.example", 993), ("mail.example", 25)):
+        with pytest.raises(guard.Refused, match="the only address allowed"):
+            guard.connect(route, host, port, 5)
+    assert internet.connected == []
+    assert [c.allowed for c in recorded()] == [False, False]
+
+
+def test_a_mail_connection_tries_every_address(internet: FakeInternet, web: Site) -> None:
+    internet.names["mail.example"] = [OTHER, PUBLIC]
+    internet.host(PUBLIC, 993, web)
+    assert _talk(guard.mail_route("mail.example", 993), "mail.example", 993) == b"HTTP/1.0"
+    assert [c.address for c in recorded()] == [OTHER, PUBLIC]
+
+
+def test_a_mail_connection_that_cant_be_made(internet: FakeInternet) -> None:
+    internet.names["mail.example"] = [OTHER]
+    with pytest.raises(ConnectionRefusedError):
+        guard.connect(guard.mail_route("mail.example", 993), "mail.example", 993, 5)
+    with pytest.raises(OSError, match="can't be looked up"):
+        guard.connect(guard.mail_route("gone.example", 993), "gone.example", 993, 5)
+
+
+def test_a_mail_connection_that_cant_be_recorded_isnt_made(internet: FakeInternet) -> None:
+    internet.names["mail.example"] = [PUBLIC]
+    ledger.current().path.write_bytes(b"this is no database" * 100)
+    with pytest.raises(guard.Refused, match="couldn't add"):
+        guard.connect(guard.mail_route("mail.example", 993), "mail.example", 993, 5)
+    assert internet.connected == []
+
+
+@pytest.mark.parametrize("address", [PUBLIC, LAN, "169.254.1.1"])
+def test_only_this_computer_means_only_this_computer(internet: FakeInternet, address: str) -> None:
+    internet.names["bridge"] = [address]
+    with pytest.raises(guard.Refused, match="has to be encrypted"):
+        guard.connect(guard.mail_route("bridge", 143, only_here=True), "bridge", 143, 5)
+    assert internet.connected == []
+
+
+def test_this_computer_is_reached_without_a_record(internet: FakeInternet, web: Site) -> None:
+    route = guard.mail_route("localhost", web.port, only_here=True)
+    assert _talk(route, "localhost", web.port) == b"HTTP/1.0"
+    assert recorded() == []
