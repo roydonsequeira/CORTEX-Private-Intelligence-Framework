@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from quietpost.config import get_settings
 from quietpost.demo import generate
 from quietpost.inbox.mbox import import_mbox
 from quietpost.inbox.store import InboxStore
+from quietpost.trust.disk import Encryption
 
 
 @pytest.fixture
@@ -148,6 +150,211 @@ def test_only_a_large_file_gets_worker_processes(
 ) -> None:
     monkeypatch.setattr(os, "cpu_count", lambda: processors)
     assert mail_cli.workers_for(megabytes * 2**20) == workers
+
+
+@pytest.mark.parametrize("state", ["on", "off", "unknown"])
+def test_import_says_when_the_drive_may_not_be_encrypted(
+    export: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: Any
+) -> None:
+    asked = []
+
+    def encryption(folder: Path) -> Encryption:
+        asked.append(folder)
+        return Encryption(state, "What the system says about the drive.")
+
+    monkeypatch.setattr(mail_cli, "encryption", encryption)
+    assert cli.main(["import", str(export)]) == 0
+    out = capsys.readouterr().out
+    assert asked == [get_settings().inbox_file.parent]
+    assert ("What the system says about the drive." in out) == (state != "on")
+    assert ("quietpost delete-mail" in out) == (state != "on")
+
+
+# --- quietpost delete-mail --------------------------------------------------------
+
+
+@pytest.fixture
+def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A data folder with memory, tasks and the record of connections in it, and a
+    temporary folder of its own, so that no check of this computer's owner is found."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    for name in ("quietpost.db", "tasks.db", "connections.db"):
+        (folder / name).write_bytes(b"not mail")
+    monkeypatch.setenv("QUIETPOST_DB_PATH", str(folder / "quietpost.db"))
+    monkeypatch.setenv("QUIETPOST_TASK_DB_PATH", str(folder / "tasks.db"))
+    get_settings.cache_clear()
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temporary))
+    return folder
+
+
+NOT_MAIL = ["connections.db", "quietpost.db", "tasks.db"]
+
+
+def names(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.iterdir())
+
+
+def answer(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
+    """Answer each question in turn, then have no terminal. Returns the questions."""
+    asked: list[str] = []
+
+    def ask(question: str) -> str:
+        asked.append(question)
+        if len(asked) > len(answers):
+            raise EOFError
+        return answers[len(asked) - 1]
+
+    monkeypatch.setattr("builtins.input", ask)
+    return asked
+
+
+def test_delete_mail_leaves_no_file_of_it_and_nothing_else_is_touched(
+    export: Path, data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["import", str(export)]) == 0
+    assert names(data) == ["connections.db", "inbox.db", "quietpost.db", "tasks.db"]
+    capsys.readouterr()
+    asked = answer(monkeypatch, "y")
+    assert cli.main(["delete-mail"]) == 0
+    out = capsys.readouterr().out
+    assert len(asked) == 1
+    assert "can't be undone" in asked[0]
+    assert str(data / "inbox.db") in out
+    assert "It holds 250 emails" in out
+    assert f"still there: {export}" in out
+    assert names(data) == NOT_MAIL
+    assert all((data / name).read_bytes() == b"not mail" for name in NOT_MAIL)
+    assert export.is_file()
+    # Again: there is nothing to ask about.
+    assert cli.main(["delete-mail"]) == 0
+    assert "No mail is stored" in capsys.readouterr().out
+    assert len(asked) == 1
+    assert names(data) == NOT_MAIL
+
+
+@pytest.mark.parametrize("said", ["", "n", "no", "yesterday", None])
+def test_delete_mail_deletes_nothing_without_a_yes(
+    export: Path,
+    data: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    said: str | None,
+) -> None:
+    assert cli.main(["import", str(export)]) == 0
+    answer(monkeypatch, *([] if said is None else [said]))
+    assert cli.main(["delete-mail"]) == 1
+    out = capsys.readouterr().out
+    assert "Nothing was deleted." in out
+    assert ("--yes" in out) == (said is None)
+    assert stored() == (250, ["mailbox.mbox"])
+
+
+def test_delete_mail_stopped_at_the_question_deletes_nothing(
+    export: Path, data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def stop(_question: str) -> str:
+        raise KeyboardInterrupt
+
+    assert cli.main(["import", str(export)]) == 0
+    monkeypatch.setattr("builtins.input", stop)
+    assert cli.main(["delete-mail"]) == 130
+    assert "Nothing was deleted." in capsys.readouterr().out
+    assert stored() == (250, ["mailbox.mbox"])
+
+
+def test_delete_mail_with_yes_does_not_ask(
+    export: Path, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert cli.main(["import", str(export)]) == 0
+    asked = answer(monkeypatch)
+    export.unlink()
+    assert cli.main(["delete-mail", "--yes"]) == 0
+    assert asked == []
+    assert names(data) == NOT_MAIL
+
+
+def test_delete_mail_waits_for_no_import(
+    export: Path, data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Deleted under a running import, the file would go on being written to on Linux."""
+    assert cli.main(["import", str(export)]) == 0
+    with InboxStore(data / "inbox.db") as store:
+        assert cli.main(["delete-mail", "--yes"]) == 1
+        assert "is open in another program. If an import is running, stop it" in capsys.readouterr().out
+        assert store.message_count() == 250
+    assert cli.main(["delete-mail", "--yes"]) == 0
+    assert names(data) == NOT_MAIL
+
+
+def test_delete_mail_also_finds_what_an_interrupted_check_left(
+    export: Path, data: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    left = tmp_path / "temporary" / "quietpost-check-abc"
+    left.mkdir()
+    with InboxStore(left / "inbox.db") as store:
+        import_mbox(store, export)
+    other = tmp_path / "temporary" / "quietpost-check-mine"
+    other.mkdir()
+    (other / "notes.txt").write_text("not a store", encoding="utf-8")
+    assert cli.main(["delete-mail", "--yes"]) == 0
+    assert str(left) in capsys.readouterr().out
+    assert names(tmp_path / "temporary") == ["quietpost-check-mine"]
+    assert names(data) == NOT_MAIL
+
+
+def test_delete_mail_never_deletes_memory_or_another_file(
+    export: Path, data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = export.read_bytes()
+    # Memory that shares its file with mail is a store too, and holds more than mail.
+    (data / "quietpost.db").unlink()
+    InboxStore(data / "quietpost.db").close()
+    with sqlite3.connect(data / "photos.db") as db:
+        db.execute("CREATE TABLE photos (id)")
+    db.close()
+    for path in (data / "quietpost.db", data / "tasks.db", export, data / "photos.db"):
+        monkeypatch.setenv("QUIETPOST_INBOX_PATH", str(path))
+        get_settings.cache_clear()
+        assert cli.main(["delete-mail", "--yes"]) == 1
+        assert "[FAIL]" in capsys.readouterr().out
+        assert path.is_file()
+    assert export.read_bytes() == before
+
+
+def test_delete_mail_deletes_a_store_that_cannot_be_read(
+    export: Path, data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["import", str(export)]) == 0
+    store = data / "inbox.db"
+    contents = bytearray(store.read_bytes())
+    contents[100:4096] = b"\xff" * 3996
+    store.write_bytes(contents)
+    (data / "inbox.db-wal").write_bytes(b"mail that wasn't written back")
+    assert cli.main(["delete-mail", "--yes"]) == 0
+    assert "What it holds can't be read." in capsys.readouterr().out
+    assert names(data) == NOT_MAIL
+
+
+def test_delete_mail_reports_a_file_it_could_not_delete(
+    export: Path, data: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["import", str(export)]) == 0
+    monkeypatch.setattr(mail_cli, "delete_store", lambda path: None)
+    assert cli.main(["delete-mail", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert f"Still there: {data / 'inbox.db'}" in out
+    assert "Deleted." not in out
+
+
+def test_delete_mail_with_a_mistyped_config_looks_nowhere(
+    data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("QUIETPOST_CONFIG", str(tmp_path / "typo.yaml"))
+    assert cli.main(["delete-mail", "--yes"]) == 1
+    assert "doesn't exist" in capsys.readouterr().out
 
 
 # --- quietpost demo ---------------------------------------------------------------

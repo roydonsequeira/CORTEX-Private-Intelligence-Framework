@@ -23,6 +23,8 @@ from quietpost.inbox.mime import ParsedMessage
 SCHEMA_VERSION = 5
 # How long to wait while another process, such as an import, is writing.
 _BUSY_SECONDS = 30.0
+# Windows doesn't delete a file that a program has open.
+_SHARING_VIOLATION = 32
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sources (
@@ -191,6 +193,64 @@ def message_key(message_id: str, from_addr: str, date_raw: str, subject: str) ->
     return sha256(_json(fields).encode("utf-8")).hexdigest()
 
 
+class NotAStoreError(ValueError):
+    """The file at the store's path is something else."""
+
+
+class StoreInUseError(RuntimeError):
+    """Another program, such as an import, has the store open."""
+
+
+def store_files(path: Path) -> list[Path]:
+    """The files of the store at `path` that exist: the database, what SQLite keeps beside
+    it, and the link when `path` is one."""
+    real = path.resolve()
+    beside = [real.with_name(real.name + suffix) for suffix in ("-wal", "-shm", "-journal")]
+    links = [path] if path.is_symlink() else []
+    return [file for file in (real, *beside) if file.is_file()] + links
+
+
+def delete_store(path: Path) -> None:
+    """Delete the store at `path` with everything `store_files` names.
+
+    The mail is in one file with its index, so this leaves nothing of it. A store that
+    can't be read any more is deleted too, but never a file that isn't a store.
+    """
+    real = path.resolve()
+    if real.is_file():
+        _check_ours_and_unused(real)
+    # The database first: if it can't be deleted, nothing has been taken from it.
+    for file in store_files(path):
+        try:
+            file.unlink()
+        except OSError as error:
+            if getattr(error, "winerror", None) == _SHARING_VIOLATION:
+                raise StoreInUseError(f"{file} is open in another program.") from error
+            raise
+
+
+def _check_ours_and_unused(real: Path) -> None:
+    with open(real, "rb") as stream:
+        start = stream.read(16)
+    if start and start != b"SQLite format 3\0":
+        raise NotAStoreError(f"{real} isn't a mail store.")
+    db = sqlite3.connect(real, timeout=1.0)
+    try:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+        if tables and not {"sources", "messages"} <= tables:
+            raise NotAStoreError(f"{real} isn't a mail store.")
+        # Only possible while nobody else has the file open. It also puts what is in the
+        # -wal file into the database, and deletes that file.
+        db.execute("PRAGMA journal_mode=DELETE")
+    except sqlite3.OperationalError as error:
+        if "locked" in str(error):
+            raise StoreInUseError(f"{real} is open in another program.") from error
+    except sqlite3.DatabaseError:
+        pass  # Damaged, and no less the owner's mail.
+    finally:
+        db.close()
+
+
 class InboxStore:
     """A connection to `inbox.db`. Not shared between threads."""
 
@@ -269,6 +329,7 @@ class InboxStore:
 
     def start_source(self, path: str, size: int, head: bytes, demo: bool = False) -> Source:
         """Register an mbox file, or update its size when it has grown. Commits."""
+        self._erase_removed_mail()
         with self._db:
             self._db.execute(
                 """
@@ -285,6 +346,20 @@ class InboxStore:
         assert found is not None
         return found
 
+    def _erase_removed_mail(self) -> None:
+        """Before the first message: take the mail of an earlier file out of the database file.
+
+        SQLite only marks the space of deleted rows as free, and the full-text index keeps
+        its words, so both stay readable in the file. Done here and not on removal, so that
+        it also happens when the program was stopped in between.
+        """
+        if self.message_count():
+            return
+        with self._db:
+            self._db.execute("INSERT INTO messages_fts(messages_fts) VALUES ('delete-all')")
+        self._db.execute("VACUUM")
+        self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
     def is_same_file(self, source: Source, size: int, head: bytes) -> bool:
         """Whether a file is the one `source` was read from, perhaps grown since."""
         return (
@@ -294,7 +369,10 @@ class InboxStore:
         )
 
     def forget_source(self, source_id: int) -> None:
-        """Delete a source's messages and start it again from the beginning. Commits."""
+        """Delete a source's messages and start it again from the beginning. Commits.
+
+        What they held leaves the file when the next source starts (_erase_removed_mail).
+        """
         with self._db:
             self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))
@@ -304,7 +382,8 @@ class InboxStore:
             )
 
     def remove_source(self, source_id: int) -> None:
-        """Delete a source and its messages. Commits."""
+        """Delete a source and its messages. Commits. What they held leaves the file when
+        the next source starts (_erase_removed_mail)."""
         with self._db:
             self._db.execute("DELETE FROM messages WHERE source_id = ?", (source_id,))
             self._db.execute("DELETE FROM skipped WHERE source_id = ?", (source_id,))

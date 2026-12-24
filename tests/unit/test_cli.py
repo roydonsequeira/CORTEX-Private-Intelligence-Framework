@@ -9,7 +9,7 @@ from quietpost import cli
 from quietpost.config import settings as settings_module
 from quietpost.exceptions import QuietpostModelError
 from quietpost.models import factory
-from quietpost.trust import guard
+from quietpost.trust import disk, guard
 from tests.unit._fake_ollama import OLLAMA_COM, FakeOllama, route_ollama
 
 
@@ -53,6 +53,53 @@ def test_doctor_names_the_config_it_uses_or_every_place_it_looked(
     user_file.write_text("api_port: 9500\n", encoding="utf-8")
     assert cli.main(["doctor"]) == 0
     assert f"[ ok ] Config: {user_file}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("state", ["on", "off", "unknown"])
+def test_doctor_says_whether_the_data_is_on_an_encrypted_drive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    async def ask_model_server(_settings: object) -> cli._ServerReport:
+        return cli._ServerReport({"qwen2.5:7b", "nomic-embed-text"}, cloud_off=True)
+
+    asked = []
+
+    def encryption(folder: Path) -> disk.Encryption:
+        asked.append(folder)
+        drive = "D:" if folder == tmp_path / "mail" else "C:"
+        advice = "" if state == "on" else "How to turn it on,\nin two lines."
+        return disk.Encryption(state, f"It says this about {drive}", advice)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(cli, "_ask_model_server", ask_model_server)
+    monkeypatch.setattr(disk, "encryption", encryption)
+    _doctor_stays_offline(monkeypatch)
+    # Not a failure: the drive is the owner's choice, and memory works either way.
+    assert cli.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    # Mail, memory and Chroma are on one drive, so it is said once.
+    assert asked == [tmp_path, tmp_path, tmp_path / "chroma"]
+    assert out.count("It says this about") == 1
+    assert ("[ ok ] It says" in out) == (state == "on")
+    assert ("       in two lines.\n" in out) == (state != "on")
+    assert ("can read what Quietpost" in out) == (state != "on")
+
+    monkeypatch.setenv("QUIETPOST_INBOX_PATH", str(tmp_path / "mail" / "inbox.db"))
+    assert cli.main(["doctor"]) == 0
+    out = capsys.readouterr().out
+    assert "about C:" in out and "about D:" in out
+
+    async def no_server(_settings: object) -> cli._ServerReport:
+        raise QuietpostModelError("nothing answers")
+
+    # The audit needs no model server, so doctor says it without one too.
+    monkeypatch.setattr(cli, "_ask_model_server", no_server)
+    assert cli.main(["doctor"]) == 1
+    assert "about C:" in capsys.readouterr().out
+    # Without a config there is no data folder yet.
+    monkeypatch.delenv("QUIETPOST_INBOX_PATH")
+    _fresh_start(monkeypatch)
+    assert cli.main(["doctor"]) == 2
+    assert "It says this about" not in capsys.readouterr().out
 
 
 def _fresh_start(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -60,6 +60,7 @@ These are on `main` and not in 2.0.0a1.
 | A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
 | An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | An email shown in the terminal (`quietpost check-audit`) can't act on it: control characters, direction marks and invisible characters are removed. It is shown on the terminal's separate screen, which keeps nothing to scroll back to, and never when the output goes to a file or another program. The result file holds counts and no text from an email. | `terminal.py`, `check_cli.py`, `audit/check.py` | `tests/unit/test_terminal.py`, `tests/unit/test_check_audit.py` |
+| Mail that is deleted leaves the store's files. `quietpost delete-mail` deletes the store and the files SQLite keeps beside it, and refuses while an import has it open. When a new file replaces an earlier one, the store is rewritten first, because SQLite leaves deleted rows readable in its file. | `inbox/store.py`, `mail_cli.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
 | The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
 
 ## Guards on outbound connections
@@ -79,10 +80,14 @@ has the details and the limits.
 - An email can hide text in ways the import doesn't recognise: with a style sheet, or by
   its colour or its size. That text is kept and shown like the rest, without an outline.
   When an email has a plain and a formatted version, only the plain one's text is kept.
-- Imported mail is stored as plain text. [ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)
-  relies on full-disk encryption, and the check for it and the command that
-  deletes the store aren't built yet. Until then, delete `inbox.db` in the data
-  folder by hand.
+- Imported mail is stored as plain text, and Quietpost relies on full-disk encryption
+  ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)). On `main`,
+  `quietpost doctor` and `quietpost import` say when the system doesn't confirm that the
+  drive is encrypted, but nothing stops you from storing mail there. The check can't see
+  every kind of encryption, and its answers on an encrypted Windows drive and on macOS were
+  tested with made-up replies only ([details](docs/design/inbox.md#encryption-at-rest)).
+- Deleting the store doesn't overwrite it. Its contents can stay on the drive until the
+  space is used again, and in backups.
 - Any program on this computer that can call the API can read imported mail,
   unless `api_key` is set.
 - The chat agent can read a file or a page and then call tools in the same run.

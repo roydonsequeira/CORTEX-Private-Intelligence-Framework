@@ -1,6 +1,6 @@
-"""`quietpost import` and `quietpost demo`: the commands that read a mailbox.
+"""`quietpost import`, `quietpost delete-mail` and `quietpost demo`: the mail store's commands.
 
-Both print counts only. A name or a subject comes from whoever sent the email, and a
+They print counts only. A name or a subject comes from whoever sent the email, and a
 terminal acts on control characters.
 """
 
@@ -10,11 +10,12 @@ import gc
 import os
 import shutil
 import signal
+import sqlite3
 import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import FrameType
@@ -29,7 +30,14 @@ from quietpost.config import get_settings
 from quietpost.inbox.mbox import NotAnMboxError, import_mbox
 from quietpost.inbox.mime import Limits
 from quietpost.inbox.signals import refresh_signals
-from quietpost.inbox.store import InboxStore
+from quietpost.inbox.store import (
+    InboxStore,
+    NotAStoreError,
+    StoreInUseError,
+    delete_store,
+    store_files,
+)
+from quietpost.trust.disk import encryption
 
 _FAIL = "[FAIL]"
 # About a second of work, and enough mail for every section to have something in it.
@@ -106,6 +114,12 @@ def _read(store: InboxStore, path: Path) -> int:
         limit = Limits().max_message_bytes // 2**20
         print(f"{result.skipped_too_large:,} were over {limit} MB and were left out.")
     _print_audit(store)
+    disk = encryption(store.path.parent)
+    if disk.state != "on":
+        print(f"\n{disk.says}")
+        print("Unless the drive is encrypted, whoever has this computer can read your mail in the")
+        print("store. `quietpost doctor` says how to turn encryption on, and `quietpost delete-mail`")
+        print("deletes the store.")
     print("\nThe file wasn't changed, and nothing was sent anywhere. Next: quietpost serve")
     return 0
 
@@ -139,6 +153,82 @@ def _print_audit(store: InboxStore) -> None:
         breached = {m.organisation.domain for m in find_breaches(store, found, now)}
         print(f"{len(breached):>7,}  of them had a known breach")
     print(f"{len(risky):>7,}  senders look risky")
+
+
+# --- quietpost delete-mail --------------------------------------------------------
+
+
+def delete_mail(confirmed: bool = False) -> int:
+    """Delete the stored mail, with its index and what was worked out from it.
+
+    The store is a file of its own, so memory and the record of connections stay.
+    """
+    from quietpost import check_cli
+
+    problem = cli.missing_config_file()
+    if problem:
+        print(f"{_FAIL} {problem}")
+        return 1
+    settings = get_settings()
+    path = settings.inbox_file
+    if path.resolve() in (settings.db_path.resolve(), settings.task_db_path.resolve()):
+        print(f"{_FAIL} inbox_path names {path}, which also holds memory or tasks. Nothing was deleted.")
+        return 1
+    files, copies = store_files(path), check_cli.leftover_copies()
+    if not files and not copies:
+        print(f"No mail is stored: there is no {path}.")
+        return 0
+    exports = _describe_store(path, files)
+    for folder in copies:
+        print(f"A copy of your mail that an interrupted check left: {folder}")
+    if not confirmed:
+        try:
+            answer = input("Delete it? This can't be undone. [y/N] ")
+        except EOFError:
+            print("\nNothing was deleted. Without a terminal to answer in, add --yes.")
+            return 1
+        except KeyboardInterrupt:
+            print("\nNothing was deleted.")
+            return 130
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Nothing was deleted.")
+            return 1
+    try:
+        delete_store(path)
+    except StoreInUseError as error:
+        print(f"{_FAIL} {error} If an import is running, stop it, then try again.")
+        return 1
+    except (NotAStoreError, OSError) as error:
+        print(f"{_FAIL} {error}")
+        return 1
+    kept = store_files(path)
+    kept += [folder for folder in copies if not delete_folder(folder, "a copy of your mail")]
+    if kept:
+        print(f"{_FAIL} Still there: {', '.join(str(file) for file in kept)}")
+        return 1
+    print("Deleted. Memory and the record of connections are kept.")
+    for export in exports:
+        if export.is_file():
+            print(f"The file it was read from is still there: {export}")
+    return 0
+
+
+def _describe_store(path: Path, files: list[Path]) -> list[Path]:
+    """Print what the store holds. Returns the files it was read from."""
+    if not files:
+        return []
+    size = sum(file.stat().st_size for file in files if not file.is_symlink())
+    print(f"The mail store: {path} ({size / 2**20:,.1f} MB)")
+    try:
+        # Not through InboxStore, which refuses a store from a newer version.
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+            count = db.execute("SELECT count(*) FROM messages").fetchone()[0]
+            exports = [Path(row[0]) for row in db.execute("SELECT path FROM sources ORDER BY id")]
+    except sqlite3.Error:
+        print("What it holds can't be read.")
+        return []
+    print(f"It holds {count:,} emails, their index and what the audit worked out.")
+    return exports
 
 
 # --- quietpost demo ---------------------------------------------------------------

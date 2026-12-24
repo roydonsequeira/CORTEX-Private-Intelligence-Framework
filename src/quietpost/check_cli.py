@@ -103,11 +103,18 @@ def _result_file(out: Path | None) -> Path:
     return next(path for path in tries if not path.exists())
 
 
+def leftover_copies() -> list[Path]:
+    """The folders that checks left when the computer lost power, for example, and that of
+    one that is running."""
+    found = Path(tempfile.gettempdir()).glob(f"{_PREFIX}*")
+    return sorted(folder for folder in found if (folder / _STORE).is_file())
+
+
 def _delete_leftovers() -> None:
-    """Delete what a check left when the computer lost power, for example. The files of
-    one that is running can't be deleted on Windows, and elsewhere stay readable to it."""
-    for folder in Path(tempfile.gettempdir()).glob(f"{_PREFIX}*"):
-        if (folder / _STORE).is_file() and mail_cli.delete_folder(folder, "a copy of your mail"):
+    """Delete what earlier checks left. The files of one that is running can't be deleted on
+    Windows, and elsewhere stay readable to it."""
+    for folder in leftover_copies():
+        if mail_cli.delete_folder(folder, "a copy of your mail"):
             print("Deleted the copy of your mail that an interrupted check had left.")
 
 

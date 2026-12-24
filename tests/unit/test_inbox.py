@@ -27,7 +27,14 @@ from quietpost.inbox.mime import (
     ParsedMessage,
     parse_message,
 )
-from quietpost.inbox.store import SCHEMA_VERSION, InboxStore, fts_query
+from quietpost.inbox.store import (
+    SCHEMA_VERSION,
+    InboxStore,
+    StoreInUseError,
+    delete_store,
+    fts_query,
+    store_files,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "eml"
 
@@ -722,3 +729,124 @@ def test_store_refuses_a_newer_schema(tmp_path: Path) -> None:
         db.execute(f"PRAGMA user_version={SCHEMA_VERSION + 1}")
     with pytest.raises(RuntimeError, match="newer Quietpost"):
         InboxStore(path)
+
+
+# --- Mail that was removed or deleted ---------------------------------------------
+
+
+def secret(number: int) -> bytes:
+    """An email whose sender, subject, attachment and long text no other one has."""
+    words = " ".join(f"zebra{number}x{index}" for index in range(2_000))
+    return (
+        f"From: Sender{number} <sender{number}@old.example>\n"
+        f"Subject: heading{number}\n"
+        f"Message-ID: <id{number}@old.example>\n"
+        "Date: Mon, 01 Dec 2025 10:00:00 +0000\n\n"
+        f"{words}\n"
+    ).encode()
+
+
+@pytest.mark.parametrize("count", [1, 40])
+@pytest.mark.parametrize("way", ["another file", "same path", "stopped in between"])
+def test_mail_of_an_earlier_file_does_not_stay_in_the_store(
+    tmp_path: Path, count: int, way: str
+) -> None:
+    """SQLite marks the space of deleted rows as free and leaves what is in it, and the
+    full-text index keeps its words."""
+    old = write_mbox(tmp_path / "old.mbox", *(secret(number) for number in range(count)))
+    path = tmp_path / "inbox.db"
+    with InboxStore(path) as store:
+        import_mbox(store, old)
+        store.set_dismissed("a" * 64, True)
+        assert store.search("zebra0x1999")
+    for word in (b"zebra0x1999", b"sender0@old.example", b"heading0", b"id0@old.example"):
+        assert word in path.read_bytes()
+    new = write_mbox(old if way == "same path" else tmp_path / "new.mbox", *all_fixtures())
+    if way != "same path":
+        with InboxStore(path) as store:
+            for source in store.sources():
+                store.remove_source(source.id)
+    if way == "stopped in between":
+        with InboxStore(path) as store:
+            assert store.message_count() == 0
+    with InboxStore(path) as store:
+        result = import_mbox(store, new)
+        assert result.added == len(all_fixtures()) == store.message_count()
+        # What the owner decided is kept, and the new mail can be found.
+        assert store.dismissed_keys() == {"a" * 64}
+        assert not store.search("zebra0x1999")
+        rebuilt = store.db.execute("SELECT count(*) FROM messages_fts").fetchone()[0]
+        assert rebuilt == store.message_count()
+        store.db.execute("INSERT INTO messages_fts(messages_fts) VALUES ('integrity-check')")
+    left = path.read_bytes().lower()
+    for word in (b"zebra", b"old.example", b"heading", b"sender0"):
+        assert word not in left
+
+
+def test_reading_on_keeps_the_mail_that_is_there(store: InboxStore, tmp_path: Path) -> None:
+    mbox = write_mbox(tmp_path / "a.mbox", secret(1))
+    import_mbox(store, mbox)
+    mbox = write_mbox(tmp_path / "a.mbox", secret(1), secret(2))
+    assert import_mbox(store, mbox).added == 1
+    assert len(store.search("zebra1x7")) == len(store.search("zebra2x7")) == 1
+
+
+def test_deleting_a_store_takes_every_file_of_it(tmp_path: Path) -> None:
+    path = tmp_path / "inbox.db"
+    with InboxStore(path) as store:
+        import_mbox(store, write_mbox(tmp_path / "a.mbox", secret(1)))
+        with pytest.raises(StoreInUseError):
+            delete_store(path)
+        assert store.message_count() == 1
+    beside = [tmp_path / f"inbox.db{suffix}" for suffix in ("-wal", "-shm", "-journal")]
+    path.unlink()
+    for file in beside:
+        file.write_bytes(b"mail")
+    (tmp_path / "inbox.db.bak").write_bytes(b"the owner's own copy")
+    assert store_files(path) == beside
+    delete_store(path)
+    assert store_files(path) == []
+    assert sorted(file.name for file in tmp_path.iterdir()) == ["a.mbox", "inbox.db.bak"]
+    delete_store(path)  # nothing there is no error
+
+
+def test_mail_that_only_the_write_ahead_file_holds_is_deleted_too(tmp_path: Path) -> None:
+    """What a program that was killed leaves: the newest mail isn't in the database yet."""
+    path, copy = tmp_path / "inbox.db", tmp_path / "killed" / "inbox.db"
+    copy.parent.mkdir()
+    with InboxStore(path) as store:
+        import_mbox(store, write_mbox(tmp_path / "a.mbox", secret(1)))
+        for suffix in ("", "-wal", "-shm"):
+            if (file := tmp_path / f"inbox.db{suffix}").exists():
+                copy.with_name(file.name).write_bytes(file.read_bytes())
+    assert b"zebra1x7" in copy.with_name("inbox.db-wal").read_bytes()
+    delete_store(copy)
+    assert list(copy.parent.iterdir()) == []
+
+
+def test_deleting_a_store_behind_a_link_deletes_the_mail_and_the_link(tmp_path: Path) -> None:
+    real, link = tmp_path / "elsewhere" / "mail.db", tmp_path / "inbox.db"
+    real.parent.mkdir()
+    with InboxStore(real) as store:
+        import_mbox(store, write_mbox(tmp_path / "a.mbox", secret(1)))
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("Windows makes links only for an administrator or in developer mode")
+    delete_store(link)
+    assert not real.exists()
+    assert not link.is_symlink()
+
+
+def test_an_error_that_is_not_an_open_file_is_passed_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "inbox.db"
+    InboxStore(path).close()
+
+    def refuse(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    with pytest.raises(PermissionError):
+        delete_store(path)

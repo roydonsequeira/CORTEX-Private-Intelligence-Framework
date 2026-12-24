@@ -127,6 +127,17 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   own pages only. While `quietpost serve` runs, connections that a plugin opens are recorded
   as well. Name lookups, what other programs do, and sockets that a library opens in C aren't
   seen: see `docs/design/inbox.md`.
+- `quietpost doctor` says whether the drive that holds your data is encrypted, and how to
+  turn encryption on. It asks BitLocker's status on Windows, FileVault on macOS and the
+  device mapper on Linux, without administrator rights, and says so when the system doesn't
+  tell. `quietpost import` mentions it too, because mail is stored as plain text. See
+  `docs/design/inbox.md`.
+- `quietpost delete-mail` deletes the mail store with its index and everything worked out
+  from it. It shows what is there and asks first (`--yes` skips the question), and refuses
+  while an import is running. Memory and the record of connections are kept.
+- Mail that `quietpost import --replace` removes no longer stays readable in `inbox.db`.
+  SQLite only marks the space of deleted rows as free, so the store is now rewritten before
+  the new file is read.
 - `scripts/airplane_mode.py` reads a synthetic mailbox and audits it with the network taken
   away, and compares the result with a run that has one. On 24 Dec 2026 it found the same
   and made no attempt to connect or to look a name up, on Windows and on Linux
