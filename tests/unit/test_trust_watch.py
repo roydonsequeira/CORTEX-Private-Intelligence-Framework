@@ -3,6 +3,7 @@
 import asyncio
 import socket
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import suppress
 
@@ -155,15 +156,16 @@ def test_nothing_is_recorded_before_the_start_or_after_the_end(internet: FakeInt
     assert ledger.current().entries(10) == []
 
 
-@pytest.mark.skipif(not hasattr(asyncio, "ProactorEventLoop"), reason="only Windows has it")
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has it")
 def test_asyncio_is_put_back_as_it_was() -> None:
-    from asyncio.windows_events import IocpProactor
+    if sys.platform == "win32":  # for the type checker, which skipif doesn't tell
+        from asyncio.windows_events import IocpProactor
 
-    before = IocpProactor.connect
-    watch.start()
-    assert IocpProactor.connect is not before
-    watch.stop()
-    assert IocpProactor.connect is before
+        before = IocpProactor.connect
+        watch.start()
+        assert IocpProactor.connect is not before
+        watch.stop()
+        assert IocpProactor.connect is before
 
 
 def test_an_event_loop_that_connects_in_c_is_named(monkeypatch: pytest.MonkeyPatch) -> None:

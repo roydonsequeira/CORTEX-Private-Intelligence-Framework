@@ -88,21 +88,22 @@ def _hook(event: str, args: tuple[Any, ...]) -> None:
 
 
 def _wrap_asyncio() -> Callable[[], None] | None:
-    if sys.platform != "win32":
-        return None
-    from asyncio.windows_events import IocpProactor
+    """Notice the connections of asyncio on Windows. Returns what takes that back."""
+    if sys.platform == "win32":
+        from asyncio.windows_events import IocpProactor
 
-    original = IocpProactor.connect
+        original = IocpProactor.connect
 
-    def connect(self: IocpProactor, conn: socket, address: Any) -> Any:
-        _notice(conn, address)
-        return original(self, conn, address)
+        def connect(self: IocpProactor, conn: socket, address: Any) -> Any:
+            _notice(conn, address)
+            return original(self, conn, address)
 
-    def undo() -> None:
-        IocpProactor.connect = original  # type: ignore[method-assign]
+        def undo() -> None:
+            IocpProactor.connect = original  # type: ignore[method-assign]
 
-    IocpProactor.connect = connect  # type: ignore[method-assign]
-    return undo
+        IocpProactor.connect = connect  # type: ignore[method-assign]
+        return undo
+    return None
 
 
 def _notice(conn: socket, address: Any) -> None:
