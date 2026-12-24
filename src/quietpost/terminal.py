@@ -73,6 +73,27 @@ def wrapped(text: str, width: int) -> list[str]:
     return lines
 
 
+def has_keyboard() -> bool:
+    """Whether somebody can type into this program.
+
+    isatty isn't enough on Windows: it is also true for NUL, the empty input that a
+    scheduled task gets, and asking for a password there waits for ever.
+    """
+    if sys.stdin is None or sys.stdin.closed or not sys.stdin.isatty():
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        try:
+            handle = wintypes.HANDLE(msvcrt.get_osfhandle(sys.stdin.fileno()))
+        except OSError:
+            return False  # something in Python that stands in for the input
+        return bool(ctypes.WinDLL("kernel32").GetConsoleMode(handle, ctypes.byref(wintypes.DWORD())))
+    return True
+
+
 class NoKeyError(EOFError):
     """The terminal is gone, so no key can come."""
 
@@ -86,7 +107,7 @@ class Terminal:
     @staticmethod
     def problem() -> str | None:
         """Why an email can't be shown here, or None."""
-        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        if not (has_keyboard() and sys.stdout.isatty()):
             return (
                 "This command shows your emails, so it runs only in a terminal window with you\n"
                 "       at the keyboard. Its output can't go to a file or another program."

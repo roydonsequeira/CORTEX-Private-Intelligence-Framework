@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import os
 import select
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -13,7 +15,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from quietpost.demo import generate
-from quietpost.terminal import columns, fitted, printable, wrapped
+from quietpost.terminal import columns, fitted, has_keyboard, printable, wrapped
 
 ESC = chr(0x1B)
 CSI = chr(0x9B)  # the one-character form of ESC [
@@ -60,6 +62,34 @@ def test_no_line_is_wider_than_the_terminal(text: str, width: int) -> None:
     # Nothing is lost but spaces.
     kept = "".join("".join(lines).split())
     assert kept == "".join("".join(printable(part) for part in text.splitlines()).split())
+
+
+def test_an_empty_input_is_no_keyboard() -> None:
+    """Windows' NUL, which a scheduled task gets, says that it is a terminal."""
+    code = "from quietpost.terminal import has_keyboard; print(has_keyboard())"
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.stdout.strip() == "False", done.stderr
+
+
+def test_a_program_without_any_input_has_no_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stdin", None)
+    assert has_keyboard() is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows is asked for its console")
+def test_an_input_without_a_file_has_no_keyboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    class StandIn(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(sys, "stdin", StandIn())
+    assert has_keyboard() is False
 
 
 def test_a_line_breaks_between_words() -> None:

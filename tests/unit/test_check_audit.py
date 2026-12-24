@@ -469,7 +469,7 @@ def test_it_runs_only_with_a_person_at_the_terminal(
 def test_a_terminal_that_would_keep_the_emails_is_refused(
     export: Path, temporary: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("quietpost.terminal.has_keyboard", lambda: True)
     monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
     monkeypatch.setattr("quietpost.terminal._acts_on_controls", lambda: False)
     assert cli.main(["check-audit", str(export)]) == 1

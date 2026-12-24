@@ -58,7 +58,8 @@ function About({ mailbox }: { mailbox: Mailbox }) {
   return mailbox.demo ? (
     <p className="method">
       Demo mailbox: {formatNumber(mailbox.messages)} made-up emails, none of them real,{span}. To audit your own mail,
-      stop the demo and run <span className="mono">quietpost import</span>.
+      stop the demo and run <span className="mono">quietpost sync</span> or{" "}
+      <span className="mono">quietpost import</span>.
     </p>
   ) : (
     <p className="method">
@@ -186,24 +187,43 @@ function NoMail() {
         No mail has been read yet
       </h2>
       <p>
-        The audit reads a file that Google makes for you, on this computer. It shows who is waiting for an answer, which
-        organisations have your address, which newsletters you never open, and which senders look risky.
+        The audit shows who is waiting for an answer, which organisations have your address, which newsletters you never
+        open, and which senders look risky. It works on a copy of your mail on this computer. There are two ways to make
+        one.
       </p>
-      <ol className="start-steps">
-        <li>
-          At{" "}
-          <a href="https://takeout.google.com/" target="_blank" rel="noreferrer">
-            takeout.google.com
-          </a>
-          , choose only Mail. Google sends you an archive, which can take hours.
-        </li>
-        <li>Unpack the archive. The file you need ends in .mbox.</li>
-        <li>
-          <span>Run this in a terminal, with the path of that file:</span>
-          <Command text='quietpost import "All mail Including Spam and Trash.mbox"' />
-        </li>
-      </ol>
-      <p className="method">Quietpost doesn&rsquo;t change the file, and sends nothing in it anywhere.</p>
+      <div className="subsection">
+        <h3 className="sub-title">Read your mailbox from its server</h3>
+        <p>
+          For Gmail, make an{" "}
+          <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">
+            app password
+          </a>{" "}
+          first. Then run this in a terminal, with your own address. It asks for that password.
+        </p>
+        <Command text="quietpost sync you@gmail.com" />
+        <p className="method">
+          It reads the last 12 months and changes nothing in your mailbox. For another provider, add{" "}
+          <span className="mono whitespace-nowrap">--server</span> and the name of its mail server.
+        </p>
+      </div>
+      <div className="subsection">
+        <h3 className="sub-title">Or read a file that Google makes for you</h3>
+        <ol className="start-steps">
+          <li>
+            At{" "}
+            <a href="https://takeout.google.com/" target="_blank" rel="noreferrer">
+              takeout.google.com
+            </a>
+            , choose only Mail. Google sends you an archive, which can take hours.
+          </li>
+          <li>Unpack the archive. The file you need ends in .mbox.</li>
+          <li>
+            <span>Run this in a terminal, with the path of that file:</span>
+            <Command text='quietpost import "All mail Including Spam and Trash.mbox"' />
+          </li>
+        </ol>
+        <p className="method">Quietpost doesn&rsquo;t change the file, and sends nothing in it anywhere.</p>
+      </div>
       <div className="subsection">
         <h3 className="sub-title">Look at it first with made-up mail</h3>
         <Command text="quietpost demo" />

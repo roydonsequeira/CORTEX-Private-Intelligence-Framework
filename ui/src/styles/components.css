@@ -1482,6 +1482,13 @@
     gap: var(--s-4);
     max-width: 44rem;
   }
+  .start > .subsection {
+    display: grid;
+    gap: var(--s-3);
+  }
+  .start > .subsection > .command {
+    margin-top: 0;
+  }
   .start-steps {
     display: grid;
     gap: var(--s-3);
