@@ -10,6 +10,7 @@ import { TextField } from "../Field";
 import { Notice } from "../Notice";
 import { Address } from "../OutsideText";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "../Table";
+import { Connections } from "./Connections";
 
 const SEARCH_DELAY_MS = 300;
 const MIN_SEARCH_CHARS = 2;
@@ -17,8 +18,8 @@ const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle
 const number = new Intl.NumberFormat(undefined);
 
 /**
- * What the agent can do, and what Quietpost remembers. Later packages add the
- * connections ledger and the attack drill (docs/design/ui.md).
+ * What left this computer, what the agent can do, and what Quietpost remembers. A
+ * later package adds the attack drill (docs/design/ui.md).
  */
 export function TrustPage() {
   return (
@@ -27,8 +28,11 @@ export function TrustPage() {
         <h1 className="page-title" tabIndex={-1}>
           Trust
         </h1>
-        <p className="method">What the agent can do on this computer, and what Quietpost remembers about you.</p>
+        <p className="method">
+          What left this computer, what the agent can do on it, and what Quietpost remembers about you.
+        </p>
       </header>
+      <Connections />
       <Tools />
       <Memory />
     </main>

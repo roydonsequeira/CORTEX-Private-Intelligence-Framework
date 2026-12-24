@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Literal, get_args
 
 import yaml
-from platformdirs import user_config_path
+from platformdirs import user_config_path, user_data_path
 from pydantic import BaseModel, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
@@ -40,6 +40,11 @@ def user_config_file() -> Path:
     on macOS and ~/.config/quietpost on Linux.
     """
     return user_config_path("quietpost", appauthor=False) / _CONFIG_FILENAME
+
+
+def user_data_folder() -> Path:
+    """Where `quietpost init` keeps memory and other data unless it is told otherwise."""
+    return user_data_path("quietpost", appauthor=False)
 
 
 def _resolve_config_path() -> Path | None:

@@ -3,8 +3,9 @@
 Status: design, 27 Nov 2026. Since 29 Nov the tokens, fonts, icons and
 components below are built in `ui/`, since 30 Nov the navigation and two
 pages: Agent, the 1.x console's chat moved onto the components, and the first
-part of Trust (see [Where it lives](#where-it-lives)), and since 23 Dec the
-Audit page, without its two parts that need a model. Today, Ask, Settings and
+part of Trust (see [Where it lives](#where-it-lives)), since 23 Dec the
+Audit page, without its two parts that need a model, and since 24 Dec the
+connections on the Trust page. Today, Ask, Settings and
 Welcome aren't built yet. The rules this design makes visible (I1
 to I11) are in [the inbox design note](inbox.md).
 
@@ -325,9 +326,10 @@ layer (`<dialog>` opened with `showModal()`).
   `ui/src/app/(app)/`, and their parts under `ui/src/components/agent/`,
   `ui/src/components/audit/` and `ui/src/components/trust/`.
 - What a page needs beyond this note: `docs/design/pages/`. The
-  [Audit page](pages/audit.md) has one.
+  [Audit page](pages/audit.md) and the [Trust page](pages/trust.md) have one.
 - The mailbox shown at the foot of the rail and on the Audit page, asked for
   once and then every two seconds while an import runs: `ui/src/lib/mailbox.ts`.
+  The connections shown there: `ui/src/lib/connections.ts`.
 - The conversation with the agent lives above the pages
   (`ui/src/lib/agentSession.tsx`), so moving to another page doesn't end it.
 - The favicon: `ui/src/app/icon.svg`, with `favicon.ico` drawn from the same
@@ -409,7 +411,7 @@ blocks the microphone, the button says how to allow it for this site.
 | Today | "Nothing new since your last visit on 26 Nov at 09:14." | Counts appear as each check finishes | Says which step failed and the reply it got; the last good results stay | Shows the model-free changes, and one line on what a model adds |
 | Audit | No mailbox yet: the three choices from Welcome | "Read 4,120 of 8,412 emails" with a bar; sections fill in as they finish | A section that failed says why and offers to try again; the others still show | Subscriptions and bills show a notice: where Quietpost looked, what to install and its size, and a Look again button |
 | Ask | Example questions that use no outside text | "Searching 8,412 emails", then "Writing the answer with qwen2.5:7b", with Stop | The model server's reply, and what to do | The box is off, with the reason and how to set up a model |
-| Trust | "No connections have left this computer." | None; everything is local | A broken ledger chain says which entry doesn't match the one before it | The attack drill is off with the reason; the rest works |
+| Trust | "No connections to other computers yet." | None; everything is local | A broken ledger chain says which entry doesn't match the one before it | The attack drill is off with the reason; the rest works |
 | Settings | Not applicable | Saving shows on the button | Next to the field, with how to fix it | The model section says what it looked for and where |
 | Agent | Examples that go into the message box, for you to send | What it's doing ("Running python_exec"), with Show steps | The API's reply, and Try again | The rail says "None running"; a message gets the model server's error |
 | Welcome | Not applicable | The first read's progress | IMAP: the server's reply and the app-password guide. A file that isn't `.mbox`: what was found instead | Says once that the audit works without a model |

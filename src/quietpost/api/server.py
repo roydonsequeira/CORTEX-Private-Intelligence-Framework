@@ -19,7 +19,7 @@ from quietpost.agent.supervisor import SupervisorAgent
 from quietpost.api.middleware.auth import APIKeyMiddleware
 from quietpost.api.middleware.rate_limit import RateLimitMiddleware
 from quietpost.api.middleware.telemetry import telemetry_middleware
-from quietpost.api.routes import chat, health, inbox, memory, tasks, tools
+from quietpost.api.routes import chat, connections, health, inbox, memory, tasks, tools
 from quietpost.api.task_store import create_task_store
 from quietpost.api.web import mount_ui
 from quietpost.config import get_settings
@@ -38,6 +38,7 @@ from quietpost.observability.metrics import setup_metrics
 from quietpost.observability.tracing import setup_tracing, shutdown_tracing
 from quietpost.tools.builtin import register_builtin_tools
 from quietpost.tools.registry import ToolRegistry
+from quietpost.trust import guard, watch
 
 logger = structlog.get_logger(__name__)
 
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
     app.include_router(tools.router)
     app.include_router(health.router)
     app.include_router(inbox.router)
+    app.include_router(connections.router)
     app.state.audit_results = inbox.AuditResults()
     # Last, so every API route above matches first.
     mount_ui(app)
@@ -116,8 +118,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Initialize singleton runtime services for the process."""
     settings = get_settings()
     configure_logging(settings.log_level)
-    setup_tracing("quietpost-api", settings.otel_endpoint, enabled=settings.telemetry_enabled)
-    setup_metrics(settings.otel_endpoint if settings.telemetry_enabled else None)
+    watch.start()
+    try:
+        async with _services(app, settings):
+            yield
+    finally:
+        await asyncio.to_thread(watch.stop)
+
+
+@asynccontextmanager
+async def _services(app: FastAPI, settings: Settings) -> AsyncIterator[None]:
+    """Everything the routes use, started and stopped with the server."""
+    export_to = await asyncio.to_thread(_trace_endpoint, settings)
+    setup_tracing("quietpost-api", export_to, enabled=bool(export_to))
+    setup_metrics(export_to or None)
 
     # Refuses a model server on a public address, or a model that runs on another
     # computer, before anything is sent to it.
@@ -198,6 +212,18 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await memory_manager.drain()
         await provider.aclose()
         shutdown_tracing()
+
+
+def _trace_endpoint(settings: Settings) -> str:
+    """Where traces and metrics are sent, or "" when they aren't."""
+    if not settings.telemetry_enabled or not settings.otel_endpoint:
+        return ""
+    try:
+        guard.announce("traces", settings.otel_endpoint)
+    except guard.Refused as refused:
+        logger.warning("trace_export_off", reason=str(refused))
+        return ""
+    return settings.otel_endpoint
 
 
 async def _check_models(provider: ModelProvider, settings: Settings) -> None:

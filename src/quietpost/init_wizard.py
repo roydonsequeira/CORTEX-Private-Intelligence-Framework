@@ -20,7 +20,6 @@ from typing import Literal, TextIO
 
 import httpx
 import yaml
-from platformdirs import user_data_path
 
 from quietpost.config import settings as config_settings
 from quietpost.exceptions import QuietpostConfigError, QuietpostModelError
@@ -43,6 +42,7 @@ from quietpost.models.provider import (
     error_reply,
     prefer_ipv4_loopback,
 )
+from quietpost.trust import guard, ledger
 
 Ask = Callable[[str], str]
 Say = Callable[[str], None]
@@ -102,7 +102,7 @@ def folders_for(options: InitOptions) -> Folders:
         data=(
             _absolute(options.data_dir)
             if options.data_dir
-            else user_data_path("quietpost", appauthor=False)
+            else config_settings.user_data_folder()
         ),
         workspace=(
             _absolute(options.workspace) if options.workspace else home_folder() / "Quietpost"
@@ -141,9 +141,11 @@ def run(
     """Run the wizard; returns the exit code (130 when stopped with Ctrl+C)."""
     folders = folders or folders_for(options)
     try:
-        setup = _choose_models(
-            options, ask, say, folders, gpu_memory, pull or _pull_with_progress
-        )
+        # The config that says where the record goes isn't written yet.
+        with ledger.kept_in(folders.data):
+            setup = _choose_models(
+                options, ask, say, folders, gpu_memory, pull or _pull_with_progress
+            )
     except KeyboardInterrupt:
         say("\nStopped. No config was written.")
         return 130
@@ -234,7 +236,8 @@ def _explain_model_server_error(
         elif status in (401, 403):
             say(f"       If it needs an API key, set {API_KEY_ENV_VAR} to it and run `quietpost init` again.")
         return
-    if not isinstance(exc.__cause__, httpx.ConnectError | httpx.TimeoutException):
+    no_answer = isinstance(exc.__cause__, httpx.ConnectError | httpx.TimeoutException)
+    if not no_answer or guard.refusal(exc):
         say(f"[FAIL] {exc}")
         return
     say(f"[FAIL] {server_name} isn't answering at {url}.")
@@ -534,7 +537,8 @@ async def pull_model(
     await ensure_local_model_server(url)
     try:
         async with (
-            httpx.AsyncClient(
+            guard.async_client(
+                guard.model_route(prefer_ipv4_loopback(url)),
                 base_url=prefer_ipv4_loopback(url.rstrip("/")),
                 timeout=httpx.Timeout(None, connect=10.0),
                 trust_env=False,
@@ -555,7 +559,8 @@ async def pull_model(
                     raise QuietpostModelError(f"Ollama could not download {model}: {data['error']}")
                 progress(str(data.get("status", "")), data.get("completed"), data.get("total"))
     except (httpx.HTTPError, json.JSONDecodeError) as exc:
-        raise QuietpostModelError(f"Ollama could not download {model}: {exc}") from exc
+        why = guard.refusal(exc) or f"Ollama could not download {model}: {exc}"
+        raise QuietpostModelError(why) from exc
 
 
 class DownloadProgress:

@@ -27,7 +27,7 @@ def _isolate_settings(
         lambda: tmp_path / "user-config" / "quietpost.yaml",
     )
     monkeypatch.setattr(
-        "quietpost.init_wizard.user_data_path", lambda *args, **kwargs: tmp_path / "user-data"
+        "quietpost.config.settings.user_data_folder", lambda: tmp_path / "user-data"
     )
     monkeypatch.setattr("quietpost.init_wizard.home_folder", lambda: tmp_path / "home")
     # Never a UI built into this checkout with `npm run build:bundle`: CI has none,

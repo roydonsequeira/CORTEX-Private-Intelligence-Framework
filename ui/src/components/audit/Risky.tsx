@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 
 import type { Risky, RiskReason, RiskySender } from "@/lib/mail";
 import { count } from "@/lib/turns";
+import type { Loaded } from "@/lib/useSection";
 
 import { OutsideText, Reasons } from "../OutsideText";
 import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
-import type { Loaded } from "./useSection";
 
 /** One reason in a few words, for a row. */
 function shortReason(reason: RiskReason, imitates: string): ReactNode {

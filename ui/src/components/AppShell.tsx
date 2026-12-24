@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { formatPercent, formatWhen } from "@/lib/format";
+import { recheckConnections, useConnectionTotals } from "@/lib/connections";
+import { formatNumber, formatPercent, formatWhen } from "@/lib/format";
 import { modelFor, useModelStatus } from "@/lib/health";
 import { useMailbox } from "@/lib/mailbox";
 import { isCurrent, PAGES, type NavPage } from "@/lib/pages";
@@ -35,6 +36,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       document.querySelector<HTMLElement>("#main h1")?.focus();
     }
   }, [pathname]);
+
+  // Reading a page connects to nothing, but the count can have changed since the last one.
+  useEffect(recheckConnections, [pathname]);
 
   return (
     <div className="shell">
@@ -92,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavList pages={MAIN} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
           <NavList pages={FOOT} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
         </nav>
-        <Status />
+        <Status onNavigate={() => setMenuOpen(false)} />
       </Sheet>
       <Toaster />
     </div>
@@ -130,13 +134,31 @@ function NavList({
   );
 }
 
-/** What Quietpost reads and what answers for it. */
-function Status() {
+/** What Quietpost reads, what answers for it, and what left the computer. */
+function Status({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="status-lines">
       <MailboxLine />
       <ModelLine />
+      <ConnectionsLine onNavigate={onNavigate} />
     </div>
+  );
+}
+
+/** How many connections left this computer since midnight. */
+function ConnectionsLine({ onNavigate }: { onNavigate?: () => void }) {
+  const totals = useConnectionTotals();
+  return (
+    <p className="model-line">
+      <span className="model-line-label">Left this computer</span>
+      <span className="model-line-value">
+        <Link href="/trust" onClick={onNavigate}>
+          {totals === null
+            ? "See the record"
+            : `${totals.today === 0 ? "No" : formatNumber(totals.today)} ${totals.today === 1 ? "connection" : "connections"} today`}
+        </Link>
+      </span>
+    </p>
   );
 }
 

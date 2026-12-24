@@ -51,6 +51,16 @@ export function formatWhen(iso: string, now = new Date()): string {
   return date.toDateString() === now.toDateString() ? `today at ${time}` : `on ${formatDay(iso, now)} at ${time}`;
 }
 
+/** "Today, 09:14" or "14 Nov, 09:14" */
+export function formatStamp(iso: string, now = new Date()): string {
+  const date = read(iso);
+  if (!date) {
+    return "";
+  }
+  const shown = date.toDateString() === now.toDateString() ? "Today" : formatDay(iso, now);
+  return `${shown}, ${clock.format(date)}`;
+}
+
 export function formatNumber(value: number): string {
   return whole.format(value);
 }

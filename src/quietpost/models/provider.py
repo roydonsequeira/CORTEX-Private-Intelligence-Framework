@@ -18,6 +18,7 @@ from quietpost.exceptions import QuietpostModelError
 from quietpost.models.endpoints import OLLAMA_CLOUD, is_cloud_model_name, runs_elsewhere
 from quietpost.observability.metrics import record_llm_latency
 from quietpost.observability.tracing import get_tracer
+from quietpost.trust import guard
 
 logger = structlog.get_logger(__name__)
 _tracer = get_tracer(__name__)
@@ -205,7 +206,8 @@ class OllamaProvider:
         # deepseek-r1). They are called without tools from then on, so the agent
         # still answers — directly — instead of failing every request.
         self._no_tool_models: set[str] = set()
-        self._client = httpx.AsyncClient(
+        self._client = guard.async_client(
+            guard.model_route(self._base_url),
             base_url=self._base_url,
             timeout=httpx.Timeout(timeout, connect=10.0),
             # Never through an HTTP(S)_PROXY from the environment: prompts and
@@ -255,6 +257,9 @@ class OllamaProvider:
 
     def _describe_error(self, exc: httpx.HTTPError, model: str) -> str:
         """Turn an httpx failure into an actionable, human-readable message."""
+        refused = guard.refusal(exc)
+        if refused:
+            return refused
         if isinstance(exc, httpx.ConnectError):
             return (
                 f"Cannot reach Ollama at {self._base_url}. "

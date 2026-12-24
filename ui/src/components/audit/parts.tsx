@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useState, type MouseEvent, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
 import { formatDay } from "@/lib/format";
+import type { Loaded } from "@/lib/useSection";
 import { openSheet } from "@/lib/useSheetParam";
 
 import { Button } from "../Button";
 import { Notice } from "../Notice";
 import { Postmark } from "../Postmark";
-import type { Loaded } from "./useSection";
+import { WithCommands } from "../WithCommands";
 
 /** The postmark that opens the email a finding comes from. */
 export function SourceMark({ id, date, what = "email" }: { id: number; date: string; what?: string }) {
@@ -28,19 +29,6 @@ export function SourceMark({ id, date, what = "email" }: { id: number; date: str
       href={`?source=${id}`}
       onClick={open}
     />
-  );
-}
-
-/** A sentence from the API, which writes commands between backticks. */
-export function WithCommands({ text }: { text: string }) {
-  return text.split("`").map((part, index) =>
-    index % 2 ? (
-      <span key={index} className="mono">
-        {part}
-      </span>
-    ) : (
-      <Fragment key={index}>{part}</Fragment>
-    )
   );
 }
 

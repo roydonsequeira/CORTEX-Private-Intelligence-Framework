@@ -11,7 +11,7 @@ import { Button } from "../Button";
 import { Envelope, RawHeaders, RealHost, type Block, type EmailView, type LinkTarget } from "../Envelope";
 import { Notice } from "../Notice";
 import { Finding, Findings, Sheet, ShownAsText } from "../Sheet";
-import { WithCommands } from "./parts";
+import { WithCommands } from "../WithCommands";
 
 type Opened =
   | { id: number; state: "ready"; message: MailMessage }

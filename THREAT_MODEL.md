@@ -3,8 +3,8 @@
 This file says what Quietpost protects, against what, and which code and tests
 enforce each guard. It covers 2.0.0a1, the release on PyPI from 15 Nov 2026: a
 local agent with a chat UI, tools and memory. The `main` branch can also read a
-mailbox file, and the guards for that are listed apart below. The rest of the
-inbox features aren't built yet. Their design, and the rules they must keep, are
+mailbox file and keeps a record of its outbound connections, and the guards for
+those are listed apart below. The rest of the inbox features aren't built yet. Their design, and the rules they must keep, are
 in [docs/design/inbox.md](docs/design/inbox.md). A rule moves into this file
 when the code and the test that enforce it are merged.
 
@@ -54,13 +54,25 @@ These are on `main` and not in 2.0.0a1.
 
 | Guard | Code | Tests |
 |---|---|---|
-| Only Quietpost's own pages can use the routes under `/inbox`. A request that another web page caused is refused, by its `Origin` and `Sec-Fetch-Site` headers, also from another port of this computer, which CORS allows for the rest of the API. Browsers are told not to cache the answers. | `api/routes/inbox.py` | `tests/unit/test_inbox_api.py` |
+| Only Quietpost's own pages can use the routes under `/inbox`. A request that another web page caused is refused, by its `Origin` and `Sec-Fetch-Site` headers, also from another port of this computer, which CORS allows for the rest of the API. Browsers are told not to cache the answers. | `api/own_page.py`, `api/routes/inbox.py` | `tests/unit/test_inbox_api.py` |
 | The agent can't read imported mail. It has no tool for it, `web_fetch` refuses addresses on this computer, and code in the sandbox has no network. The store lies outside the workspace unless you put it there. | `tools/builtin/`, `tools/sandbox.py` | `tests/unit/test_inbox_api.py`, `tests/unit/test_tools.py`, `tests/unit/test_sandbox.py` |
 | Reading mail and the audit connect to nothing. One route does, on a click: it downloads the public breach list, with nothing from the mailbox in the request. | `audit/breaches.py`, `api/routes/inbox.py` | `tests/unit/test_audit_breaches.py`, `tests/unit/test_inbox_api.py` |
 | A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
 | An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | An email shown in the terminal (`quietpost check-audit`) can't act on it: control characters, direction marks and invisible characters are removed. It is shown on the terminal's separate screen, which keeps nothing to scroll back to, and never when the output goes to a file or another program. The result file holds counts and no text from an email. | `terminal.py`, `check_cli.py`, `audit/check.py` | `tests/unit/test_terminal.py`, `tests/unit/test_check_audit.py` |
 | The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
+
+## Guards on outbound connections
+
+These are on `main` and not in 2.0.0a1. [The design note](docs/design/inbox.md#the-record-of-connections)
+has the details and the limits.
+
+| Guard | Code | Tests |
+|---|---|---|
+| Quietpost's own HTTP clients connect only where each may: the model server in the settings, while its host is on this computer or the local network; public addresses for `web_fetch`; haveibeenpwned.com for the breach list; example.com for `quietpost doctor --online`. The host is looked up once, every address is checked, and the connection goes to an address that was checked, so a DNS server that answers differently later can't change where it goes. If the HTTP library changes so that this can't be enforced, no client is made. | `trust/guard.py`, `network.py` | `tests/unit/test_trust_guard.py`, `tests/security/test_network_gate.py` |
+| Each connection to another computer is recorded before it is made. If it can't be recorded, it isn't made. Refusals are recorded too. The entries are chained by hashes, so one that was changed or removed later shows on the Trust page. | `trust/ledger.py`, `api/routes/connections.py` | `tests/unit/test_trust_ledger.py`, `tests/unit/test_connections_api.py` |
+| While the server runs, TCP connections that don't come from these clients, such as a plugin's, are recorded as well. They aren't stopped. | `trust/watch.py` | `tests/unit/test_trust_watch.py` |
+| Only Quietpost's own pages can read the record, by the same check as for imported mail. | `api/own_page.py` | `tests/unit/test_connections_api.py` |
 
 ## Known gaps
 
@@ -77,9 +89,15 @@ These are on `main` and not in 2.0.0a1.
   The guards above limit what those calls can do, but nothing stops the model
   from trying what the text says. The inbox features use a different design for
   this reason ([ADR-006](docs/architecture-decisions/ADR-006-no-tools-while-reading-mail.md)).
-- `web_fetch` resolves a host name to check it, and the HTTP client resolves it
-  again to connect. A DNS server that answers differently the second time could
-  point the fetch at a private address ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
+- In 2.0.0a1, `web_fetch` resolves a host name to check it, and the HTTP client
+  resolves it again to connect. A DNS server that answers differently the second
+  time could point the fetch at a private address
+  ([#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41)).
+  `main` connects to the address it checked. With a proxy in the system's settings
+  the gap remains there too: the proxy looks the name up itself.
+- The record of connections can't show name lookups (DNS), sockets that a library
+  opens in C, UDP, or what other programs do, Ollama among them. Someone who can
+  write the file can compute its hashes again.
 - The default sandbox runs RestrictedPython, which is best effort. Use
   `code_sandbox: container` for code you don't trust.
 - Quietpost doesn't switch off Chroma's own telemetry setting. In Chroma 1.5.9,
