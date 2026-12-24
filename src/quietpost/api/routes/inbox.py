@@ -29,15 +29,19 @@ from quietpost.audit.mailings import mailing_lists, never_opened
 from quietpost.audit.risky import lookalike_characters, risk_reasons, risky_senders
 from quietpost.audit.waiting import EARLIEST, people_waiting
 from quietpost.config import get_settings
+from quietpost.inbox.imap import Account
 from quietpost.inbox.letter import letter_blocks
 from quietpost.inbox.signals import VERSION as SIGNALS_VERSION
 from quietpost.inbox.signals import refresh_signals
 from quietpost.inbox.store import InboxStore
 
-NO_MAIL = "No mail has been read yet. Run `quietpost import FILE` with a Google Takeout .mbox file."
+NO_MAIL = (
+    "No mail has been read yet. Run `quietpost import FILE` with a Google Takeout .mbox file, or "
+    "`quietpost sync ADDRESS` to read a mailbox from its server."
+)
 STILL_READING = (
-    "The mail file hasn't been read to its end. If no import is running, run the same "
-    "`quietpost import` command again: it goes on where it stopped."
+    "The mail hasn't been read to its end. If no import or sync is running, run the same "
+    "command again: it goes on where it stopped."
 )
 
 
@@ -65,8 +69,11 @@ class Mailbox(BaseModel):
 
     state: Literal["empty", "reading", "ready"]
     demo: bool = False
+    # A file, or a mailbox on a server.
+    kind: Literal["file", "server"] = "file"
+    # The file's name, or what the owner signs in to the server with.
     file: str = ""
-    # How far into the file the import is.
+    # How far the reading is: bytes of a file, emails of a mailbox on a server.
     read_bytes: int = 0
     total_bytes: int = 0
     # When the import last saved its progress.
@@ -332,14 +339,18 @@ def mailbox() -> Mailbox:
         if not sources:
             return Mailbox(state="empty")
         latest = max(sources, key=lambda s: (not s.finished, s.updated_at))
+        account = Account.of(latest.path)
+        # Each folder on a server is a source of its own.
+        parts = sources if account else [latest]
         tomorrow = datetime.now(UTC) + timedelta(days=1)
         dates = store.date_range(EARLIEST.isoformat(), tomorrow.isoformat())
         return Mailbox(
             state="ready" if all(s.finished for s in sources) else "reading",
             demo=_is_demo(store),
-            file=Path(latest.path).name,
-            read_bytes=latest.offset,
-            total_bytes=latest.size,
+            kind="server" if account else "file",
+            file=account.name if account else Path(latest.path).name,
+            read_bytes=sum(s.offset for s in parts),
+            total_bytes=sum(s.size for s in parts),
             read_at=latest.updated_at,
             messages=store.message_count(),
             skipped=store.skipped_count(),

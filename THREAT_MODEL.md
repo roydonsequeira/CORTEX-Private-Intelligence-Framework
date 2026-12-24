@@ -15,7 +15,8 @@ To report a problem, see [SECURITY.md](SECURITY.md).
 - The files in your workspace folder, the only folder the agent's tools can read
   and write.
 - Your conversations and memory, in the data folder.
-- The mail you import, in `inbox.db` in the data folder.
+- The mail you import or sync, in `inbox.db` in the data folder, the mailbox on your
+  mail server, and the password for it.
 - The rest of your computer: files outside the workspace, Quietpost's own code
   and plugins, and the other services on your network.
 - Your config file, which can hold an API key.
@@ -60,8 +61,11 @@ These are on `main` and not in 2.0.0a1.
 | A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
 | An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | An email shown in the terminal (`quietpost check-audit`) can't act on it: control characters, direction marks and invisible characters are removed. It is shown on the terminal's separate screen, which keeps nothing to scroll back to, and never when the output goes to a file or another program. The result file holds counts and no text from an email. | `terminal.py`, `check_cli.py`, `audit/check.py` | `tests/unit/test_terminal.py`, `tests/unit/test_check_audit.py` |
-| Mail that is deleted leaves the store's files. `quietpost delete-mail` deletes the store and the files SQLite keeps beside it, and refuses while an import has it open. When a new file replaces an earlier one, the store is rewritten first, because SQLite leaves deleted rows readable in its file. | `inbox/store.py`, `mail_cli.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
+| Mail that is deleted leaves the store's files. `quietpost delete-mail` deletes the store and the files SQLite keeps beside it, and refuses while an import has it open. When a new file replaces an earlier one, the store is rewritten first, because SQLite leaves deleted rows readable in its file. When an email is gone from the mail server, a sync overwrites it and drops its words from the search index. | `inbox/store.py`, `mail_cli.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py`, `tests/unit/test_sync.py` |
 | The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
+| `quietpost sync` can't change the mailbox on the server. Its client has seven commands, all for reading, opens folders with `EXAMINE` and asks for contents with `BODY.PEEK`, so nothing is even marked as read. A folder's name can't carry a command of its own. | `inbox/imap.py` | `tests/unit/test_imap.py`, `tests/unit/test_sync.py`; `tests/integration/test_greenmail.py` records what is sent to a mail server from another project and compares every folder and flag |
+| The mail password is sent only over an encrypted connection to a server whose certificate fits its name, or to this computer. It is kept in the operating system's keyring, never in a file of Quietpost's, a log or an error message. `quietpost delete-mail` deletes it. | `inbox/imap.py`, `inbox/password.py`, `sync_cli.py` | `tests/unit/test_imap.py`, `tests/unit/test_sync_cli.py` |
+| A sender can't choose an email's labels or thread, which decide whose mail it is. In a synced mailbox they come from the server's answers. In an `.mbox` file, Google's headers count only above the lines that mail servers add. | `inbox/sync.py`, `inbox/mime.py` | `tests/unit/test_sync.py`, `tests/unit/test_inbox.py` |
 
 ## Guards on outbound connections
 
@@ -70,7 +74,7 @@ has the details and the limits.
 
 | Guard | Code | Tests |
 |---|---|---|
-| Quietpost's own HTTP clients connect only where each may: the model server in the settings, while its host is on this computer or the local network; public addresses for `web_fetch`; haveibeenpwned.com for the breach list; example.com for `quietpost doctor --online`. The host is looked up once, every address is checked, and the connection goes to an address that was checked, so a DNS server that answers differently later can't change where it goes. If the HTTP library changes so that this can't be enforced, no client is made. | `trust/guard.py`, `network.py` | `tests/unit/test_trust_guard.py`, `tests/security/test_network_gate.py` |
+| Quietpost's own clients connect only where each may: the model server in the settings, while its host is on this computer or the local network; the mail server that you name to `quietpost sync`; public addresses for `web_fetch`; haveibeenpwned.com for the breach list; example.com for `quietpost doctor --online`. The host is looked up once, every address is checked, and the connection goes to an address that was checked, so a DNS server that answers differently later can't change where it goes. If the HTTP library changes so that this can't be enforced, no client is made. | `trust/guard.py`, `network.py` | `tests/unit/test_trust_guard.py`, `tests/security/test_network_gate.py` |
 | Each connection to another computer is recorded before it is made. If it can't be recorded, it isn't made. Refusals are recorded too. The entries are chained by hashes, so one that was changed or removed later shows on the Trust page. | `trust/ledger.py`, `api/routes/connections.py` | `tests/unit/test_trust_ledger.py`, `tests/unit/test_connections_api.py` |
 | While the server runs, TCP connections that don't come from these clients, such as a plugin's, are recorded as well. They aren't stopped. | `trust/watch.py` | `tests/unit/test_trust_watch.py` |
 | Only Quietpost's own pages can read the record, by the same check as for imported mail. | `api/own_page.py` | `tests/unit/test_connections_api.py` |
@@ -80,6 +84,12 @@ has the details and the limits.
 - An email can hide text in ways the import doesn't recognise: with a style sheet, or by
   its colour or its size. That text is kept and shown like the rest, without an outline.
   When an email has a plain and a formatted version, only the plain one's text is kept.
+- A program that runs as you can read the mail password from the operating system's
+  keyring. On Windows and Linux an unlocked keyring doesn't tell programs apart.
+- On a mail server that adds no `Authentication-Results` header, an email that a filter
+  moves out of the inbox and that has your address in From counts as yours.
+- `quietpost sync` was tested against a mail server from another project and one written
+  for the tests, not yet against Gmail itself.
 - Imported mail is stored as plain text, and Quietpost relies on full-disk encryption
   ([ADR-007](docs/architecture-decisions/ADR-007-encryption-at-rest.md)). On `main`,
   `quietpost doctor` and `quietpost import` say when the system doesn't confirm that the

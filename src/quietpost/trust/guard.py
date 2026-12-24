@@ -1,10 +1,11 @@
-"""The way out for Quietpost's own HTTP clients.
+"""The way out for Quietpost's own connections.
 
 `client` and `async_client` build an httpx client that can only connect where its route
 allows. The rule is applied where the connection is made, not to the URL: the guard looks
 the host up, checks every address, adds an entry to the record, and connects to an address
 it checked. A name that points somewhere else a moment later changes nothing, and a
-connection that can't be recorded isn't made.
+connection that can't be recorded isn't made. `connect` does the same for a protocol
+other than HTTP.
 
 Connections to this computer are checked but not recorded: nothing leaves by them.
 """
@@ -12,6 +13,7 @@ Connections to this computer are checked but not recorded: nothing leaves by the
 from __future__ import annotations
 
 import asyncio
+import socket
 import sqlite3
 import time
 from collections.abc import Iterable, Iterator
@@ -46,8 +48,8 @@ class Route:
     # The one host and port, or None for any.
     to: tuple[str, int] | None = None
     # "public" keeps web pages off this computer and the local network. "local" keeps
-    # mail off the internet.
-    only: Literal["public", "local"] | None = None
+    # mail off the internet. "here" is this computer alone.
+    only: Literal["public", "local", "here"] | None = None
     # False for the connection to a proxy, where each request is recorded instead.
     recorded: bool = True
 
@@ -60,6 +62,29 @@ HTTPS_CHECK = Route("https-check", to=("example.com", 443))
 def model_route(url: str) -> Route:
     """The route to the model server at `url`."""
     return Route("model", to=_target(url), only="local")
+
+
+def mail_route(host: str, port: int, only_here: bool = False) -> Route:
+    """The route to the mail server that the owner named, wherever that is."""
+    return Route("mail", to=(_plain(host).lower(), port), only="here" if only_here else None)
+
+
+def connect(route: Route, host: str, port: int, timeout: float) -> socket.socket:
+    """A TCP connection, made only where `route` allows. Raises Refused or OSError."""
+    left = _Time(timeout)
+    host = host.lower()
+    addresses = _admit(route, host, port)
+    failure = OSError(f"{host} can't be looked up")
+    for tried, address in enumerate(addresses):
+        _record_direct(route, host, port, address)
+        try:
+            with _connecting():
+                return socket.create_connection(
+                    (str(address), port), left.share(len(addresses) - tried)
+                )
+        except OSError as error:
+            failure = error
+    raise failure
 
 
 def client(route: Route, **options: Any) -> httpx.Client:
@@ -177,6 +202,14 @@ def _admit(route: Route, host: str, port: int) -> list[IPAddress]:
                 address,
                 f"{named} is a public internet address. Quietpost only uses models on this "
                 "computer or your local network.",
+            )
+        if route.only == "here" and place_of(address) != "this-computer":
+            _refuse(
+                route,
+                host,
+                port,
+                address,
+                f"{named} isn't this computer, so the connection to it has to be encrypted.",
             )
     return sorted(addresses, key=lambda address: address.version)
 

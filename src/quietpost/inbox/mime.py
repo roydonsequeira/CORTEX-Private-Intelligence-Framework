@@ -504,6 +504,11 @@ def _read_body(
         parsed.text_source = "both" if len(found.sources) > 1 else min(found.sources)
 
 
+def is_listed_as_attachment(part: Message) -> bool:
+    """Whether the reader lists a part, which has no parts of its own, as an attachment."""
+    return part.get_content_type() == "message/rfc822" or _is_attachment(part)
+
+
 def _is_attachment(part: Message) -> bool:
     # str(): with compat32, a header holding raw non-ASCII bytes is a Header object.
     disposition = str(part.get("Content-Disposition") or "").split(";")[0].strip().lower()

@@ -46,6 +46,8 @@ dependencies = [
     "jsonschema>=4.26.0,<5.0",
     "truststore>=0.10.5",
     "platformdirs>=4.12,<5.0",
+    # Keeps the password for a mail server in the system's own vault.
+    "keyring>=25.7.0,<26",
 ]
 
 [project.urls]

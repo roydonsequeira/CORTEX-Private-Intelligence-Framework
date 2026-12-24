@@ -105,6 +105,15 @@ def _get_with_the_sync_client() -> None:
         client.get("http://api.example/")
 
 
+def test_a_mail_connection_is_recorded_once(
+    internet: FakeInternet, watched: None, web: Site
+) -> None:
+    internet.names["mail.example"] = [PUBLIC]
+    guard.connect(guard.mail_route("mail.example", 80), "mail.example", 80, 5).close()
+
+    assert recorded() == [Connection("mail.example", 80, PUBLIC, "internet", "mail")]
+
+
 def test_connections_that_stay_here_are_left_out(watched: None) -> None:
     with socket.create_server(("127.0.0.1", 0)) as listener:
         socket.create_connection(listener.getsockname()).close()

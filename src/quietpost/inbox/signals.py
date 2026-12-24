@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from quietpost.domains import is_mail_provider, registrable_domain
+from quietpost.inbox.imap import Account
 from quietpost.inbox.store import InboxStore
 
 # Raised whenever a rule changes what it finds; stored with every row.
@@ -570,6 +571,8 @@ class MailboxFacts:
     """What the whole mailbox shows, which some per-message signals depend on."""
 
     owner: set[str] = field(default_factory=set)
+    # Whether the mail was read from its server, folder by folder.
+    synced: bool = False
     # Addresses the owner has written to.
     correspondents: set[str] = field(default_factory=set)
     # Message-IDs that the owner's mail replies to or refers to.
@@ -653,12 +656,19 @@ _SIGNAL_COLUMNS = (
 )
 
 
-def _is_owner_mail(row: dict[str, Any], owner: set[str]) -> bool:
+def _is_owner_mail(row: dict[str, Any], facts: MailboxFacts) -> bool:
     """Mail the owner sent. Gmail's Sent label can't come from outside. An owner's
     address is enough only on mail with no Authentication-Results header, which
     never passed through the receiving server: anyone can put the owner's address
-    in From, and their recipients mustn't become the owner's contacts."""
-    return "Sent" in row["gm_labels"] or (row["from_addr"] in owner and not row["auth_results"])
+    in From, and their recipients mustn't become the owner's contacts.
+
+    Not every mail server adds that header. What it delivers lands in the inbox, so there
+    the address is never enough."""
+    if "Sent" in row["gm_labels"]:
+        return True
+    if facts.synced and "Inbox" in row["gm_labels"]:
+        return False
+    return row["from_addr"] in facts.owner and not row["auth_results"]
 
 
 def _first_results(headers: Sequence[str]) -> AuthResults | None:
@@ -710,11 +720,14 @@ def mailbox_facts(
 ) -> MailboxFacts:
     """Read the whole mailbox once for what per-message signals need.
 
-    The owner's addresses are `owner` plus the sender of every message Gmail
-    labelled Sent. `authserv_id` is any of the receiving servers' names; without it,
-    _receiving_domain works out which they are.
+    The owner's addresses are `owner`, the one a mailbox was read from its server with,
+    and the sender of every message labelled Sent. `authserv_id` is any of the receiving
+    servers' names; without it, _receiving_domain works out which they are.
     """
-    facts = MailboxFacts(owner={a.lower() for a in owner if a})
+    signed_in = [account.name for s in store.sources() if (account := Account.of(s.path))]
+    facts = MailboxFacts(
+        owner={a.lower() for a in (*owner, *signed_in) if a}, synced=bool(signed_in)
+    )
     rows = list(store.iter_messages(_FACT_COLUMNS))
     for row in rows:
         if "Sent" in row["gm_labels"] and row["from_addr"]:
@@ -722,7 +735,7 @@ def mailbox_facts(
 
     received: list[tuple[dict[str, Any], AuthResults | None]] = []
     for row in rows:
-        if _is_owner_mail(row, facts.owner):
+        if _is_owner_mail(row, facts):
             facts.correspondents.update(row["to_addrs"] + row["cc_addrs"])
             facts.replied_to.update(_ids(row["in_reply_to"]) + _ids(row["refs"]))
         else:
@@ -817,7 +830,7 @@ def _find_lookalikes(senders: set[str], facts: MailboxFacts) -> dict[str, tuple[
 def message_signals(row: dict[str, Any], facts: MailboxFacts) -> MessageSignals:
     """The signals of one stored message, given what the mailbox shows."""
     address = row["from_addr"]
-    if _is_owner_mail(row, facts.owner):
+    if _is_owner_mail(row, facts):
         return MessageSignals(
             message_id=row["id"],
             sender="owner",

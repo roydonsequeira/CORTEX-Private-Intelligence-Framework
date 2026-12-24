@@ -19,6 +19,7 @@ from quietpost.audit.footprint import organisations
 from quietpost.config import get_settings
 from quietpost.demo import generate
 from quietpost.demo.breaches import made_up_breaches
+from quietpost.inbox.imap import Account
 from quietpost.inbox.mbox import import_mbox
 from quietpost.inbox.signals import VERSION, refresh_signals
 from quietpost.inbox.store import InboxStore
@@ -66,6 +67,7 @@ async def test_with_no_mail_every_section_says_how_to_read_some(client: httpx.As
         response = await client.get(f"/inbox/{path}")
         assert response.status_code == 409
         assert "quietpost import" in response.json()["detail"]
+        assert "quietpost sync" in response.json()["detail"]
     # Asking must not leave an empty store behind.
     assert not get_settings().inbox_file.exists()
 
@@ -75,7 +77,7 @@ async def test_a_mailbox_and_its_sections(client: httpx.AsyncClient, tmp_path: P
     labels = fill(tmp_path)
     mailbox = await ok(client, "/inbox")
     assert (mailbox["state"], mailbox["demo"], mailbox["messages"]) == ("ready", False, 400)
-    assert mailbox["file"] == "mailbox.mbox"
+    assert (mailbox["kind"], mailbox["file"]) == ("file", "mailbox.mbox")
     assert mailbox["read_bytes"] == mailbox["total_bytes"] > 0
     assert mailbox["last"][:10] <= date.today().isoformat()
 
@@ -96,6 +98,28 @@ async def test_a_mailbox_and_its_sections(client: httpx.AsyncClient, tmp_path: P
     assert risky["senders"] and risky["new_addresses"]
     assert all(r["reasons"] != ["copied-name"] for r in risky["senders"])
     assert all(r["reasons"] == ["copied-name"] for r in risky["new_addresses"])
+
+
+@pytest.mark.asyncio
+async def test_a_mailbox_from_a_server(client: httpx.AsyncClient) -> None:
+    account = Account("me@home.example", "imap.home.example")
+    with InboxStore(get_settings().inbox_file) as store, store.db:
+        folders = [store.start_folder(account.folder_url(name), 7) for name in (b"INBOX", b"Sent")]
+        for folder, size, offset in zip(folders, (300, 100), (300, 20), strict=True):
+            store.set_size(folder.id, size)
+            store.set_offset(folder.id, offset, finished=size == offset)
+    mailbox = await ok(client, "/inbox")
+    assert (mailbox["kind"], mailbox["file"]) == ("server", "me@home.example")
+    # Emails, of all its folders together.
+    assert (mailbox["state"], mailbox["read_bytes"], mailbox["total_bytes"]) == ("reading", 320, 400)
+    response = await client.get("/inbox/waiting")
+    assert response.status_code == 409
+    assert "sync" in response.json()["detail"]
+
+    with InboxStore(get_settings().inbox_file) as store, store.db:
+        store.set_offset(folders[1].id, 100, finished=True)
+    assert (await ok(client, "/inbox"))["state"] == "ready"
+    assert (await ok(client, "/inbox/waiting"))["entries"] == []
 
 
 @pytest.mark.asyncio

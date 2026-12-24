@@ -4,12 +4,12 @@ Status: design, 26 Nov 2026. The `.mbox` import, the parser and the mail store
 are built (`src/quietpost/inbox/`, 3 Dec 2026), and so are the signals
 (`inbox/signals.py`, 7 Dec 2026, described in [signals.md](signals.md)) and the
 part of the audit that needs no model (`src/quietpost/audit/`, 23 Dec 2026,
-described in [audit.md](audit.md)). `quietpost import` and `quietpost demo` run
-them, the API serves the results, and the [Audit page](pages/audit.md) shows
-them. `quietpost check-audit` measures them on your own mail, and `quietpost
-delete-mail` deletes the store. The guard on outbound connections and its record,
-and the check of the drive's encryption, are built too (`src/quietpost/trust/`,
-24 Dec 2026). The rest isn't built.
+described in [audit.md](audit.md)). `quietpost import`, `quietpost sync` and
+`quietpost demo` run them, the API serves the results, and the
+[Audit page](pages/audit.md) shows them. `quietpost check-audit` measures them on
+your own mail, and `quietpost delete-mail` deletes the store. The guard on outbound
+connections and its record, the check of the drive's encryption, and the read-only
+sync with a mail server are built too (24 Dec 2026). The rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -46,7 +46,7 @@ go into Chroma.
 | The message's text: every text part in order, and of a part that comes in several versions the plain one, or the text of the HTML one with the markup removed | Search, the Reader, Ask, and showing the email |
 | Marks on that text: where a link in the HTML starts and ends, its address (cut at 300 characters), the site it goes to and the site its words name when that is another one; where an image was, with its description or file name and its site; and which text the email hides from its reader. When the plain version is kept, one link for each site that only the HTML version links to | Showing where a link goes, what wasn't loaded and what was hidden (I6) |
 | A full-text index (SQLite FTS5) over sender, subject and text | Search and Ask |
-| Sync state: for each IMAP folder its UIDVALIDITY and the highest UID read, and for each `.mbox` file its path, size and the offset reached | Resuming an import or a sync without reading everything again |
+| Where the mail came from: for each IMAP folder the address you sign in with, the server, the folder's name and its UIDVALIDITY, and for each `.mbox` file its path, size and the offset reached | Resuming an import or a sync without reading everything again |
 | Signals per message (who sent it, replied to or not, the receiving server's SPF, DKIM and DMARC results, lookalike domain or copied name, account email, text aimed at an AI), computed again after each import ([signals.md](signals.md)). The audit's results aren't stored; they are worked out from these when asked for | The audit |
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
 | The public breach catalogue's entries that name a site (name, domain, date, number of accounts, kinds of data), with the date it was downloaded | Matching breaches on this machine |
@@ -55,9 +55,13 @@ go into Chroma.
 | The results of the attack drill | The Trust page |
 | Email text in chunks, with their embeddings, in a Chroma collection of its own, apart from the facts about you | Ask's retrieval |
 
-The IMAP app password is kept in the operating system's keyring (Windows
+The password for the mail server is kept in the operating system's keyring (Windows
 Credential Manager, the macOS keychain, or the Secret Service on Linux). It
-never goes into a config file, a log or a model's context.
+never goes into a config file, a log or a model's context. `inbox/password.py` asks
+for the system's own keyring by name: the `keyring` library would also take one that
+another package brings, and some of those write passwords to a plain file. On Windows
+the entry stays on this computer and doesn't follow a company account to others.
+Without a keyring, or with `--no-save`, the password is asked for on each sync.
 
 Not kept: attachment contents, images and other remote content, the HTML of a
 message, and mail you haven't imported.
@@ -67,8 +71,8 @@ message, and mail you haven't imported.
 The store is plain text. On a lost laptop, what protects it is the encryption of
 the drive ([ADR-007](../architecture-decisions/ADR-007-encryption-at-rest.md)).
 `quietpost doctor` says what the system tells about the drive that holds the data
-folder, and how to turn encryption on. `quietpost import` says so too, unless the
-system confirms that the drive is encrypted. The check is `trust/disk.py`. It needs no
+folder, and how to turn encryption on. `quietpost import` and `quietpost sync` say so
+too, unless the system confirms that the drive is encrypted. The check is `trust/disk.py`. It needs no
 administrator rights and counts a drive as encrypted only on a plain yes:
 
 | System | What it reads | Counts as encrypted |
@@ -87,13 +91,67 @@ where Windows gives no value, and WSL. CI makes a real LUKS volume and a plain o
 compares them. An encrypted Windows drive and macOS weren't available, so what those
 systems answer is faked in the tests.
 
+## Reading a mailbox from its server
+
+`quietpost sync you@gmail.com` reads the last 12 months of a mailbox over IMAP
+(`--months` or `--all` for more) and then keeps the store like the mailbox: a later sync
+reads what is new, takes out what was deleted or moved to the trash, and brings the labels
+up to date. `inbox/imap.py` is the connection and `inbox/sync.py` decides what to read.
+
+The client can only read. It has seven commands: `CAPABILITY`, `LOGIN`, `LIST`,
+`EXAMINE`, `UID SEARCH`, `UID FETCH` and `LOGOUT`. One function writes to the server, and it
+refuses anything else, and any line with a line break inside, because a folder's name comes
+from the server. Python's `imaplib` isn't used: it can also store, copy, move and expunge.
+The command prints how often it sent each one.
+
+The password goes to the right server or nowhere. The connection is encrypted from its
+first byte and the certificate is checked before the password is sent. `--no-tls` works only
+for a server on this computer. The password is typed into a terminal; a program that runs the
+command can't pass it in. The connection goes through the guard, so it is in the record.
+
+A sender can write any header, `X-Gmail-Labels: Sent` among them, so the
+labels and the thread of a synced email come only from the server's own answers.
+
+| | Gmail | Other servers |
+|---|---|---|
+| What is read | The All Mail folder, which has every email once and leaves out spam and trash | Every folder but spam, trash and drafts, found by the server's marks (RFC 6154) or their usual English names |
+| Labels | Gmail's own (`X-GM-LABELS`), named as in its export | Inbox or Sent, from the folder |
+| An email in two folders | Doesn't happen | Stored once, the Sent folder's first |
+
+What to read is worked out from what the store has, by the number that the server gives each
+email (UID). A sync that was stopped therefore goes on where it stopped. When a folder's
+UIDVALIDITY changes, the numbers mean other emails, and the folder is read again. When the
+server says that it left emails out of an answer, nothing is taken out of the store.
+
+Attachments stay on the server. Of an email over 128 KB, the sync asks for its structure,
+then for the headers of every part and the contents of the parts that hold text. It puts them
+together as the same email with the attachments' contents cut out, and the usual parser reads
+that. The size of an attachment is then worked out from its encoded length, and can be off by
+a few bytes. Where the server's description doesn't fit what the parser sees, the email is
+read whole. This matters because Gmail limits IMAP downloads to
+[2,500 MB a day](https://support.google.com/a/answer/1071518). When a server refuses 20 emails
+in a row, the sync stops, keeps what it has, and can go on later.
+
+An email that is gone from the server leaves the store's file. SQLite is told to
+overwrite what it deletes, and the full-text index is merged, which drops the words. The merge
+took 1.5 s for 20,000 emails and 11 s for 60,000, in a test with made-up text.
+
+Checked on 24 Dec 2026, on made-up mail only: against [GreenMail](https://greenmail-mail-test.github.io/greenmail/)
+2.1.18, with a recorder between the two that keeps every byte sent
+(`tests/integration/test_greenmail.py`), and against a server written for the tests that has
+Gmail's extensions. The audit of a synced mailbox is the same as of its `.mbox` export. Not
+checked yet: Gmail itself.
+
+Not supported: STARTTLS, OAuth (which Outlook.com needs), names and passwords with letters
+outside ASCII, and a proxy.
+
 ## Deleting the mail
 
 `quietpost delete-mail` shows what the store holds, asks, and deletes `inbox.db` with the
 files SQLite keeps beside it. The full-text index, the signals, the breach list and the
 entries you dismissed are in that file, so they go too. It also deletes copies that an
-interrupted `check-audit` left in the temporary folder. It keeps memory, the record of
-connections and the export file, whose path it prints. When Ask is built, its Chroma
+interrupted `check-audit` left in the temporary folder, and the saved password for the mail
+server. It keeps memory, the record of connections and the export file, whose path it prints. When Ask is built, its Chroma
 collection will go the same way.
 
 - It refuses while another program has the store open, because an import would go on
@@ -118,10 +176,11 @@ Deleting the data folder removes everything Quietpost stored.
 
 1. Import. `inbox/mbox.py` reads a Google Takeout `.mbox` file where it is,
    without copying or changing it, and parses a large one in up to four
-   processes. `inbox/imap.py` syncs read-only (I2). Both parse with
-   `inbox/mime.py`, which applies the limits below, and write through
-   `inbox/store.py`. The store holds one mailbox: a second export of it would
-   count each email twice, so `quietpost import` asks for `--replace` first.
+   processes. `inbox/sync.py` reads a mailbox from its server, read-only (I2).
+   Both parse with `inbox/mime.py`, which applies the limits below, and write
+   through `inbox/store.py`. The store holds one mailbox: the same mailbox from a
+   second place would count each email twice, so both commands ask for `--replace`
+   first.
 2. Signals and the audit. `inbox/signals.py` and the `audit/` modules are
    plain code: people waiting on you, newsletters you never open, who has your
    data, and breach matches. They need no model.
@@ -138,8 +197,8 @@ The proposed layout:
 
 ```
 src/quietpost/
-  inbox/       mbox.py  imap.py  mime.py  html_text.py  letter.py  store.py
-               signals.py
+  inbox/       mbox.py  imap.py  sync.py  large.py  password.py  mime.py
+               html_text.py  letter.py  store.py  signals.py
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
                risky.py  check.py
   reader/      reader.py  grounding.py
@@ -147,6 +206,7 @@ src/quietpost/
   trust/       guard.py  ledger.py  watch.py  disk.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
   mail_cli.py  the commands quietpost import, delete-mail and demo
+  sync_cli.py  the command quietpost sync
   check_cli.py the command quietpost check-audit
   terminal.py  showing an email in a terminal
   api/routes/  inbox.py (the audit too)  connections.py  ask.py  trust.py
@@ -160,7 +220,8 @@ can't skip it.
 
 ## The record of connections
 
-`trust/guard.py` builds every HTTP client that Quietpost uses. A client gets a route, which
+`trust/guard.py` builds every HTTP client that Quietpost uses, and opens the connection to
+the mail server. A client gets a route, which
 says what it is for and where it may connect: one host and port, public addresses only, or
 addresses on this computer and the local network only. The rule is applied where the
 connection is made. The guard looks the host up, checks every address, adds an entry to the
@@ -170,6 +231,7 @@ moment later changes nothing, and a connection that can't be recorded isn't made
 | What for | Where it may go |
 |---|---|
 | `model`: the model server | The host and port in the settings, and only while every address of that host is on this computer or the local network |
+| `mail`: `quietpost sync` | The server that you name, or Gmail's for a Gmail address. Only this computer, when the connection isn't encrypted |
 | `web-page`: `web_fetch` | Public addresses |
 | `breach-list`: the list of known breaches | haveibeenpwned.com, port 443 |
 | `https-check`: `quietpost doctor --online` | example.com, port 443 |
@@ -248,9 +310,9 @@ by a style sheet, by its colour or by its size isn't marked, though it is kept.
 | Rule | Where it's enforced | How it's tested |
 |---|---|---|
 | I1. A model call that contains text from outside (an email, a page, a file) gets no tool schemas. | Each `Message` records where its text came from, and the providers' shared helper raises an error for a call with outside text and tools, before anything is sent. | A test sends outside text with tools on every path that calls a model and expects the error each time. |
-| I2. The mailbox is opened read-only, with `EXAMINE` and `BODY.PEEK`, and no command that changes it is sent. There is no code that sends mail. | `inbox/imap.py` ([ADR-005](../architecture-decisions/ADR-005-read-only-mailbox.md)) | A test mail server records every command, and the test fails on any command outside a fixed list. |
+| I2. The mailbox is opened read-only, with `EXAMINE` and `BODY.PEEK`, and no command that changes it is sent. There is no code that sends mail. | Built: `inbox/imap.py` ([ADR-005](../architecture-decisions/ADR-005-read-only-mailbox.md)) | `tests/unit/test_imap.py` and `test_sync.py`, with a server that keeps every command and fails on one outside a fixed list. `tests/integration/test_greenmail.py`, with a recorder in front of another project's server, compares every folder and flag before and after. |
 | I3. Models run on this machine or the local network. | Built: see THREAT_MODEL.md. | |
-| I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and later the IMAP connection. Built for the clients there are. | `tests/security/test_network_gate.py` runs the app and fails on any other host, or on a connection that isn't in the record. `tests/security/test_airplane_mode.py` imports and audits a mailbox with the network taken away. |
+| I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and the IMAP connection. Built for the clients there are. | `tests/security/test_network_gate.py` runs the app and fails on any other host, or on a connection that isn't in the record. `tests/security/test_airplane_mode.py` imports and audits a mailbox with the network taken away. |
 | I5. Every number, date and name the Reader returns appears in its email, or it is dropped. | `reader/grounding.py` | A mocked model that returns invented values, and property tests on how amounts and dates are normalised. |
 | I6. Text from an email is shown as quoted sender content, never in Quietpost's own voice. It loads nothing remote, and links show their real domain. | `inbox/html_text.py`, `inbox/letter.py`, the UI's envelope and its Content-Security-Policy. Built for the Audit page. | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, browser checks, and the existing test of the policy. |
 | I7. Memory learns only from your own words, so email text never becomes a fact about you. | `memory/semantic.py`, built for chat | The existing tests, plus fixtures made of email text. |

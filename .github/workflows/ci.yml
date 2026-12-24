@@ -37,6 +37,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
+      # A mail server that this project didn't write, for tests/integration/test_greenmail.py.
+      # The runner has Java.
+      - name: Get GreenMail
+        if: matrix.python-version == '3.13'
+        run: |
+          jar="$RUNNER_TEMP/greenmail-standalone-2.1.18.jar"
+          curl --fail --silent --show-error --location --retry 3 --output "$jar" \
+            https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/2.1.18/greenmail-standalone-2.1.18.jar
+          echo "8f019f365616fd530a0ca68460a29bd65df646301f89ac4b762981813f0d1387  $jar" | sha256sum --check
+          echo "QUIETPOST_GREENMAIL_JAR=$jar" >> "$GITHUB_ENV"
       - run: python -m pytest tests/ --cov=src/quietpost --cov-report=xml
       - uses: codecov/codecov-action@v7
         if: matrix.python-version == '3.12'

@@ -112,6 +112,15 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   it hides (schema 5). When the plain version of an email is kept, it also keeps the sites
   that only the HTML version links to. An older store gains the column, empty for mail
   already imported.
+- `quietpost sync ADDRESS` reads a mailbox from its server over IMAP into the mail store,
+  the last 12 months of it unless `--months` or `--all` says otherwise. Later runs read what
+  is new, take out what is gone from the server, and bring the labels up to date. It can't
+  change the mailbox: the client has seven commands, all for reading. The password is typed
+  into the terminal, sent only over an encrypted connection to a server whose certificate
+  fits, and kept in the operating system's keyring (a new dependency, `keyring`).
+  Attachments stay on the server. The audit of a synced mailbox is the same as of its
+  export, checked on made-up mail with GreenMail and a server written for the tests, and
+  not yet with Gmail itself. See `docs/design/inbox.md`.
 - The setting `inbox_path`. Unset, the mail store is `inbox.db` next to `db_path`.
 - `quietpost check-audit FILE` measures the audit on your own mail: it shows you a random
   sample of the emails in a Google Takeout file, asks what each one is, and writes how often

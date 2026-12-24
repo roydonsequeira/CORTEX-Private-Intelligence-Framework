@@ -21,7 +21,7 @@ export interface ConnectionEntry {
   /** "" when it isn't known. */
   address: string;
   place: "this-computer" | "local-network" | "internet" | "proxy" | "unknown";
-  purpose: "model" | "web-page" | "breach-list" | "https-check" | "traces" | "other";
+  purpose: "model" | "mail" | "web-page" | "breach-list" | "https-check" | "traces" | "other";
   /** The proxy's host and port, or "". */
   proxy: string;
   allowed: boolean;
