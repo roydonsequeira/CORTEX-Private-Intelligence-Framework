@@ -6,6 +6,14 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- The Reader (`src/quietpost/reader/`), which reads one email at a time with the local model
+  and says what it is about, who is paid, and what each sum and date in it stands for. The
+  model gets no tools, and it can't write a figure: code finds the sums and dates, and the
+  model labels them. No command uses it yet. How it works and what was measured is in
+  `docs/design/reader.md`.
+
 ## [2.0.0a2] - 2026-12-24
 
 The first version that reads mail. `quietpost sync` reads a mailbox from its server and
