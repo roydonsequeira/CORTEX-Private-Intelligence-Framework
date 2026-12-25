@@ -114,7 +114,9 @@ class FileSystemTool(BaseTool):
             else:
                 output = f"Unsupported action: {action}"
                 return _result(False, output, time.monotonic() - start)
-            return _result(True, output, time.monotonic() - start)
+            # A listing has the names of files, not their text.
+            elapsed = time.monotonic() - start
+            return _result(True, output, elapsed, outside=action == "read_file")
         except (OSError, ValueError) as exc:
             # ValueError covers UnicodeDecodeError on binary files.
             return _result(False, "", time.monotonic() - start, str(exc))
@@ -197,6 +199,7 @@ def _result(
     output: str,
     elapsed_seconds: float,
     error: str | None = None,
+    outside: bool = False,
 ) -> ToolResult:
     """Build a ToolResult for filesystem operations."""
     return ToolResult(
@@ -205,4 +208,5 @@ def _result(
         output=output,
         error=error,
         execution_time_ms=elapsed_seconds * 1000,
+        outside=outside,
     )

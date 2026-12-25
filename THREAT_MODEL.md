@@ -1,8 +1,8 @@
 # Threat model
 
 This file says what Quietpost protects, against what, and which code and tests
-enforce each guard. It covers 2.0.0a2: a local agent with a chat UI, tools and
-memory, an audit of your mailbox that uses no model, and a record of outbound
+enforce each guard. It covers 2.0.0a2 and what the changelog lists as unreleased: a local
+agent with a chat UI, tools and memory, an audit of your mailbox that uses no model, and a record of outbound
 connections. Reading mail with a model isn't built yet. Its design, and the rules
 it must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A rule moves
 into this file when the code and the test that enforce it are merged.
@@ -42,7 +42,9 @@ Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.git
 | A file is written only when your own words ask to save one, and an existing file is replaced only when you ask for that. Text the agent reads never counts as you asking, and neither does text you quote, or paste after a request such as "summarize this". A paste with no quote marks and no such request can't be told apart from your own words. | `agent/executor.py`, `provenance.py` | `tests/unit/test_kernel.py`, `tests/security/test_sr03_instruction_text.py` |
 | `web_fetch` opens only web addresses you wrote in the conversation; addresses from a file, a page or the model's guess are refused. The path and query must match what you wrote, and the host must match as written. It refuses loopback, private, link-local and reserved addresses, checks again at each redirect, and reads at most 2 MB. | `agent/executor.py`, `tools/builtin/web_fetch.py`, `network.py` | `tests/unit/test_kernel.py`, `tests/unit/test_tools.py` |
 | Code the model writes runs under RestrictedPython in a separate process, with a time limit (10 seconds by default). Its `open()` reads the workspace and can't write. With `code_sandbox: container`, each run uses a Docker container with no network instead. The default sandbox is best effort; [SECURITY.md](SECURITY.md) says what that means. | `tools/sandbox.py`, `tools/builtin/code_exec.py` | `tests/unit/test_sandbox.py` |
-| When the plan needs no tool (a direct answer, a refusal, writing code without running it), the model gets no tool schemas, so it has nothing to call. | `agent/kernel.py`, `agent/executor.py` | `tests/unit/test_kernel.py` |
+| A model call that has text from a file, a web page, a document or an email offers no tools, so an order in that text has nothing to act with. Every message says who wrote it, and one that doesn't say counts as text from outside. Both model clients check this before they send a request, and raise an error for a call that has both. The model that picks tools is told which tool returned a text and how long it is. A second call, which sees the text and has no tools, writes the answer, or the contents of a file you asked to save. An answer written from such text is kept from the model that picks tools in later turns too. | `models/origin.py`, `models/provider.py`, `models/openai_compat.py`, `agent/executor.py`, `agent/kernel.py` | `tests/security/test_outside_text.py` |
+| A plan, a branch of a tree search and a supervisor's subtask decide what a model with tools is asked to do, so none of them is written from text from outside. The guards on files and addresses go by what you typed, not by a model's rewording of it. | `agent/planner.py`, `agent/loop.py`, `agent/supervisor.py` | `tests/security/test_outside_text.py` |
+| When the plan needs no tool (a direct answer, a refusal, writing code without running it), the model gets no tool schemas. A tool call in a reply to a request that offered none isn't run. | `agent/kernel.py`, `agent/executor.py` | `tests/unit/test_kernel.py`, `tests/security/test_outside_text.py` |
 | The model server must be on this machine or the local network. A public address is refused, and so are Ollama's cloud models: by name before any request, and by the `remote_host` Ollama reports for a model. | `models/endpoints.py`, `models/provider.py` | `tests/unit/test_model_endpoints.py`, `tests/unit/test_provider.py` |
 | Answers can't load anything from another host. The UI shows images in an answer as links, and its Content-Security-Policy lets the page connect only to Quietpost's own server. | `ui/src/components/agent/Answer.tsx`, `api/web.py` | `tests/unit/test_web.py` (the policy). The image rule has no automated test. |
 | Memory learns only from your own words, judged the same way as for file writes, so quoted material never becomes a fact about you. A run in which text from a file or page may have chosen a tool isn't learned as a habit. | `provenance.py`, `memory/semantic.py`, `agent/kernel.py` | `tests/security/test_sr03_instruction_text.py`, `test_sr04_semantic_memory.py`, `test_sr05_procedural_memory.py` |
@@ -99,10 +101,19 @@ the limits.
   space is used again, and in backups.
 - Any program on this computer that can call the API can read imported mail,
   unless `api_key` is set.
-- The chat agent can read a file or a page and then call tools in the same run.
-  The guards above limit what those calls can do, but nothing stops the model
-  from trying what the text says. The inbox features use a different design for
-  this reason ([ADR-006](docs/architecture-decisions/ADR-006-no-tools-while-reading-mail.md)).
+- Text that you paste into the message box is in the same model call as the tools, because
+  Quietpost can't always tell it from your own words. The guards on files and addresses still
+  apply to it. A file in the workspace is the safer way to hand text over.
+- The model that picks tools isn't shown a text, but it does learn a few things about it: how
+  long it is, which files a search found something in, and whether code that used it failed and
+  with which kind of error. It also sees the names of the files in a folder.
+- Text from outside can still mislead an answer, or the contents of a file that you asked to
+  save. A program that you ask to run, by its file name or as the code in the answer before,
+  runs as it stands, in the sandbox.
+- A plugin's result counts as text from outside unless the plugin says it isn't. A plugin that
+  says so wrongly goes around the rule.
+- Facts about you are shown to the model that picks tools. Versions before 1.2.2 could learn one
+  from a file. `quietpost reset-memory` clears them.
 - With a proxy in the system's settings, `web_fetch` can't check the address it
   reaches: the proxy looks the name up itself.
 - The record of connections can't show name lookups (DNS), sockets that a library

@@ -10,7 +10,15 @@ import structlog
 from opentelemetry.trace import Span
 from pydantic import BaseModel, Field
 
-from quietpost.agent.executor import Executor
+from quietpost.agent.asked import (
+    file_to_run,
+    file_to_save,
+    steps_for_the_model,
+    tools_needed,
+    wants_a_file,
+    wants_earlier_code,
+)
+from quietpost.agent.executor import Executor, is_write
 from quietpost.agent.loop import LATSLoop
 from quietpost.agent.planner import Planner
 from quietpost.agent.reflector import Reflector
@@ -18,6 +26,7 @@ from quietpost.agent.runnability import cannot_run_reply
 from quietpost.config.settings import Settings
 from quietpost.exceptions import QuietpostModelError
 from quietpost.memory.manager import MemoryManager
+from quietpost.models.origin import Origin, is_outside, origin_of_reply, without_outside_text
 from quietpost.models.provider import Message
 from quietpost.models.router import ModelCapability, ModelRouter
 from quietpost.observability.tracing import get_tracer
@@ -30,7 +39,6 @@ _tracer = get_tracer(__name__)
 
 # Recent dialogue shown to the planner so follow-up questions plan in context.
 _PLANNER_HISTORY_MESSAGES = 4
-_PLANNER_HISTORY_CHARS = 300
 
 
 class AgentState(BaseModel):
@@ -38,6 +46,9 @@ class AgentState(BaseModel):
 
     session_id: str
     user_input: str
+    # What the user typed, when user_input is a model's rewording of it (a branch of a tree
+    # search, a supervisor's subtask).
+    typed: str | None = Field(default=None, exclude=True)
     plan: list[str] = Field(default_factory=list)
     steps_taken: int = 0
     messages: list[Message] = Field(default_factory=list)
@@ -45,16 +56,30 @@ class AgentState(BaseModel):
     final_answer: str | None = None
     status: Literal["planning", "executing", "reflecting", "complete", "failed"] = "planning"
     streamed_final: bool = False
+    # Who wrote the final answer's text. None: not known, which counts as from outside.
+    answer_origin: Origin | None = Field(default=None, exclude=True)
+    # The final answer comes from a call with tools, which wasn't shown the text that was read.
+    provisional: bool = Field(default=False, exclude=True)
     # Long-term memory block injected into the system prompt for this run.
     context: str = Field(default="", exclude=True)
-    # tool-call signature -> rendered result, used to catch repeated identical calls.
-    tool_history: dict[str, str] = Field(default_factory=dict, exclude=True)
+    # tool-call signature -> its result, used to catch repeated identical calls.
+    tool_history: dict[str, Message] = Field(default_factory=dict, exclude=True)
+    # Text from outside that tools returned: python_exec code can use it as result_1, ...
+    held: list[str] = Field(default_factory=list, exclude=True)
+    # Code from the answer before, when the user said "run it" and that answer draws on text
+    # from outside: the model that has tools isn't shown it.
+    earlier_code: str = Field(default="", exclude=True)
     repeated_calls: int = Field(default=0, exclude=True)
     stalled: bool = Field(default=False, exclude=True)
     # The planner saw procedural-memory hints for this run.
     hinted: bool = Field(default=False, exclude=True)
     # Set when the sandbox refused code the user supplied: the answer to give.
     refusal: str | None = Field(default=None, exclude=True)
+
+    @property
+    def own_words(self) -> str:
+        """What the user typed: the only text that guards take as the user asking."""
+        return self.user_input if self.typed is None else self.typed
 
 
 class AgentKernel:
@@ -89,13 +114,15 @@ class AgentKernel:
         capability: ModelCapability = ModelCapability.FAST,
         _allow_lats: bool = True,
         _persist: bool = True,
+        _typed: str | None = None,
     ) -> AgentState:
         """Execute the agent loop for user_input and return the final AgentState.
 
         Model/Ollama failures do not raise: the run ends with ``status="failed"``,
         an actionable message in ``final_answer``, and an ``error`` event, so API
         and UI callers always receive a well-formed result. ``_persist=False``
-        (used by LATS simulations) keeps throwaway branches out of memory.
+        (used by LATS simulations) keeps throwaway branches out of memory. ``_typed`` is
+        what the user typed, when ``user_input`` is a model's rewording of it.
         """
         # str(uuid4()) (dashed) round-trips through the API's UUID-typed session_id
         # unchanged; a bare hex id would come back dashed and split the session.
@@ -104,7 +131,7 @@ class AgentKernel:
         if should_use_lats:
             return await self._run_lats(user_input, sid, event_queue)
 
-        state = AgentState(session_id=sid, user_input=user_input)
+        state = AgentState(session_id=sid, user_input=user_input, typed=_typed)
 
         with _tracer.start_as_current_span("kernel.run") as span:
             span.set_attribute("session_id", sid)
@@ -157,9 +184,10 @@ class AgentKernel:
         history = await self._load_history(sid) if persist else []
         state.context = await self._load_context(state.user_input, sid)
         state.messages.extend(history)
-        state.messages.append(Message(role="user", content=state.user_input))
+        asked_by = Origin.USER if state.typed is None else Origin.QUIETPOST
+        state.messages.append(Message(role="user", content=state.user_input, origin=asked_by))
         if persist:
-            await self._store(sid, "user", state.user_input)
+            await self._store(sid, "user", state.user_input, asked_by)
 
         canned = cannot_run_reply(state.user_input, history)
         if canned is not None:
@@ -167,10 +195,17 @@ class AgentKernel:
             # instead of letting the model paste the whole program again.
             state.plan = ["Explain why this code can't run in the sandbox"]
             await self._emit(event_queue, {"type": "plan", "steps": state.plan})
-            state.messages.append(Message(role="assistant", content=canned))
+            # It names modules that the code from the earlier answer imports.
+            state.answer_origin = origin_of_reply(history)
+            state.messages.append(
+                Message(role="assistant", content=canned, origin=state.answer_origin)
+            )
             state.final_answer = canned
             state.status = "complete"
             return None
+
+        if history and is_outside(history[-1]) and wants_earlier_code(state):
+            state.earlier_code = _python_code(await self._memory_manager.last_answer(sid))
 
         started = time.monotonic()
         deadline = started + self._settings.max_run_seconds
@@ -189,15 +224,15 @@ class AgentKernel:
                     state.user_input,
                     tools,
                     hints=hints,
-                    conversation=_format_history(history),
+                    conversation=without_outside_text(history)[-_PLANNER_HISTORY_MESSAGES:],
                 )
             )
             # Guards read only the user's own words, never quoted/pasted text.
-            instruction = instruction_text(state.user_input)
+            instruction = instruction_text(state.own_words)
             plan = _refuse_unsupported_file_ops(plan)
             plan = _drop_unrequested_web_steps(plan, instruction)
             plan = _keep_code_requests_unrun(plan, instruction)
-            plan = _ensure_file_save_step(plan, request_text(state.user_input))
+            plan = _ensure_file_save_step(plan, request_text(state.own_words))
             state.plan = _honour_explicit_python(plan, instruction)
         except QuietpostModelError:
             raise  # Ollama itself is unavailable; the executor would fail the same way
@@ -211,17 +246,26 @@ class AgentKernel:
         state.status = "executing"
         max_steps = self._settings.max_agent_steps
         allow_tools = not _is_tool_free_plan(state.plan)
+        tool_names = [t.name for t in self._tool_registry.list_tools()]
         planned_tools = (
-            _planned_tools(
-                state.plan,
-                [t.name for t in self._tool_registry.list_tools()],
-                instruction_text(state.user_input),
-            )
+            _planned_tools(state.plan, tool_names, instruction_text(state.own_words))
             if allow_tools
             else []
         )
         # Each recovery (skipped planned tool, promised-but-missing retry) runs once.
         recoveries_left = {"run_code", "nudge", "retry"}
+        if (
+            allow_tools
+            and any(is_outside(m) for m in state.messages)
+            and (file_to_save(state) or file_to_run(state) or state.earlier_code)
+            and not steps_for_the_model(state)
+            and not tools_needed(state, tool_names)
+        ):
+            # "Save that to a.md" or "run it", about an earlier answer: nothing to choose.
+            await self._run_and_save(state, event_queue, capability)
+            if persist:
+                await self._store_step_tools(sid, state, 0)
+            allow_tools = False
 
         while (
             state.status not in ("complete", "failed")
@@ -257,21 +301,29 @@ class AgentKernel:
             if state.refusal is not None:
                 # The sandbox refused the user's own code: say so, rather than
                 # let the model reach the same goal through another tool.
-                state.messages.append(Message(role="assistant", content=state.refusal))
+                state.messages.append(
+                    Message(role="assistant", content=state.refusal, origin=state.answer_origin)
+                )
                 state.final_answer = state.refusal
                 state.status = "complete"
                 break
 
             # Tools the model attempted this run (a failed attempt still counts).
             used = {call.name for m in state.messages for call in (m.tool_calls or [])}
-            skipped = [tool for tool in planned_tools if tool not in used]
+            text_was_read = any(is_outside(m) for m in state.messages)
+            skipped = [
+                tool
+                for tool in planned_tools
+                if tool not in used and not (text_was_read and _is_done_by_code(tool, state))
+            ]
             recovery = (
                 _next_recovery(skipped[0], state.final_answer or "", recoveries_left)
-                if state.status == "complete" and skipped
+                if state.status == "complete" and skipped and allow_tools
                 else None
             )
             if (
                 state.status == "complete"
+                and allow_tools
                 and state.tool_results
                 and not state.tool_results[-1].success
                 and "retry" in recoveries_left
@@ -292,8 +344,26 @@ class AgentKernel:
                 if persist:
                     await self._store_step_tools(sid, state, results_before)
                 continue
-            if state.status in ("complete", "failed"):
+            if state.status == "failed" or (state.status == "complete" and not state.provisional):
                 break
+            if state.provisional and "nudge" in recoveries_left and _is_file_missing(state):
+                recoveries_left.discard("nudge")
+                await self._recover_planned_tool(state, "filesystem", "nudge", event_queue)
+                continue
+            if state.provisional or (
+                text_was_read
+                and (state.repeated_calls > 1 or not tools_needed(state, tool_names))
+            ):
+                # The model that has tools is done, and it wasn't shown the text that was read.
+                # From here on the text is in view and no call offers a tool.
+                if state.provisional:
+                    await self._discard_answer(state, event_queue)
+                results_before = len(state.tool_results)
+                await self._run_and_save(state, event_queue, capability)
+                if persist:
+                    await self._store_step_tools(sid, state, results_before)
+                allow_tools = False
+                continue
             new_results = state.tool_results[results_before:]
             clean_step = (
                 bool(new_results)
@@ -336,18 +406,16 @@ class AgentKernel:
         call the tool.
         """
         answer = state.final_answer or ""
-        if state.messages and state.messages[-1].role == "assistant":
-            state.messages.pop()
-        if state.streamed_final:
-            await self._emit(event_queue, {"type": "token_reset"})
-        state.final_answer = None
-        state.streamed_final = False
-        state.status = "executing"
+        await self._discard_answer(state, event_queue)
 
         if recovery == "run_code":
             logger.info("planned_tool_ran_model_code", session_id=state.session_id)
             await self._executor.run_tool_for_model(
-                state, self._tool_registry, "python_exec", {"code": _python_code(answer)},
+                state,
+                self._tool_registry,
+                self._router,
+                "python_exec",
+                {"code": _python_code(answer)},
                 event_queue,
             )
             return
@@ -359,8 +427,61 @@ class AgentKernel:
                     f"Use the {tool} tool now to do what I asked. Do not answer until "
                     "you have its result."
                 ),
+                origin=Origin.QUIETPOST,
             )
         )
+
+    async def _run_and_save(
+        self,
+        state: AgentState,
+        event_queue: asyncio.Queue[dict[str, Any]] | None,
+        capability: ModelCapability,
+    ) -> None:
+        """Run the program and save the file that the user asked for by name.
+
+        The model that has tools can't do either well: it isn't shown the program, or what
+        the file should say.
+        """
+        run, save = file_to_run(state), file_to_save(state)
+        if run:
+            await self._executor.run_file(
+                state, self._tool_registry, self._router, run, event_queue, capability
+            )
+        elif state.earlier_code:
+            await self._executor.run_tool_for_model(
+                state,
+                self._tool_registry,
+                self._router,
+                "python_exec",
+                {"code": state.earlier_code},
+                event_queue,
+                capability,
+                Origin.OUTSIDE,
+            )
+        if save and not any(call.get("path") == save.path for call in _writes(state)):
+            await self._executor.run_tool_for_model(
+                state,
+                self._tool_registry,
+                self._router,
+                "filesystem",
+                {"action": "write_file", "path": save.path, "overwrite": save.update},
+                event_queue,
+                capability,
+            )
+
+    async def _discard_answer(
+        self, state: AgentState, event_queue: asyncio.Queue[dict[str, Any]] | None
+    ) -> None:
+        """Take back an answer that isn't the final one, and go on with the run."""
+        if state.messages and state.messages[-1].role == "assistant":
+            state.messages.pop()
+        if state.streamed_final:
+            await self._emit(event_queue, {"type": "token_reset"})
+        state.final_answer = None
+        state.answer_origin = None
+        state.provisional = False
+        state.streamed_final = False
+        state.status = "executing"
 
     async def _retry_failed_tool(
         self,
@@ -370,21 +491,18 @@ class AgentKernel:
     ) -> None:
         """Replace "let's try again" (with no retry) by an instruction to retry now."""
         logger.info("promised_retry_nudge", session_id=state.session_id, tool=failed.tool_name)
-        if state.messages and state.messages[-1].role == "assistant":
-            state.messages.pop()
-        if state.streamed_final:
-            await self._emit(event_queue, {"type": "token_reset"})
-        state.final_answer = None
-        state.streamed_final = False
-        state.status = "executing"
+        await self._discard_answer(state, event_queue)
+        # An error that can quote a file isn't repeated here, in Quietpost's own message.
+        error = "." if failed.outside else f": {(failed.error or '')[:300]}"
         state.messages.append(
             Message(
                 role="user",
                 content=(
-                    f"The {failed.tool_name} call failed: {(failed.error or '')[:300]} "
+                    f"The {failed.tool_name} call failed{error} "
                     f"Fix the problem and call {failed.tool_name} again now, instead of "
                     "describing what you will do."
                 ),
+                origin=Origin.QUIETPOST,
             )
         )
 
@@ -403,6 +521,8 @@ class AgentKernel:
         reason = "stalled" if state.stalled else "step_or_time_limit"
         logger.info("kernel_finalizing", session_id=state.session_id, reason=reason)
         state.status = "failed"
+        # Written by a call without tools that is shown everything.
+        state.answer_origin = origin_of_reply(state.messages)
         try:
             answer, streamed = await self._executor.synthesize(
                 state, self._router, event_queue, capability
@@ -478,12 +598,12 @@ class AgentKernel:
             logger.warning("memory_context_failed", error=str(exc), session_id=sid)
             return ""
 
-    async def _store(self, sid: str, role: str, content: str) -> None:
+    async def _store(self, sid: str, role: str, content: str, origin: Origin | None) -> None:
         """Persist one turn; storage problems are logged, never raised."""
         if not content.strip():
             return
         try:
-            await self._memory_manager.store_turn(sid, role, content)
+            await self._memory_manager.store_turn(sid, role, content, origin)
         except Exception as exc:
             logger.warning("memory_store_failed", error=str(exc), session_id=sid)
 
@@ -491,7 +611,8 @@ class AgentKernel:
         """Persist the tool results produced by the step just taken."""
         for result in state.tool_results[results_before:]:
             content = result.output if result.success else f"ERROR: {result.error or 'failed'}"
-            await self._store(sid, "tool", f"[{result.tool_name}] {content}"[:4000])
+            origin = Origin.OUTSIDE if result.outside else Origin.QUIETPOST
+            await self._store(sid, "tool", f"[{result.tool_name}] {content}"[:4000], origin)
 
     async def _finish_session(self, sid: str, state: AgentState, model_failed: bool) -> None:
         """Persist the answer and schedule background memory consolidation.
@@ -500,9 +621,9 @@ class AgentKernel:
         the assistant's reply, so it is never replayed as conversation history.
         """
         if state.final_answer and not model_failed:
-            await self._store(sid, "assistant", state.final_answer)
+            await self._store(sid, "assistant", state.final_answer, state.answer_origin)
         try:
-            await self._memory_manager.end_session(sid, state.user_input)
+            await self._memory_manager.end_session(sid, state.own_words)
         except Exception as exc:
             logger.warning("end_session_failed", error=str(exc), session_id=sid)
 
@@ -540,7 +661,7 @@ class AgentKernel:
         tool_sequence = [result.tool_name for result in state.tool_results if result.success]
         if not tool_sequence:
             return  # nothing procedural to learn from a pure-reasoning answer
-        if _chosen_by_outside_text(tool_sequence, instruction_text(user_input)):
+        if _chosen_by_outside_text(tool_sequence, instruction_text(state.own_words)):
             logger.info("procedural_pattern_skipped", session_id=sid, tools=tool_sequence)
             return
         try:
@@ -656,7 +777,7 @@ def _is_tool_free_plan(plan: list[str]) -> bool:
 # Words in the user's own request that show they want a particular tool used.
 _TOOL_INTENT = {
     "filesystem": re.compile(
-        r"\b(file|files|folder|directory|save|write|read|create|readme|according to)\b"
+        r"\b(file|files|folder|directory|workspace|save|write|read|create|readme|according to)\b"
         r"|\.(txt|md|json|csv|py|yaml|yml|log)\b",
         re.IGNORECASE,
     ),
@@ -753,6 +874,24 @@ _PROMISED_RETRY = re.compile(
     r"(\w+\s+){0,3}(try|run|re-?run|fix|correct|execute|attempt)\b",
     re.IGNORECASE,
 )
+
+
+def _writes(state: AgentState) -> list[dict[str, Any]]:
+    """The arguments of the calls so far that write a file."""
+    calls = [call for m in state.messages for call in m.tool_calls or []]
+    return [call.arguments for call in calls if is_write(call.name, call.arguments)]
+
+
+def _is_file_missing(state: AgentState) -> bool:
+    """Whether the user asked for a new file, left the name to the model, and got none."""
+    return wants_a_file(state) and not _writes(state)
+
+
+def _is_done_by_code(tool: str, state: AgentState) -> bool:
+    """Whether Quietpost makes the planned call to this tool itself (see _run_and_save)."""
+    if tool == "python_exec":
+        return bool(file_to_run(state) or state.earlier_code)
+    return tool == "filesystem" and file_to_save(state) is not None
 
 
 def _next_recovery(tool: str, answer: str, available: set[str]) -> str | None:
@@ -870,14 +1009,6 @@ def _keep_code_requests_unrun(plan: list[str], user_input: str) -> list[str]:
         logger.info("code_request_kept_unrun", plan=plan)
         return [_CODE_ANSWER_STEP]
     return plan
-
-
-def _format_history(history: list[Message]) -> str:
-    """Compact the last few dialogue messages for the planner prompt."""
-    recent = history[-_PLANNER_HISTORY_MESSAGES:]
-    return "\n".join(
-        f"{m.role.capitalize()}: {m.content[:_PLANNER_HISTORY_CHARS]}" for m in recent
-    )
 
 
 def _chunk_text(text: str, chunk_size: int = 80) -> list[str]:

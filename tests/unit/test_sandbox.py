@@ -1,5 +1,9 @@
 """Unit tests for the pluggable code sandboxes."""
 
+import ast
+import base64
+import re
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -462,3 +466,60 @@ def test_create_sandbox_gives_restricted_backend_the_workspace(tmp_path: Any) ->
     assert "read workspace files with open()" in reads.schema.description
     assert "No file access" in no_files.schema.description
     assert reads.schema.name == no_files.schema.name == "python_exec"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "outside"),
+    [
+        ("print(open('a.txt').read())", True),
+        ("int(open('a.txt').read())", True),  # the error quotes the file
+        ("print(2 + 2)", False),
+        ("print(open('missing.txt').read())", False),
+    ],
+)
+async def test_the_sandbox_says_when_code_read_a_file(
+    tmp_path: Path, code: str, outside: bool
+) -> None:
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+    result = await RestrictedSandbox(allowed_root=tmp_path).run(code, timeout_seconds=10.0)
+    assert result.outside is outside
+
+
+@pytest.mark.asyncio
+async def test_a_table_is_read_by_the_names_of_its_columns() -> None:
+    table = "item,amount\nlamp,1250\n\"desk, oak\",3480\n"
+    code = "import csv\nprint(sum(int(r['amount']) for r in csv.DictReader(result_1.splitlines())))"
+    result = await RestrictedSandbox().run(code, 10.0, {"result_1": table})
+    assert (result.output, result.error) == ("4730", None)
+
+
+@pytest.mark.asyncio
+async def test_code_can_use_a_text_by_name() -> None:
+    """As a string, whatever it holds: it is never run as code."""
+    text = "it's \"quoted\"\n'''\nprint('ran')"
+    result = await RestrictedSandbox().run(
+        "print(len(result_1), type(result_1) is str)", 10.0, {"result_1": text}
+    )
+    assert (result.output.strip(), result.error) == (f"{len(text)} True", None)
+
+
+@pytest.mark.asyncio
+async def test_container_sandbox_gets_the_texts_as_strings() -> None:
+    client, _ = _fake_docker_client(exit_code=0, logs=b"ok")
+    text = "it's \"quoted\"\n'''\nprint('ran')"
+    result = await ContainerSandbox(client=client).run("print(1)", 5.0, {"result_1": text})
+    assert result.outside is True
+    encoded = re.findall(r"[A-Za-z0-9+/=]{24,}", str(client.containers.run.call_args))
+    sent = base64.b64decode(max(encoded, key=len)).decode("utf-8")
+    first, rest = ast.parse(sent).body
+    assert isinstance(first, ast.Assign) and ast.literal_eval(first.value) == text
+    assert ast.unparse(rest) == "print(1)"
+
+
+@pytest.mark.asyncio
+async def test_container_sandbox_refuses_a_text_too_long_for_one_argument() -> None:
+    client, _ = _fake_docker_client(exit_code=0, logs=b"ok")
+    result = await ContainerSandbox(client=client).run("print(1)", 5.0, {"result_1": "x" * 100_000})
+    assert "too long" in (result.error or "")
+    client.containers.run.assert_not_called()

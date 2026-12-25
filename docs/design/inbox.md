@@ -221,8 +221,8 @@ ui/src/app/    today/  audit/  ask/  trust/  settings/
 
 Every model call ends in one of two classes: `OllamaProvider` in
 `models/provider.py` or `OpenAICompatibleProvider` in `models/openai_compat.py`.
-I1 is checked in a helper that both call before sending, so a new code path
-can't skip it.
+Both call the check for I1 in `models/origin.py` before they send anything, so a new
+code path can't skip it.
 
 ## The record of connections
 
@@ -315,7 +315,7 @@ by a style sheet, by its colour or by its size isn't marked, though it is kept.
 
 | Rule | Where it's enforced | How it's tested |
 |---|---|---|
-| I1. A model call that contains text from outside (an email, a page, a file) gets no tool schemas. | Each `Message` records where its text came from, and the providers' shared helper raises an error for a call with outside text and tools, before anything is sent. | A test sends outside text with tools on every path that calls a model and expects the error each time. |
+| I1. A model call that contains text from outside (an email, a page, a file) gets no tool schemas. | Built: each `Message` says who wrote its text, and `models/origin.py` raises an error for a call with outside text and tools, before anything is sent. | `tests/security/test_outside_text.py` sends outside text with tools through both clients, runs the whole agent on a model that does what a planted text says, and looks for that text in every request. |
 | I2. The mailbox is opened read-only, with `EXAMINE` and `BODY.PEEK`, and no command that changes it is sent. There is no code that sends mail. | Built: `inbox/imap.py` ([ADR-005](../architecture-decisions/ADR-005-read-only-mailbox.md)) | `tests/unit/test_imap.py` and `test_sync.py`, with a server that keeps every command and fails on one outside a fixed list. `tests/integration/test_greenmail.py`, with a recorder in front of another project's server, compares every folder and flag before and after. |
 | I3. Models run on this machine or the local network. | Built: see THREAT_MODEL.md. | |
 | I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and the IMAP connection. Built for the clients there are. | `tests/security/test_network_gate.py` runs the app and fails on any other host, or on a connection that isn't in the record. `tests/security/test_airplane_mode.py` imports and audits a mailbox with the network taken away. |

@@ -93,7 +93,7 @@ class WebFetchTool(BaseTool):
         )
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            return _result(False, "", start, f"Not a valid web URL: {url}")
+            return _problem(start, f"Not a valid web URL: {url}")
         try:
             with _tracer.start_as_current_span("http.client.request") as span:
                 span.set_attribute("tool_name", self.schema.name)
@@ -102,13 +102,11 @@ class WebFetchTool(BaseTool):
                 span.set_attribute("http.request.method", "GET")
                 await asyncio.to_thread(guard.check, guard.WEB_PAGES, url)
                 if not await self._allowed_by_robots(url):
-                    return _result(False, "", start, "Blocked by the site's robots.txt.")
+                    return _problem(start, "Blocked by the site's robots.txt.")
                 response, body = await self._fetch(url)
                 span.set_attribute("http.response.status_code", response.status_code)
             if response.status_code >= 400:
-                return _result(
-                    False, "", start, f"HTTP {response.status_code} fetching {url}."
-                )
+                return _problem(start, f"HTTP {response.status_code} fetching {url}.")
             content_type = response.headers.get("content-type", "")
             if _is_binary(content_type):
                 media = content_type.split(";")[0].strip()
@@ -137,21 +135,16 @@ class WebFetchTool(BaseTool):
         except guard.Refused as refused:
             return _result(False, "", start, f"Refused: {refused}")
         except httpx.TimeoutException:
-            return _result(False, "", start, f"Timed out fetching {url}.")
+            return _problem(start, f"Timed out fetching {url}.")
         except httpx.ConnectError as exc:
             why = guard.refusal(exc)
             if why:
                 return _result(False, "", start, f"Refused: {why}")
             message = str(exc)
             if "CERTIFICATE_VERIFY_FAILED" in message:
-                return _result(
-                    False, "", start, f"TLS certificate verification failed for {parsed.netloc}."
-                )
-            return _result(
-                False,
-                "",
-                start,
-                f"Could not connect to {parsed.netloc} — the network may be offline.",
+                return _problem(start, f"TLS certificate verification failed for {parsed.netloc}.")
+            return _problem(
+                start, f"Could not connect to {parsed.netloc} — the network may be offline."
             )
         except httpx.HTTPError as exc:
             return _result(False, "", start, f"Request to {parsed.netloc} failed: {exc}")
@@ -274,13 +267,23 @@ def _strip_unwanted(html: str) -> str:
 
 
 def _result(
-    success: bool, output: str, start: float, error: str | None = None
+    success: bool, output: str, start: float, error: str | None = None, outside: bool = True
 ) -> ToolResult:
-    """Build a ToolResult for web_fetch."""
+    """Build a ToolResult for web_fetch.
+
+    It counts as text from outside, errors included: they can name the address that a page
+    redirected to, or quote what the server sent.
+    """
     return ToolResult(
         tool_name="web_fetch",
         success=success,
         output=output,
         error=error,
         execution_time_ms=(time.monotonic() - start) * 1000,
+        outside=outside,
     )
+
+
+def _problem(start: float, message: str) -> ToolResult:
+    """A failure that is told in Quietpost's own words and the address that was asked for."""
+    return _result(False, "", start, message, outside=False)

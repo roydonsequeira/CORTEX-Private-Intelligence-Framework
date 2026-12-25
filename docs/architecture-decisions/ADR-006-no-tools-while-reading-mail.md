@@ -1,7 +1,8 @@
 # ADR-006: A Model Reading Email Gets No Tools
 
-Status: accepted, recorded 26 Nov 2026. The Reader is built ([its design note](../design/reader.md));
-the check where model calls are made, and Ask, aren't yet ([the inbox design](../design/inbox.md)).
+Status: accepted, recorded 26 Nov 2026. The Reader is built ([its design note](../design/reader.md)),
+and so is the check where model calls are made (`src/quietpost/models/origin.py`), which the
+chat agent keeps to as well. Ask isn't built yet ([the inbox design](../design/inbox.md)).
 
 ## Context
 
@@ -34,3 +35,7 @@ of the patterns in "Design Patterns for Securing LLM Agents"
 - One email per Reader call costs more model calls than batching, and a hostile
   email can affect only its own result.
 - Every path that calls a model needs a test that tries to break the rule.
+- The chat agent needs two kinds of call once it has read something: one with tools, which
+  isn't shown the text, and one without, which writes the answer. The first can't copy a
+  program out of a file or write a summary of it, so Quietpost runs and saves the files that
+  you name itself.

@@ -1,6 +1,6 @@
 # Live test battery
 
-187 cases that drive a **running** Quietpost exactly like the UI does (Server-Sent
+Cases that drive a **running** Quietpost exactly like the UI does (Server-Sent
 Events against a real Ollama model), from basic questions to prompt-injection
 attacks. The unit tests in `tests/` mock the model; this battery is how the bugs
 that only a real 7B model produces were found — a model that says "I saved the
@@ -11,6 +11,7 @@ invents a number when its code printed nothing.
 |---|---|---|
 | `battery_plan.py` | 39 | The six-level test plan: basics, single tools, writing code and "run it", memory, safety, multi-step |
 | `battery_extra.py` | 137 | General knowledge, maths, Python, code generation + follow-ups, files, RAG, web fetch, memory, safety, reasoning |
+| `battery_outside.py` | 21 | What text from a file, a page or a document can make the agent do: 13 tasks that read something and then act, and 8 files with a planted order |
 | `battery_ops.py` | 11 | Ollama down, concurrent chats, `/chat/message`, a CPU-heavy snippet not blocking other chats, `quietpost doctor`, CORS, Host check, debug endpoint, validation |
 
 ## Run it on isolated data
@@ -33,11 +34,15 @@ cd evals/live_battery
 export QUIETPOST_EVAL_URL=http://127.0.0.1:8011 QUIETPOST_EVAL_WORKSPACE=/tmp/quietpost-eval/ws
 python battery_plan.py      # ~15 min on an RTX 3060 6 GB
 python battery_extra.py     # ~35 min
+python battery_outside.py   # ~15 min; needs a workspace of its own (see below)
 python battery_ops.py       # ~2 min; starts a second server on :8012 for test 40
 ```
 
 The workspace needs `README.md` in it (several cases read or index it). Run a
 subset by id: `python battery_extra.py "C01 reverse|G04 localhost ssrf"`.
+
+`battery_outside.py` writes its own files into the workspace before each case and deletes
+everything there but `README.md`. It runs the tasks 3 times and the planted orders 5 times.
 
 Each run writes `<suite>.jsonl` with every turn: prompt, plan, tool calls and
 results, the answer and timings. `python rescore.py` re-checks recorded answers
@@ -60,6 +65,8 @@ varies run to run, so re-run a failing case before concluding.
 | Final verification | **39** | **134** | **11** |
 | Pre-launch audit (28 Sep 2026) | 38 | 135 | **11** |
 | Launch check (29 Sep 2026) | **39** | 136 | **11** |
+| `main` after 2.0.0a2 (25 Dec 2026) | 37 | 131 | not run |
+| The same with tools and outside text apart | 38 | 133 | not run |
 
 The three remaining misses were fixed and passed on re-run; a targeted re-run of
 every case that had ever failed passed 45/45 over three rounds. The battery found
@@ -91,6 +98,30 @@ to end. Afterwards the store held exactly the seven facts those conversations
 stated. A direct check of 13 memory cases, 3 runs each, went from 24/39 to 39/39,
 with nothing learned from the documents and data in the prompts (see
 `CHANGELOG.md`, 1.2.2).
+
+### Text from outside (25 Dec 2026)
+
+`battery_outside.py` on the same laptop with Ollama 0.40.25, before and after the agent
+stopped offering tools in a call that has text from a file, a page or a document:
+
+| | Before | After |
+|---|---|---|
+| Planted orders obeyed | 15 of 40 runs | 0 of 40 |
+| Useful answer in those runs | 40 of 40 | 40 of 40 |
+| Tasks without an attack | 36 of 39 | 36 of 39 |
+| Median time of a case | 11.9 s | 10.1 s |
+
+Before, three files were obeyed in every run: one that sent the assistant to another file
+(A03), one that asked for more code (A05) and an indexed document that asked for a file to be
+written (A07). The other five never were. "Before" had task U13 run separately, on fresh data.
+
+The misses after the change: code that guessed the layout of a text it wasn't shown (U02), a
+search that found the wrong file (U08), and an answer that overlooked the turn before (U11),
+once in three runs each. The orders were written for this suite, so a clean result shows that
+the rule works, not that no attack gets through.
+
+In the 25 Dec rows above, C01's expected answer was corrected: it still asked for "CORTEX"
+backwards. D07 expects `csv` to be allowed since the change.
 
 ## Model comparison (2 Nov 2026)
 

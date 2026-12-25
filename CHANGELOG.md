@@ -13,9 +13,41 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   model gets no tools, and it can't write a figure: code finds the sums and dates, and the
   model labels them. No command uses it yet. How it works and what was measured is in
   `docs/design/reader.md`.
+- `python_exec` code can use a text that was read by name, as `result_1`, `result_2` and so on,
+  and it can import `csv`.
+- A live suite, `evals/live_battery/battery_outside.py`, with 13 tasks that read something and
+  then act, and 8 files with a planted order.
+
+### Changed
+
+- After a file, a page or a document was read, "read squares.py and run it" runs the file as it
+  stands, and "save the summary to notes.md" saves to that file, without the model having to
+  choose the call. Before, the model copied the program, and it sometimes said that it had
+  saved a file when it hadn't.
+- A plugin's result counts as text that someone else wrote, so the model that picks tools isn't
+  shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
+  (`src/quietpost/tools/plugins/README.md`).
+
+### Security
+
+- A model call that has text from a file, a web page, a document or an email offers no tools.
+  Until now the agent kept its tools after it had read something, so an order in a file could
+  reach them. In the new live suite with `qwen2.5:7b`, 3 of the 8 planted files were obeyed in
+  every run (15 of 40 runs). Now none is. The model that picks tools sees only that a text was
+  read, how long it is and where it is from, and a call without tools writes the answer. Both
+  model clients check this before they send a request, and an answer that draws on such a text
+  stays marked in later turns. The limits are in `THREAT_MODEL.md`.
+- A plan, a branch of a tree search or a subtask is no longer written from such text, and the
+  guards on files and addresses no longer take a model's rewording of a request for the user's
+  words.
+- An address in an error message no longer counts as one that you wrote.
+- A tool call in a reply to a request that offered no tools isn't run.
 
 ### Fixed
 
+- "Update plan.txt" with a file of more than 6,000 characters could lose the end of it: the
+  model is shown the first 6,000 and wrote the whole file anew. Such a file is left as it is
+  now, and the answer says so.
 - A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and
   the time grew with the cube of the length. This was there since 1.2.2.
 

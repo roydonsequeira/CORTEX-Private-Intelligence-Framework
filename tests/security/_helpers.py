@@ -9,7 +9,7 @@ from quietpost.config.settings import Settings
 from quietpost.memory.manager import MemoryManager
 from quietpost.models.provider import ModelResponse
 from quietpost.models.router import ModelRouter
-from quietpost.tools.base import ToolResult
+from quietpost.tools.base import ToolResult, ToolSchema
 from quietpost.tools.registry import ToolRegistry
 
 
@@ -80,11 +80,13 @@ def scripted_kernel(
     router.route.return_value = "fake"
     router.complete = AsyncMock(side_effect=complete)
 
-    async def execute(name: str, /, **_kwargs: Any) -> ToolResult:
+    async def execute(name: str, _variables: Any = None, /, **_kwargs: Any) -> ToolResult:
         return results.get(name, ok(name))
 
     registry = MagicMock(spec=ToolRegistry)
-    registry.list_tools.return_value = []
+    registry.list_tools.return_value = [
+        ToolSchema(name=name, description=name, parameters={}) for name in results
+    ]
     registry.to_ollama_tools.return_value = []
     registry.execute = AsyncMock(side_effect=execute)
 

@@ -15,6 +15,7 @@ import httpx
 import structlog
 
 from quietpost.exceptions import QuietpostModelError
+from quietpost.models.origin import refuse_tools_on_outside_text
 from quietpost.models.provider import (
     GenerationConfig,
     Message,
@@ -125,6 +126,7 @@ class OpenAICompatibleProvider:
         tools: list[dict[str, Any]] | None = None,
     ) -> ModelResponse:
         """Call /chat/completions and return a normalised ModelResponse."""
+        refuse_tools_on_outside_text(messages, tools)
         cfg = config or GenerationConfig()
         payload = self._payload(model, messages, cfg, tools, stream=False)
 
@@ -175,6 +177,7 @@ class OpenAICompatibleProvider:
         joined, and the final chunk carries the calls in the same shape as
         complete()'s.
         """
+        refuse_tools_on_outside_text(messages, tools)
         cfg = config or GenerationConfig()
         payload = self._payload(model, messages, cfg, tools, stream=True)
         calls: dict[int, dict[str, str]] = {}

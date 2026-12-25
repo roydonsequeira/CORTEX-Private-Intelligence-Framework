@@ -33,6 +33,7 @@ class _WorkerKernel:
         user_input: str,
         session_id: str | None = None,
         _allow_lats: bool = False,
+        _typed: str | None = None,
     ) -> AgentState:
         await asyncio.sleep(0.05)
         return AgentState(
@@ -61,7 +62,7 @@ async def test_supervisor_runs_subtasks_in_parallel() -> None:
     elapsed = time.monotonic() - start
 
     assert result.status == "complete"
-    assert len(result.sub_states) == 3
+    assert [state.final_answer for state in result.sub_states] == ["done: a", "done: b", "done: c"]
     assert elapsed < 0.13
 
 
@@ -79,5 +80,5 @@ async def test_supervisor_aggregation_receives_all_results() -> None:
     supervisor._aggregate.assert_awaited_once()
     assert supervisor._aggregate.await_args is not None
     passed_states = supervisor._aggregate.await_args.args[0]
-    assert len(passed_states) == 2
+    assert [state.final_answer for state in passed_states] == ["done: a", "done: b"]
     assert result.final_answer == "final"

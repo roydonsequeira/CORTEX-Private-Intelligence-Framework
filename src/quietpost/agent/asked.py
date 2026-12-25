@@ -1,0 +1,150 @@
+"""What the user's own words name: what to read, the file to run and the file to save.
+
+A model that has tools isn't shown the text that was read (see models/origin.py), so it can't
+copy a program out of a file in order to run it, and it may forget the summary it was to
+save. When the user named the file, no model has to decide anything: Quietpost makes that
+call itself. The text that was read is never looked at here.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING, NamedTuple
+
+from quietpost.provenance import instruction_text, request_text
+
+if TYPE_CHECKING:
+    from quietpost.agent.kernel import AgentState
+
+# A file or an address that the user names: README.md, docs/a.txt, https://example.com/x.
+# The lookbehind keeps a long run of letters or digits from being tried at each of them.
+_TARGET = re.compile(
+    r"(?<![\w./\\~%:-])(?:https?://)?([\w./\\~%-][\w./\\~%:-]*\.[a-z]\w+(?:/[^\s\"'<>`]*)?)",
+    re.IGNORECASE,
+)
+_SEVERAL = re.compile(r"\b(all|both|each|every|files|documents|pages)\b", re.IGNORECASE)
+
+_FILE = r"((?:[\w-][\w./\\-]{0,200})?[\w-]\.[a-z][a-z0-9]{0,4})(?![\w/\\-])"
+_WORDS = r"(?:(?:a|an|the|my|new|text|markdown|python|file|called|named)\s+){0,5}"
+# "save the summary of a.md to b.md": what follows the verb, up to the end of the sentence.
+_SAVE = re.compile(
+    r"\b(?P<verb>save|store|put|write|export)\b(?P<rest>(?:(?![.!?]\s)[^\n]){0,300})", re.IGNORECASE
+)
+_SAVE_TO = re.compile(r"\b(to|into|as|in)\s+" + _WORDS + _FILE, re.IGNORECASE)
+_MAKE = re.compile(r"\b(?:create|make|(update|overwrite|rewrite))\s+" + _WORDS + _FILE, re.IGNORECASE)
+_PROGRAM = re.compile(r"\b(?:script|program|function|code)\s+(?:that|which)\b", re.IGNORECASE)
+_NEW_FILE = re.compile(
+    r"\b(?:save|store|put|write|export|create|make)\b[^\n.!?]{0,200}"
+    r"\b(?:a|another|new)\s+(?:new\s+|text\s+|markdown\s+)?file\b",
+    re.IGNORECASE,
+)
+_WRITE_STEP = re.compile(r"\b(?:write|save|store|create|update|overwrite|put)\b", re.IGNORECASE)
+
+_RUN = re.compile(
+    r"(?:^\s*|[,;.]\s+|\b(?:and|then|please|also|now)\s+)(?:run|execute)\s+"
+    r"(?:it|this|that|the\s+(?:code|file|program|script)|" + _FILE + r")(?!\w)",
+    re.IGNORECASE,
+)
+_RUN_IT = re.compile(
+    r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
+    r"(?:run|execute)\s+(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
+    # Not "run it with 5 and 3", which asks for other code.
+    r"(?:\s+(?:again|now|please|here|for me|and\s+(?:show|tell|give)\b[^.!?\n]{0,80}))*\W*$",
+    re.IGNORECASE,
+)
+
+
+class Save(NamedTuple):
+    """The file that the user asked for. ``update``: it is there already, to be replaced."""
+
+    path: str
+    update: bool
+
+
+def file_to_save(state: AgentState) -> Save | None:
+    """The one file that the user asked to save to, if they named exactly one."""
+    if state.typed is not None:
+        return None  # one of several runs for the same request: they would all write it
+    words = request_text(state.own_words)
+    found = {Save(match[2], bool(match[1])) for match in _MAKE.finditer(words)}
+    for match in _SAVE.finditer(words):
+        if _PROGRAM.search(match["rest"]):
+            continue  # "write a script that saves its result to out.txt"
+        places = _SAVE_TO.findall(match["rest"])
+        # "save what it says in a.md to b.md" and "write about the change in a.md".
+        chosen = [name for word, name in places if word.lower() != "in"]
+        if not chosen and match["verb"].lower() != "write":
+            chosen = [name for _, name in places]
+        found |= {Save(name, False) for name in chosen}
+    return found.pop() if len(found) == 1 else None
+
+
+def wants_a_file(state: AgentState) -> bool:
+    """Whether the user asked for a new file without saying what to call it."""
+    if state.typed is not None or file_to_save(state):
+        return False
+    return bool(_NEW_FILE.search(request_text(state.own_words)))
+
+
+def file_to_run(state: AgentState) -> str | None:
+    """The one Python file that the user asked to run, if they named exactly one."""
+    if state.typed is not None:
+        return None
+    words = request_text(state.own_words)
+    programs = {name for name in _TARGET.findall(words) if name.lower().endswith(".py")}
+    return programs.pop() if len(programs) == 1 and _RUN.search(words) else None
+
+
+def wants_earlier_code(state: AgentState) -> bool:
+    """Whether "run it" means the code in the answer before, not a file."""
+    return state.typed is None and bool(_RUN_IT.search(request_text(state.own_words)))
+
+
+def steps_for_the_model(state: AgentState) -> list[str]:
+    """The steps of the plan without the ones that Quietpost carries out itself."""
+    run = file_to_run(state) or state.earlier_code
+    save = file_to_save(state)
+    return [
+        step
+        for step in state.plan
+        if not (run and _names(step, "python_exec"))
+        and not (save and _names(step, "filesystem") and _WRITE_STEP.search(step))
+    ]
+
+
+def tools_needed(state: AgentState, tool_names: list[str]) -> bool:
+    """Whether the model still has to choose a tool, now that text from outside was read.
+
+    Judged from the plan, the user's own words and the calls made so far. In doubt it says
+    yes: the model that has tools is then asked once more, and says when nothing is left.
+    """
+    steps = steps_for_the_model(state)
+    planned = [name for name in tool_names if any(_names(step, name) for step in steps)]
+    last = state.tool_results[-1] if state.tool_results else None
+    if last and not last.success and (last.tool_name in planned or not planned):
+        return True  # a call that nobody planned may fail
+    calls = [call for m in state.messages for call in m.tool_calls or []]
+    if last and last.outside and last.tool_name == "doc_search" and not calls[-1].arguments.get("path"):
+        return True  # a search of everything finds something in any case, perhaps the wrong file
+    done = [result.tool_name for result in state.tool_results if result.success]
+    if any(sum(_names(step, name) for step in steps) > done.count(name) for name in tool_names):
+        return True
+    words = instruction_text(state.own_words)
+    if _SEVERAL.search(words):
+        return True
+    arguments = json.dumps([call.arguments for call in calls], ensure_ascii=False, default=str)
+    used = arguments.lower().replace("\\\\", "/")
+    # A file to update is read first. One that is only written needn't be.
+    save = file_to_save(state)
+    written = _plain(save.path) if save and not save.update else ""
+    named = {_plain(name) for name in _TARGET.findall(words)}
+    return any(name not in used for name in named - {written})
+
+
+def _names(step: str, tool: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(tool)}\b", step, re.IGNORECASE))
+
+
+def _plain(name: str) -> str:
+    return name.lower().replace("\\", "/").strip("./:")
