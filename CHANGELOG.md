@@ -14,6 +14,11 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   model labels them. No command uses it yet. How it works and what was measured is in
   `docs/design/reader.md`.
 
+### Fixed
+
+- A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and
+  the time grew with the cube of the length. This was there since 1.2.2.
+
 ## [2.0.0a2] - 2026-12-24
 
 The first version that reads mail. `quietpost sync` reads a mailbox from its server and

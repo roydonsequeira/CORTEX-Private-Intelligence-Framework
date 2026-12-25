@@ -336,6 +336,9 @@ def self_statements(message: str) -> list[str]:
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
         sentence = _REMEMBER_PREFIX.sub("", sentence.strip())
         sentence = _DATA_START.split(sentence, maxsplit=1)[0]
+        # One space at a time: on a run of n spaces, _CLAUSE_BREAK takes n³ steps, and 800
+        # of them held the server for 8 seconds.
+        sentence = " ".join(sentence.split())
         for clause in _CLAUSE_BREAK.split(sentence):
             clause = clause.strip(" \t,;-–—")
             if (
