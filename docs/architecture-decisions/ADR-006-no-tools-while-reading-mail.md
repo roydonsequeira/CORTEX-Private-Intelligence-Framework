@@ -1,6 +1,7 @@
 # ADR-006: A Model Reading Email Gets No Tools
 
-Status: accepted, recorded 26 Nov 2026. Not built yet; see [the design note](../design/inbox.md).
+Status: accepted, recorded 26 Nov 2026. The Reader is built ([its design note](../design/reader.md));
+the check where model calls are made, and Ask, aren't yet ([the inbox design](../design/inbox.md)).
 
 ## Context
 

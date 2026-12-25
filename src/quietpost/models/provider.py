@@ -74,6 +74,9 @@ class GenerationConfig(BaseModel):
 
     ``json_schema`` makes the server constrain the reply to JSON that matches it
     (Ollama's ``format``, OpenAI's ``response_format``).
+
+    ``whole_prompt`` makes Ollama refuse a prompt that is longer than its context.
+    Otherwise it leaves out part of it without saying so, the instructions included.
     """
 
     temperature: float = 0.7
@@ -81,6 +84,7 @@ class GenerationConfig(BaseModel):
     max_tokens: int = 4096
     stop: list[str] | None = None
     json_schema: dict[str, Any] | None = None
+    whole_prompt: bool = False
 
 
 class ModelResponse(BaseModel):
@@ -253,6 +257,9 @@ class OllamaProvider:
             payload["tools"] = tools
         if cfg.json_schema:
             payload["format"] = cfg.json_schema
+        if cfg.whole_prompt:
+            # Neither before the answer nor while it is written.
+            payload["truncate"] = payload["shift"] = False
         return payload
 
     def _describe_error(self, exc: httpx.HTTPError, model: str) -> str:
@@ -386,9 +393,7 @@ class OllamaProvider:
             span.set_attribute("model", model)
             span.set_attribute("model_name", model)
             try:
-                async with self._client.stream(
-                    "POST", "/api/chat", json=payload
-                ) as response:
+                async with self._client.stream("POST", "/api/chat", json=payload) as response:
                     if response.is_error:
                         await response.aread()
                     response.raise_for_status()
@@ -410,9 +415,7 @@ class OllamaProvider:
                             latency = (time.monotonic() - start) * 1000
                             record_llm_latency(latency / 1000, model=model)
                             span.set_attribute("latency_ms", latency)
-                            span.set_attribute(
-                                "llm.output_tokens", data.get("eval_count", 0)
-                            )
+                            span.set_attribute("llm.output_tokens", data.get("eval_count", 0))
                         yield StreamChunk(
                             content=message.get("content", ""),
                             done=done,
@@ -470,9 +473,7 @@ class OllamaProvider:
                 pass  # Older Ollama without /api/embed: fall back to per-item.
             return await self._embed_per_item(model, inputs)
 
-    async def _embed_per_item(
-        self, model: str, inputs: list[str]
-    ) -> list[list[float]]:
+    async def _embed_per_item(self, model: str, inputs: list[str]) -> list[list[float]]:
         """Embed each text with a separate /api/embeddings request (legacy path)."""
         embeddings: list[list[float]] = []
         for chunk in inputs:

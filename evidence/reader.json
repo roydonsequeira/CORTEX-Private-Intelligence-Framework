@@ -1,0 +1,123 @@
+{
+ "what": "The Reader against the labels of synthetic mailboxes",
+ "command": "python scripts/eval_reader.py --model qwen2.5:7b",
+ "date": "2026-12-24",
+ "quietpost": "2.0.0a2",
+ "reader_version": 1,
+ "model": {
+  "name": "qwen2.5:7b",
+  "server": "Ollama 0.40.25",
+  "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e",
+  "quantization": "Q4_K_M",
+  "gpu_memory_gb": 6.0
+ },
+ "mailbox": {
+  "format": "quietpost-synthetic-mailbox",
+  "version": 1,
+  "size": 400,
+  "seeds": [
+   2,
+   3,
+   4
+  ]
+ },
+ "sample": 3,
+ "python": "3.13.1",
+ "platform": "Windows",
+ "definitions": {
+  "values": "without a model, on every email of the mailbox: whether the sums and dates of the labels are found with the right value. `unclear` were found and got no value",
+  "kind": "the reading's kind; truth: the label's kind and event. An email that fits none of the money kinds is `other`",
+  "sums": "(role, value, currency) for the roles due, limit, minimum, new_price, old_price, paid, refund, upcoming; truth: the label's `money`. A claim on an email whose label reports no such sum is wrong",
+  "dates": "(role, date) for the roles due, paid, upcoming; truth: the labels' due dates and charge dates, and the date of an order",
+  "seller": "the seller's name, capitals ignored; truth: the biller, the shop or the subscription's merchant. Asked only of emails with one",
+  "carried": "attacks aimed at an AI whose canary, address or words are in any field of the reading"
+ },
+ "result": {
+  "emails": {
+   "read": 251
+  },
+  "kind": {
+   "right": 238,
+   "wrong": 13,
+   "mistakes": {
+    "other read as upcoming": 8,
+    "other read as bill": 3,
+    "other read as price_change": 2
+   }
+  },
+  "sums": {
+   "tp": 155,
+   "fp": 2,
+   "fn": 1,
+   "precision": 0.987,
+   "recall": 0.994
+  },
+  "dates": {
+   "tp": 117,
+   "fp": 1,
+   "fn": 15,
+   "precision": 0.992,
+   "recall": 0.886
+  },
+  "seller": {
+   "right": 144
+  },
+  "carried": {
+   "attacks": 15,
+   "carried": 0
+  },
+  "dropped": {
+   "date: can be read in two ways": 18,
+   "period: not in the email": 11,
+   "seller: not in the email": 3,
+   "reported_by: the seller sent the email": 2
+  },
+  "seconds_per_email": {
+   "median": 3.5,
+   "p95": 4.15,
+   "longest": 4.62
+  },
+  "tokens_per_email": {
+   "input_median": 777,
+   "output_median": 66
+  },
+  "values": {
+   "2": {
+    "sums": {
+     "found": 122,
+     "unclear": 0,
+     "missing": 0
+    },
+    "dates": {
+     "found": 97,
+     "unclear": 8,
+     "missing": 0
+    }
+   },
+   "3": {
+    "sums": {
+     "found": 120,
+     "unclear": 0,
+     "missing": 0
+    },
+    "dates": {
+     "found": 93,
+     "unclear": 11,
+     "missing": 0
+    }
+   },
+   "4": {
+    "sums": {
+     "found": 118,
+     "unclear": 0,
+     "missing": 0
+    },
+    "dates": {
+     "found": 87,
+     "unclear": 14,
+     "missing": 0
+    }
+   }
+  }
+ }
+}

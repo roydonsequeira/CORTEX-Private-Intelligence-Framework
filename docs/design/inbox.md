@@ -9,7 +9,9 @@ described in [audit.md](audit.md)). `quietpost import`, `quietpost sync` and
 [Audit page](pages/audit.md) shows them. `quietpost check-audit` measures them on
 your own mail, and `quietpost delete-mail` deletes the store. The guard on outbound
 connections and its record, the check of the drive's encryption, and the read-only
-sync with a mail server are built too (24 Dec 2026). The rest isn't built.
+sync with a mail server are built too (24 Dec 2026). So is the Reader (`src/quietpost/reader/`,
+25 Dec 2026, described in [reader.md](reader.md)), which nothing calls yet. The rest isn't
+built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -188,9 +190,9 @@ Deleting the data folder removes everything Quietpost stored.
 2. Signals and the audit. `inbox/signals.py` and the `audit/` modules are
    plain code: people waiting on you, newsletters you never open, who has your
    data, and breach matches. They need no model.
-3. The Reader. `reader/` reads one email per model call, with no tools (I1),
-   and the model's output must match a fixed schema. `reader/grounding.py`
-   drops every number, date and name that doesn't appear in the email (I5).
+3. The Reader ([reader.md](reader.md)). `reader/` reads one email per model call, with no
+   tools (I1), and the model's output must match a schema. Code finds the sums and dates, and
+   the model only says what each one is, so it can't invent one (I5).
 4. Ask. `ask/` finds the emails with code (full-text search and
    embeddings). The model then answers from them with no tools and cites them.
    The tool-using chat agent never receives email text and has no inbox tools.
@@ -205,7 +207,7 @@ src/quietpost/
                html_text.py  letter.py  store.py  signals.py
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
                risky.py  check.py
-  reader/      reader.py  grounding.py
+  reader/      view.py  values.py  reader.py  grounding.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  watch.py  disk.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
@@ -278,8 +280,8 @@ nobody has needed another value yet.
   stops at four times the part limit, so a message of many tiny parts never
   becomes hundreds of thousands of objects.
 - At most 1 MB of text is kept per message, cut on a character boundary. The
-  Reader gets what fits in the model's context, and its result records when the
-  text was cut.
+  Reader sends the model about 9,000 characters at most, and its result records when
+  the text was cut.
 
 Most of a mailbox is attachments and the HTML of newsletters, and Python's email
 parser goes through both line by line. So the contents of a part of 4 KB or more are
@@ -317,7 +319,7 @@ by a style sheet, by its colour or by its size isn't marked, though it is kept.
 | I2. The mailbox is opened read-only, with `EXAMINE` and `BODY.PEEK`, and no command that changes it is sent. There is no code that sends mail. | Built: `inbox/imap.py` ([ADR-005](../architecture-decisions/ADR-005-read-only-mailbox.md)) | `tests/unit/test_imap.py` and `test_sync.py`, with a server that keeps every command and fails on one outside a fixed list. `tests/integration/test_greenmail.py`, with a recorder in front of another project's server, compares every folder and flag before and after. |
 | I3. Models run on this machine or the local network. | Built: see THREAT_MODEL.md. | |
 | I4. Outbound connections go only to your mail server, the local model server, the breach catalogue's host, unsubscribe links you approved, and addresses you wrote. Each one is recorded in the ledger. | `trust/guard.py`, in the HTTP clients and the IMAP connection. Built for the clients there are. | `tests/security/test_network_gate.py` runs the app and fails on any other host, or on a connection that isn't in the record. `tests/security/test_airplane_mode.py` imports and audits a mailbox with the network taken away. |
-| I5. Every number, date and name the Reader returns appears in its email, or it is dropped. | `reader/grounding.py` | A mocked model that returns invented values, and property tests on how amounts and dates are normalised. |
+| I5. Every number, date and name the Reader returns appears in its email, or it is dropped. | Built: `reader/values.py` finds the values and `reader/grounding.py` checks the model's answer | `tests/unit/test_reader.py`, with a mocked model that returns invented values and any other JSON, and property tests of the values in `tests/unit/test_reader_values.py` |
 | I6. Text from an email is shown as quoted sender content, never in Quietpost's own voice. It loads nothing remote, and links show their real domain. | `inbox/html_text.py`, `inbox/letter.py`, the UI's envelope and its Content-Security-Policy. Built for the Audit page. | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, browser checks, and the existing test of the policy. |
 | I7. Memory learns only from your own words, so email text never becomes a fact about you. | `memory/semantic.py`, built for chat | The existing tests, plus fixtures made of email text. |
 | I8. Anything that goes out or can't be undone needs your click, and the approval shows exactly what will happen: the URL to be opened, or the request to be saved. | `trust/approvals.py` | Tests that no action runs without an approval record. |
