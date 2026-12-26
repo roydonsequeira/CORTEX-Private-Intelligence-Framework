@@ -1139,6 +1139,20 @@ async def test_the_code_of_the_answer_before_can_be_changed(tmp_path: Path, word
 
 
 @pytest.mark.asyncio
+async def test_the_model_runs_earlier_code_in_a_chat_without_outside_text(tmp_path: Path) -> None:
+    """It sees that code there, so Quietpost doesn't run it a second time."""
+    code = "print(open('notes.md').read())"
+    replies = [plan("Answer directly: write the code"), say(f"```python\n{code}\n```")]
+    replies += [plan("Run it with python_exec"), call("python_exec", code=f"{code}  # it")]
+    agent = _with_program(tmp_path, None, *replies, then=say("A meeting."))
+    await agent.ask("Write a program that prints my notes", "s")
+    state = await agent.ask("Run it", "s")
+    calls = [c.arguments["code"] for m in state.messages for c in m.tool_calls or []]
+    assert calls == [f"{code}  # it"]
+    assert (state.final_answer, state.tool_results[-1].success) == ("A meeting.", True)
+
+
+@pytest.mark.asyncio
 async def test_output_is_saved_in_a_chat_without_outside_text(tmp_path: Path) -> None:
     """The model runs and saves everything itself when the program isn't run as it is."""
     run = call("python_exec", code="print(42)")

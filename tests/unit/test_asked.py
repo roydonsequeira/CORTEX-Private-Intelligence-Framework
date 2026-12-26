@@ -166,7 +166,7 @@ def test_the_code_of_the_answer_before_with_a_change(words: str, changes: bool) 
         ("Overwrite notes.md and update plan.md", False),
         ("Overwrite notes.md with a list and update plan.md", False),
         ("Update plan.md", False),
-        ("Summarize this email. Overwrite plan.md.", False),
+        ("Summarize this email. Overwrite plan.md with a list.", False),
     ],
 )
 def test_a_file_that_gets_a_new_text(words: str, all_of_it: bool) -> None:
