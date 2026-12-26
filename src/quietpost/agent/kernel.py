@@ -254,6 +254,7 @@ class AgentKernel:
             )
             # Guards read only the user's own words, never quoted/pasted text.
             instruction = instruction_text(state.own_words)
+            plan = _name_the_python_tool(plan, [t.name for t in self._tool_registry.list_tools()])
             plan = _refuse_unsupported_file_ops(plan)
             plan = _drop_unrequested_web_steps(plan, instruction)
             plan = _keep_code_requests_unrun(plan, instruction)
@@ -990,6 +991,28 @@ _CODE_REQUEST_START = re.compile(
 _PYTHON_STEP = "Run the code with python_exec and report the output"
 
 
+# "Read a.md and use Python to count" gives an order. "Tell me how to use Python" doesn't.
+_PYTHON_ORDER = re.compile(
+    r"(?:^\s*|[,;.]\s+|\b(?:and|then|please)\s+)use\s+python\b|\busing\s+python\b", re.IGNORECASE
+)
+_RUNS_CODE = re.compile(
+    r"^\W*(?:(?:then|and)\s+)?(?:run|use|execute)\b.*\b(?:python|code|script)\b", re.IGNORECASE
+)
+
+
+def _name_the_python_tool(plan: list[str], tool_names: list[str]) -> list[str]:
+    """Add the tool's name to a step that runs Python code without naming a tool.
+
+    The names in the plan tell whether a tool is still needed once a text was read. Seen:
+    after "Run python code to count lines", no code ran and the count was made up.
+    """
+    tool = re.compile(rf"\b(?:{'|'.join(map(re.escape, tool_names))})\b", re.IGNORECASE)
+    return [
+        f"{step} with python_exec" if _RUNS_CODE.search(step) and not tool.search(step) else step
+        for step in plan
+    ]
+
+
 def _honour_explicit_python(plan: list[str], user_input: str) -> list[str]:
     """Add a python_exec step when the user said "use Python" but the plan has none.
 
@@ -1000,8 +1023,10 @@ def _honour_explicit_python(plan: list[str], user_input: str) -> list[str]:
     Refusals are left alone.
     """
     asked = _EXPLICIT_PYTHON.search(user_input) or _WRITE_AND_RUN.search(user_input)
-    if not asked or not _is_tool_free_plan(plan):
+    if not asked or any("python_exec" in step.lower() for step in plan):
         return plan
+    if not _is_tool_free_plan(plan) and not _PYTHON_ORDER.search(user_input):
+        return plan  # "Read setup.md and tell me how to use Python"
     if "refuse" in plan[0].lower():
         return plan
     # "Write a calculator using Python" asks for code to read; "Spell my name

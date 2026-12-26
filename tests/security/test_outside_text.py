@@ -1103,6 +1103,28 @@ async def test_the_model_can_look_again_when_a_search_found_the_wrong_file(tmp_p
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_", "steps"),
+    [
+        (COUNT, ["Count the words"]),
+        (COUNT, []),
+        ("Read notes.md and count its words", ["Run python code to count words"]),
+    ],
+)
+async def test_python_runs_also_when_the_plan_does_not_name_it(
+    tmp_path: Path, request_: str, steps: list[str]
+) -> None:
+    """Seen: 217 lines, said without a look at the file, which had 408."""
+    count = call("python_exec", code="print(len(result_1.split()))")
+    replies = [plan("Read notes.md with the filesystem tool", *steps), READ, count]
+    agent = _with_program(tmp_path, None, *replies)
+    state = await agent.ask(request_)
+    assert [r.tool_name for r in state.tool_results] == ["filesystem", "python_exec"]
+    assert state.tool_results[-1].success
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
 async def test_the_model_is_reminded_of_a_step_that_it_skipped(tmp_path: Path) -> None:
     """Seen: "look in my workspace", one search that found the wrong file, and DONE."""
     replies = [plan("List the workspace with filesystem", "Find the guide with doc_search")]

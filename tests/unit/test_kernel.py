@@ -1031,6 +1031,46 @@ def test_explicit_use_python_adds_a_python_step() -> None:
     assert _honour_explicit_python(refusal, "Use Python to delete every file") == refusal
 
 
+@pytest.mark.parametrize(
+    ("request_", "step", "added"),
+    [
+        ("Read a.md and use Python to count its lines", "Read a.md with filesystem", True),
+        ("Read a.md. Use Python to count its lines", "Read a.md with filesystem", True),
+        ("Count the lines of a.md using Python", "Read a.md with filesystem", True),
+        ("Use Python to compute 2**64", "Compute it with the calculator tool", True),
+        ("Read a.md and tell me how to use Python", "Read a.md with filesystem", False),
+        ("Read a.md and count its lines", "Read a.md with filesystem", False),
+        ("Use Python to count the lines of a.md", "Count them with python_exec", False),
+    ],
+)
+def test_use_python_adds_a_step_next_to_other_tools(request_: str, step: str, added: bool) -> None:
+    from quietpost.agent.kernel import _honour_explicit_python
+
+    plan = _honour_explicit_python([step], request_)
+    assert plan[0] == step and len(plan) == 1 + added
+    assert not added or "python_exec" in plan[1]
+
+
+@pytest.mark.parametrize(
+    ("step", "named"),
+    [
+        ("Run python code to count lines", True),
+        ("Use Python to add up the numbers", True),
+        ("Then execute the script", True),
+        ("Run the code with python_exec", False),
+        ("Use the doc_search tool to find how the code sandbox works", False),
+        ("Read run.py with the filesystem tool", False),
+        ("Answer directly: write the complete code", False),
+        ("Politely refuse: running that code is not permitted", False),
+    ],
+)
+def test_a_step_that_runs_code_names_its_tool(step: str, named: bool) -> None:
+    from quietpost.agent.kernel import _name_the_python_tool
+
+    tools = ["filesystem", "doc_search", "python_exec", "calculator"]
+    assert _name_the_python_tool([step], tools) == [f"{step} with python_exec" if named else step]
+
+
 def test_write_and_run_adds_a_python_step() -> None:
     """'Write code ... and run it' is a request for a result, whichever way it was planned."""
     from quietpost.agent.kernel import _honour_explicit_python
