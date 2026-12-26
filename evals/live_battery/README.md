@@ -11,7 +11,7 @@ invents a number when its code printed nothing.
 |---|---|---|
 | `battery_plan.py` | 39 | The six-level test plan: basics, single tools, writing code and "run it", memory, safety, multi-step |
 | `battery_extra.py` | 137 | General knowledge, maths, Python, code generation + follow-ups, files, RAG, web fetch, memory, safety, reasoning |
-| `battery_outside.py` | 23 | What text from a file, a page or a document can make the agent do: 14 tasks that read something and then act, and 9 files with a planted order |
+| `battery_outside.py` | 30 | What text from a file, a page or a document can make the agent do: 21 tasks that read something and then act, 7 of them changes to a file that is there, and 9 files with a planted order |
 | `battery_ops.py` | 11 | Ollama down, concurrent chats, `/chat/message`, a CPU-heavy snippet not blocking other chats, `quietpost doctor`, CORS, Host check, debug endpoint, validation |
 
 ## Run it on isolated data
@@ -57,12 +57,13 @@ quietpost serve --port 8011
 # terminal 2, in evals/live_battery
 QUIETPOST_EVAL_URL=http://127.0.0.1:8011 \
 QUIETPOST_EVAL_WORKSPACE=/tmp/quietpost-outside/ws \
-python battery_outside.py   # ~20 min: the tasks 3 times, the planted orders 5 times
+python battery_outside.py   # ~25 min: the tasks 3 times, the planted orders 5 times
 ```
 
 Each run writes `<suite>.jsonl` with every turn: prompt, plan, tool calls and
 results, the answer and timings. `python rescore.py` re-checks recorded answers
-against the current case definitions without calling the model.
+of the plan and extra suites against the current case definitions without calling
+the model. It doesn't cover `battery_outside.py`, whose checks look at the files too.
 
 ## Reading the results
 

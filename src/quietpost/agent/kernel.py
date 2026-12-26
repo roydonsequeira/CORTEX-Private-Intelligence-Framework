@@ -20,6 +20,7 @@ from quietpost.agent.asked import (
     steps_for_the_model,
     tools_needed,
     unread,
+    wants_a_change,
     wants_a_file,
     wants_earlier_code,
 )
@@ -42,6 +43,11 @@ from quietpost.tools.registry import ToolRegistry
 logger = structlog.get_logger(__name__)
 _tracer = get_tracer(__name__)
 
+_WRITE_THE_CHANGE = (
+    "The change that I asked for isn't written yet. Call the filesystem tool now with action "
+    "write_file, the path of the file to change, overwrite true, and {content} as the content. "
+    "Make one such call for each file to change."
+)
 # Recent dialogue shown to the planner so follow-up questions plan in context.
 _PLANNER_HISTORY_MESSAGES = 4
 
@@ -279,7 +285,7 @@ class AgentKernel:
             else []
         )
         # Each recovery (skipped planned tool, promised-but-missing retry) runs once.
-        recoveries_left = {"run_code", "nudge", "retry"}
+        recoveries_left = {"run_code", "nudge", "retry", "change"}
         if (
             allow_tools
             and any(is_outside(m) for m in state.messages)
@@ -370,7 +376,13 @@ class AgentKernel:
                 if persist:
                     await self._store_step_tools(sid, state, results_before)
                 continue
-            if state.status == "failed" or (state.status == "complete" and not state.provisional):
+            if state.status == "failed":
+                break
+            if state.status == "complete" and not state.provisional:
+                if allow_tools and "change" in recoveries_left and _is_change_missing(state):
+                    recoveries_left.discard("change")
+                    await self._recover_planned_tool(state, "filesystem", "change", event_queue)
+                    continue
                 break
             if state.provisional and "nudge" in recoveries_left and _is_file_missing(state):
                 recoveries_left.discard("nudge")
@@ -380,6 +392,15 @@ class AgentKernel:
                 text_was_read
                 and (state.repeated_calls > 1 or not tools_needed(state, tool_names))
             ):
+                if (
+                    "change" in recoveries_left
+                    and not file_to_save(state)
+                    and _is_change_missing(state)
+                ):
+                    # More than one file is named, so the model has to say which to write.
+                    recoveries_left.discard("change")
+                    await self._recover_planned_tool(state, "filesystem", "change", event_queue)
+                    continue
                 # The model that has tools is done, and it wasn't shown the text that was read.
                 # From here on the text is in view and no call offers a tool.
                 if state.provisional:
@@ -412,6 +433,9 @@ class AgentKernel:
 
         if state.status != "complete":
             await self._finalize_incomplete(state, event_queue, capability)
+        if _is_change_missing(state):
+            # Seen: "I have updated it to 10 December", with nothing written.
+            state.notices.append("No file was changed.")
 
         if state.status == "complete":
             await self._record_pattern(state.user_input, state, sid)
@@ -429,7 +453,7 @@ class AgentKernel:
         ``run_code``: the model wrote the Python instead of running it ("use
         Python to simulate..." answered with a code block), so that code is run in
         the sandbox on its behalf. ``nudge``: it is told, as the latest message, to
-        call the tool.
+        call the tool. ``change``: the same for a file that it was to change.
         """
         answer = state.final_answer or ""
         await self._discard_answer(state, event_queue)
@@ -446,16 +470,13 @@ class AgentKernel:
             )
             return
         logger.info("planned_tool_nudge", session_id=state.session_id, tool=tool)
-        state.messages.append(
-            Message(
-                role="user",
-                content=(
-                    f"Use the {tool} tool now to do what I asked. Do not answer until "
-                    "you have its result."
-                ),
-                origin=Origin.QUIETPOST,
-            )
-        )
+        order = f"Use the {tool} tool now to do what I asked. Do not answer until you have its result."
+        if recovery == "change":
+            # Once a text was read, a call that sees it writes the content. Before that, what the
+            # model puts there is what gets saved.
+            read = any(is_outside(m) for m in state.messages)
+            order = _WRITE_THE_CHANGE.format(content="TEXT" if read else "the whole new text")
+        state.messages.append(Message(role="user", content=order, origin=Origin.QUIETPOST))
 
     async def _run_and_save(
         self,
@@ -953,6 +974,19 @@ def _outcome_of_write(state: AgentState, path: str) -> bool | None:
 def _is_file_missing(state: AgentState) -> bool:
     """Whether the user asked for a new file, left the name to the model, and got none."""
     return wants_a_file(state) and not _writes(state)
+
+
+def _is_change_missing(state: AgentState) -> bool:
+    """Whether the user asked to change a file and no call has written one.
+
+    A notice says already why a file wasn't changed.
+    """
+    save = file_to_save(state)
+    return (
+        (save.update if save else wants_a_change(state))
+        and not state.notices
+        and not any(_outcome_of_write(state, str(w.get("path", ""))) for w in _writes(state))
+    )
 
 
 def _is_done_by_code(tool: str, state: AgentState) -> bool:

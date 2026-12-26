@@ -12,13 +12,16 @@ import asyncio
 import builtins
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
 import structlog
 
 from quietpost.agent.asked import (
+    asks_for_a_change,
+    file_to_save,
     is_program_to_run,
+    needs_the_old,
     replaces_all_of,
     same_file,
     waits_for_the_output,
@@ -434,6 +437,43 @@ class Executor:
         # Not the last message: when the model ran the same code before, that is only a note.
         return worked(state.tool_history[signature])
 
+    async def _read_before_change(
+        self,
+        state: "AgentState",
+        tool_registry: ToolRegistry,
+        router: ModelRouter,
+        calls: list[tuple[str, dict[str, Any], str | None]],
+        event_queue: asyncio.Queue[dict[str, Any]] | None,
+        capability: ModelCapability,
+    ) -> None:
+        """Read the files that these calls would change without having seen them.
+
+        Seen: "append a line to plan.txt" wrote that line over the whole file. Once a text was
+        read, a call that sees it writes the file (see _text_for_file).
+        """
+        for tool_name, kwargs, parse_error in calls:
+            path = kwargs.get("path")
+            if (
+                parse_error is None
+                and is_write(tool_name, kwargs)
+                and not _is_unrequested_write(tool_name, kwargs, state.own_words)
+                and not _is_unrequested_overwrite(tool_name, kwargs, state.own_words)
+                and not any(
+                    infer_action(other) == "read_file" and same_file(other.get("path"), str(path))
+                    for _, other, _ in calls
+                )
+                and await self._why_text_is_lost(tool_registry, kwargs, state) == "unread"
+            ):
+                await self.run_tool_for_model(
+                    state,
+                    tool_registry,
+                    router,
+                    "filesystem",
+                    {"action": "read_file", "path": path},
+                    event_queue,
+                    capability,
+                )
+
     async def record_failure(
         self,
         state: "AgentState",
@@ -563,7 +603,13 @@ class Executor:
                 executed=_MAX_TOOL_CALLS_PER_STEP,
                 session_id=state.session_id,
             )
-        parsed = [_parse_tool_call(tc) for tc in raw_tool_calls[:_MAX_TOOL_CALLS_PER_STEP]]
+        parsed = [
+            (name, _with_the_users_say(name, args, state), error)
+            for name, args, error in map(_parse_tool_call, raw_tool_calls[:_MAX_TOOL_CALLS_PER_STEP])
+        ]
+        await self._read_before_change(
+            state, tool_registry, router, parsed, event_queue, capability
+        )
         state.messages.append(
             Message(
                 role="assistant",
@@ -594,11 +640,9 @@ class Executor:
                 and is_write(tool_name, kwargs)
                 and waits_for_the_output(state, str(kwargs.get("path", "")))
             )
-            loses_text = (
-                is_write(tool_name, kwargs)
-                and not (parse_error or unrequested_write or too_early)
-                and await self._would_lose_text(tool_registry, kwargs, state)
-            )
+            loses_text = ""
+            if is_write(tool_name, kwargs) and not (parse_error or unrequested_write or too_early):
+                loses_text = await self._why_text_is_lost(tool_registry, kwargs, state)
             written: str | None = None
             if (
                 is_write(tool_name, kwargs)
@@ -643,6 +687,11 @@ class Executor:
                     "the program hasn't run. It is run and its output saved for you. Go on with "
                     "the other steps, or reply DONE.",
                 )
+            elif loses_text == "unread":
+                reason = f"{kwargs.get('path')} wasn't changed: it couldn't be read first."
+                if reason not in state.notices:
+                    state.notices.append(reason)
+                result = _failed(tool_name, reason)
             elif loses_text:
                 reason = (
                     f"{kwargs.get('path')} wasn't changed: it is longer than the "
@@ -726,26 +775,36 @@ class Executor:
         state.status = "executing"
         return state
 
-    async def _would_lose_text(
+    async def _why_text_is_lost(
         self, tool_registry: ToolRegistry, kwargs: dict[str, Any], state: "AgentState"
-    ) -> bool:
-        """Whether a write would replace a file that the user only wants changed, and that a
-        model can't have seen whole: the new text would leave out what it wasn't shown."""
+    ) -> Literal["", "unread", "too long"]:
+        """Whether a write would replace a file that the user only wants changed, and that its
+        writer hasn't seen whole: the new text would leave out what it wasn't shown.
+
+        Seen: "append a line to plan.txt" wrote that line over the whole file.
+        """
         path = str(kwargs.get("path", ""))
         if kwargs.get("overwrite") not in (True, "true", "True"):
-            return False
+            return ""
         words = without_names(request_text(state.own_words))
-        if replaces_all_of(state, path) or not _EDIT_INTENT.search(words):
-            return False  # "overwrite it with ..." needs nothing of the old text
+        if replaces_all_of(state, path) or not (
+            _EDIT_INTENT.search(words) or needs_the_old(state, path)
+        ):
+            return ""  # "overwrite it with ..." needs nothing of the old text
         there = await self._execute_with_retry(
             "filesystem", tool_registry, {}, action="file_exists", path=path
         )
         if there.output != "true":
-            return False
+            return ""
+        if not has_read(state, path) and not (
+            # Whoever writes this program is shown its old text (see _text_for_file).
+            is_program_to_run(state, path) and any(is_outside(m) for m in state.messages)
+        ):
+            return "unread"
         file = await self._execute_with_retry(
             "filesystem", tool_registry, {}, action="read_file", path=path
         )
-        return not file.success or len(file.output) > _MAX_TOOL_CONTEXT_CHARS
+        return "" if file.success and len(file.output) <= _MAX_TOOL_CONTEXT_CHARS else "too long"
 
     async def _execute_with_retry(
         self,
@@ -832,16 +891,38 @@ def is_write(tool_name: str, kwargs: dict[str, Any]) -> bool:
     return tool_name == "filesystem" and infer_action(kwargs) == "write_file"
 
 
+def has_read(state: "AgentState", path: str) -> bool:
+    """Whether a call of this run has read the file."""
+    for at, message in enumerate(state.messages):
+        for call, result in zip(message.tool_calls or [], state.messages[at + 1 :], strict=False):
+            arguments = _repaired_args(call.name, call.arguments)
+            if (
+                call.name == "filesystem"
+                and infer_action(arguments) == "read_file"
+                and same_file(arguments.get("path"), path)
+                and worked(result)
+            ):
+                return True
+    return False
+
+
+def _with_the_users_say(
+    tool_name: str, kwargs: dict[str, Any], state: "AgentState"
+) -> dict[str, Any]:
+    """The call with overwrite=true if the user ordered a change of this very file.
+
+    Seen: "append a line to plan.txt" written with overwrite=false, and refused because the
+    file was there already.
+    """
+    save = file_to_save(state)
+    if save and save.update and is_write(tool_name, kwargs) and same_file(kwargs.get("path"), save.path):
+        return {**kwargs, "overwrite": True}
+    return kwargs
+
+
 def _is_unrequested_write(tool_name: str, kwargs: dict[str, Any], user_input: str) -> bool:
     """True for a filesystem write the user never asked for (no file intent)."""
     return is_write(tool_name, kwargs) and not _FILE_INTENT.search(request_text(user_input))
-
-
-_OVERWRITE_INTENT = re.compile(
-    r"\b(overwrite|overwriting|replace|replacing|update|updating|change|edit|modify|"
-    r"rewrite|append)\b",
-    re.IGNORECASE,
-)
 
 
 _EDIT_INTENT = re.compile(
@@ -887,7 +968,7 @@ def _is_unrequested_overwrite(tool_name: str, kwargs: dict[str, Any], user_input
     return (
         is_write(tool_name, kwargs)
         and kwargs.get("overwrite") in (True, "true", "True")
-        and not _OVERWRITE_INTENT.search(without_names(request_text(user_input)))
+        and not asks_for_a_change(user_input)
     )
 
 

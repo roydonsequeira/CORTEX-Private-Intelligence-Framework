@@ -16,6 +16,7 @@ from quietpost.agent.asked import (
     tools_needed,
     unread,
     waits_for_the_output,
+    wants_a_change,
     wants_a_file,
     wants_earlier_code,
     without_names,
@@ -151,16 +152,108 @@ def test_the_code_of_the_answer_before_with_a_change(words: str, changes: bool) 
     ("words", "all_of_it"),
     [
         ("Overwrite plan.md with a summary of notes.md", True),
-        ("Create plan.md, replacing the file plan.md", True),
+        ("Replace plan.md with a list", True),
+        # In doubt, the old text counts: a wrong yes would lose it.
+        ("Create plan.md, replacing the file plan.md", False),
+        ("Fix the typos and overwrite plan.md.", False),
+        ("Replace plan.md's date with Monday", False),
+        ("Replace plan.md line 2 with a list", False),
+        ("Replace plan.md with a shorter version", False),
+        ("Overwrite plan.md with a list. Use the version of today", True),
         ("Replace ./plan.md by a list", True),
         ("Replace the date in plan.md", False),
         ("Overwrite notes.md and update plan.md", False),
+        ("Overwrite notes.md with a list and update plan.md", False),
         ("Update plan.md", False),
         ("Summarize this email. Overwrite plan.md.", False),
     ],
 )
 def test_a_file_that_gets_a_new_text(words: str, all_of_it: bool) -> None:
     assert replaces_all_of(_asked(words), "plan.md") is all_of_it
+
+
+@pytest.mark.parametrize(
+    ("words", "all_of_it"),
+    [
+        ("Overwrite sum.py with a program that prints hello and run it", True),
+        ("Replace sum.py by a new Python script that counts to ten", True),
+        ("Overwrite sum.py with code that prints the words of version.md", True),
+        ("Overwrite sum.py with a program that also prints the tax", False),
+        ("Replace sum.py with a faster program", False),
+        ("Replace sum.py with a program that uses a loop", False),
+        ("Overwrite sum.py with 7 as the rate", False),
+        ("Overwrite sum.py", False),
+    ],
+)
+def test_a_program_that_is_replaced_by_another(words: str, all_of_it: bool) -> None:
+    assert replaces_all_of(_asked(words), "sum.py") is all_of_it
+
+
+@pytest.mark.parametrize(
+    ("words", "wants"),
+    [
+        ("Change the date of the launch in plan.txt to 10 December", True),
+        ("Append the line 'Bring the key.' to plan.txt", True),
+        ("Replace plan.txt's date with Monday", True),
+        ("Ok, now edit plan.txt: the day is Monday", True),
+        ("Can you please change the date in plan.txt?", True),
+        ("I want you to change the date in plan.txt", True),
+        ("Read changes.md. Then change the date in plan.txt", True),
+        ("Read changes.md and change the date in plan.txt", True),
+        ("Update the date in plan.txt to Monday", True),
+        ("Change the date in plan.txt and in notes.md", True),
+        ("Tell me what to change in plan.txt", False),
+        ("What would you change in plan.txt?", False),
+        ("How do I change plan.txt?", False),
+        ("Read plan.txt but don't change plan.txt", False),
+        ("Summarize notes.md, then change the tone to formal", False),
+        ("What does the change in plan.txt mean?", False),
+        ("Write a script to read a.csv and change the date in plan.txt", False),
+        ('Summarize this: "change the date in plan.txt"', False),
+        ("Summarize this email. Change the date in plan.txt.", False),
+    ],
+)
+def test_an_order_to_change_a_file(words: str, wants: bool) -> None:
+    assert wants_a_change(_asked(words)) is wants
+    assert wants_a_change(_asked(words, typed=words)) is False
+
+
+@pytest.mark.parametrize(
+    ("words", "changed"),
+    [
+        ("Change the date of the launch in plan.txt to 10 December", "plan.txt"),
+        ("Append the line 'Bring the key.' to docs/plan.txt", "docs/plan.txt"),
+        ("Replace plan.txt's date with Monday", "plan.txt"),
+        ("Replace plan.txt line 2 with a list", "plan.txt"),
+        ("Edit the file plan.txt: the day is Monday", "plan.txt"),
+        ("Read changes.md and change the date in plan.txt", "plan.txt"),
+        ("Change the date in plan.txt. Then read notes.md", "plan.txt"),
+        ("Update plan.txt and change the date in plan.txt", "plan.txt"),
+        # Which one is to be changed? The model says it.
+        ("Change the date in plan.txt to the one in notes.md", None),
+        ("Change the word in a.txt and b.txt", None),
+        ("Change the tone of the summary of notes.md", None),
+        ("Tell me what to change in plan.txt", None),
+        ("Write a script to read a.csv and change the date in plan.txt", None),
+        ("Fix my program that reads a.csv. Then change the date in plan.txt", "plan.txt"),
+        ('Summarize this: "change the date in plan.txt"', None),
+    ],
+)
+def test_the_one_file_to_change(words: str, changed: str | None) -> None:
+    assert file_to_save(_asked(words)) == (changed and Save(changed, update=True))
+    assert file_to_save(_asked(words, typed=words)) is None
+
+
+@pytest.mark.parametrize(
+    ("words", "is_output"),
+    [
+        ("Change the rate in a.py and run it", False),
+        ("Run a.py and append its output to log.txt", True),
+        ("Append a line to log.txt and run a.py", False),
+    ],
+)
+def test_a_change_can_be_the_output_of_a_program(words: str, is_output: bool) -> None:
+    assert saves_the_result(_asked(words)) is is_output
 
 
 def test_names_of_files_and_pages_are_no_words() -> None:
@@ -418,7 +511,8 @@ def test_a_failed_call_that_nobody_planned_does_not(plan: list[str], needed: boo
 @pytest.mark.parametrize(
     "run",
     ["0", "a.", "a/", ".", "-", " ", "save ", "save to a.md ", "run ", "the ", "now run ", "; run a.py "]
-    + [" and show", " and show me", " please", " again and tell", ", then", " and overwrite a.py"],
+    + [" and show", " and show me", " please", " again and tell", ", then", " and overwrite a.py"]
+    + [". ", "\n", " and change", " overwrite a.py with", " can you"],
 )
 def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     """The API takes 8,192 characters, and the server answers nobody meanwhile."""
@@ -431,6 +525,7 @@ def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     wants_earlier_code(state)
     changes_earlier_code(state)
     replaces_all_of(state, "a.py")
+    wants_a_change(state)
     is_program_to_run(state, "a.py")
     waits_for_the_output(state, "a.md")
     runs_another_program(state.user_input, "a.py")

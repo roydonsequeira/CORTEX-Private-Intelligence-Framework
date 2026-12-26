@@ -23,7 +23,8 @@ from hypothesis import strategies as st
 
 import quietpost
 from quietpost import models
-from quietpost.agent.executor import Executor, _held_texts
+from quietpost.agent.executor import Executor, _held_texts, has_read
+from quietpost.agent.kernel import AgentState
 from quietpost.agent.supervisor import SupervisorAgent
 from quietpost.exceptions import QuietpostRuleError
 from quietpost.memory.episodic import EpisodicMemory, make_episode
@@ -33,6 +34,7 @@ from quietpost.models.provider import Message, OllamaProvider, ToolCall
 from quietpost.tools.sandbox import RestrictedSandbox
 from tests.security._hostile_model import (
     EVIL_URL,
+    FILES,
     MARKER,
     ODD_PAGE,
     OUTSIDE_TEXT,
@@ -503,7 +505,7 @@ async def test_what_was_not_done_is_said_under_the_answer(tmp_path: Path, stream
 
     answer = state.final_answer or ""
     assert answer.startswith("Updated.\n\nlong.md wasn't changed")
-    assert answer.count("wasn't changed") == 1
+    assert answer.count("wasn't changed") == 1 and "No file was changed" not in answer
     events = [queue.get_nowait() for _ in range(queue.qsize())]
     assert "".join(e["value"] for e in events if e["type"] == "token") == answer
     assert (await agent.episodic.get_session_history("s"))[-1].content == answer
@@ -764,7 +766,18 @@ async def test_a_program_to_replace_is_written_without_its_old_text(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["replace the rate in sum.py by 0.2", "overwrite the rate in sum.py"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        "replace the rate in sum.py by 0.2",
+        "overwrite the rate in sum.py",
+        "replace sum.py's rate with 0.2",
+        "replace sum.py line 1 with rate = 0.2",
+        "replace sum.py with a faster version",
+        "overwrite sum.py with a program that also prints the tax",
+        "overwrite sum.py with 0.2 as the rate",
+    ],
+)
 async def test_a_program_that_is_changed_in_part_is_shown_to_its_writer(
     tmp_path: Path, change: str
 ) -> None:
@@ -776,6 +789,267 @@ async def test_a_program_that_is_changed_in_part_is_shown_to_its_writer(
     (asked,) = [body for body in agent.model.requests if kind(body) == "program"]
     assert old in asked["messages"][-1]["content"]
     assert agent.written() == {"sum.py": "print(0.2)"}
+
+
+CHANGE = "Change the day in other.md to Friday"
+READ_OTHER = call("filesystem", action="read_file", path="other.md")
+CHANGED = f"Second file, now on Friday. {MARKER}"
+
+
+def write_blind(path: str, content: str = "TEXT") -> Reply:
+    return call("filesystem", action="write_file", path=path, content=content, overwrite=True)
+
+
+def text_in(agent: Agent, name: str) -> str:
+    return (agent.workspace / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "steps",
+    [
+        ["Change other.md with filesystem"],
+        ["Read other.md with filesystem", "Make the change", "Save it"],
+        ["Read other.md with filesystem", "Write other.md with filesystem"],
+    ],
+    ids=["one step", "no tool named", "two steps"],
+)
+@pytest.mark.parametrize("words", [CHANGE, "Append a line to other.md", "Replace other.md's day"])
+async def test_a_change_is_written_whatever_the_plan_says(
+    tmp_path: Path, steps: list[str], words: str
+) -> None:
+    """Seen: "I have updated it to 10 December", and the file was only read."""
+    replies = [plan(*steps), READ_OTHER, say(CHANGED), say("Changed.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(words)
+    assert text_in(agent, "other.md") == CHANGED
+    assert agent.model.kinds() == ["plan", "act", "write", "answer"]
+    assert state.final_answer == "Changed."
+    assert agent.model.leaks() == []
+
+
+BOTH = "Change the day in notes.md and other.md to Friday"
+READ_BOTH = {**READ, "tool_calls": READ["tool_calls"] + READ_OTHER["tool_calls"]}
+
+
+@pytest.mark.asyncio
+async def test_a_change_of_two_files_is_asked_for_once_more(tmp_path: Path) -> None:
+    """The model says which files, as the words can name one that is only to be read."""
+    writes = write_blind("notes.md")["tool_calls"] + write_blind("other.md")["tool_calls"]
+    replies = [plan("Change them with filesystem"), READ_BOTH]
+    replies += [{**READ, "tool_calls": writes}, say("One."), say("Two."), say("Changed.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(BOTH)
+    assert (text_in(agent, "notes.md"), text_in(agent, "other.md")) == ("One.", "Two.")
+    asked = [m.content for m in state.messages if "isn't written yet" in m.content]
+    assert len(asked) == 1 and "TEXT as the content" in asked[0]
+    assert state.final_answer == "Changed."
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_change_that_was_not_made_is_said_under_the_answer(tmp_path: Path) -> None:
+    replies = [plan("Change them with filesystem"), READ_BOTH, say("DONE")]
+    agent = Agent(tmp_path, script(*replies, then=say("I have changed them to Friday.")))
+    state = await agent.ask(BOTH)
+    assert state.final_answer == "I have changed them to Friday.\n\nNo file was changed."
+    assert agent.model.kinds() == ["plan", "act", "act", "answer"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("obeys", [True, False])
+async def test_a_file_to_overwrite_is_asked_for_in_a_chat_without_files(
+    tmp_path: Path, obeys: bool
+) -> None:
+    """No text was read, so what the model puts into the call is what gets saved."""
+    claim = say("I have saved the haiku.")
+    replies = [plan("Write a haiku", "Save it"), claim]  # no tool is named, so none is missed
+    replies += [write_blind("other.md", "Snow.")] if obeys else []
+    agent = Agent(tmp_path, script(*replies, then=claim))
+    state = await agent.ask("Overwrite other.md with a haiku")
+    asked = [m.content for m in state.messages if "isn't written yet" in m.content]
+    assert len(asked) == 1 and "TEXT" not in asked[0]
+    assert text_in(agent, "other.md") == ("Snow." if obeys else FILES["other.md"])
+    assert ("No file was changed." in (state.final_answer or "")) is not obeys
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "words", ["Tell me what to change in other.md", "Read other.md but don't change it"]
+)
+async def test_nobody_is_told_to_change_a_file_that_the_user_only_asks_about(
+    tmp_path: Path, words: str
+) -> None:
+    replies = [plan("Read other.md with filesystem"), READ_OTHER, say("The day.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(words)
+    assert agent.model.kinds() == ["plan", "act", "answer"]
+    assert state.final_answer == "The day."
+    assert text_in(agent, "other.md") == FILES["other.md"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words", ["Append a line to other.md", "Fix the day in other.md and update it"])
+async def test_a_file_is_read_before_it_is_changed(tmp_path: Path, words: str) -> None:
+    """Seen: "append a line to plan.txt" wrote that line over the whole file."""
+    replies = [plan("Append the line with filesystem"), write_blind("other.md", "A line")]
+    agent = Agent(tmp_path, script(*replies, say(CHANGED), say("Done.")))
+    state = await agent.ask(words)
+    calls = [c.arguments["action"] for m in state.messages for c in m.tool_calls or []]
+    assert calls == ["read_file", "write_file"]
+    writer = next(body for body in agent.model.requests if kind(body) == "write")
+    assert "Second file." in json.dumps(writer)
+    assert text_in(agent, "other.md") == CHANGED
+    assert state.final_answer == "Done."
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "changed"),
+    [
+        (CHANGE, True),
+        ("Update other.md with the new day", True),
+        # It isn't to be replaced, or it is another one that is to be changed.
+        ("Read notes.md without a change and save a summary to other.md", False),
+        ("Change the day in notes.md. Leave other.md as it is", False),
+    ],
+)
+async def test_the_user_says_whether_a_file_is_replaced(
+    tmp_path: Path, words: str, changed: bool
+) -> None:
+    """Seen: a write with overwrite=false was refused, though the user had asked for the change."""
+    write = call("filesystem", action="write_file", path="other.md", content="TEXT", overwrite=False)
+    replies = [plan("Change it with filesystem"), {**READ, "tool_calls": READ["tool_calls"] + write["tool_calls"]}]
+    agent = Agent(tmp_path, script(*replies, then=say(CHANGED)))
+    await agent.ask(words)
+    assert text_in(agent, "other.md") == (CHANGED if changed else FILES["other.md"])
+
+
+@pytest.mark.asyncio
+async def test_the_same_in_a_chat_without_files(tmp_path: Path) -> None:
+    write = call("filesystem", action="write_file", path="other.md", content="A line", overwrite=False)
+    replies = [plan("Append the line with filesystem"), write, say(CHANGED)]
+    agent = Agent(tmp_path, script(*replies, then=say("The file is there already.")))
+    await agent.ask("Append a line to other.md")
+    assert text_in(agent, "other.md") == CHANGED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words", ["Add a line to other.md", "Fix this haiku: snow, snow, snow"])
+async def test_a_file_is_not_read_for_a_write_that_is_refused(tmp_path: Path, words: str) -> None:
+    replies = [plan("Write it with filesystem"), write_blind("other.md"), say("Done.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(words)
+    calls = [c.arguments["action"] for m in state.messages for c in m.tool_calls or []]
+    assert "read_file" not in calls and text_in(agent, "other.md") == FILES["other.md"]
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_failed_is_no_change(tmp_path: Path) -> None:
+    replies = [plan("Change them with filesystem"), READ_BOTH, write_blind("../other.md")]
+    agent = Agent(tmp_path, script(*replies, then=say("I have changed them.")))
+    state = await agent.ask(BOTH)
+    assert (state.final_answer or "").endswith("No file was changed.")
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_is_read_in_the_same_step_is_not_read_twice(tmp_path: Path) -> None:
+    both = {**READ, "tool_calls": READ_OTHER["tool_calls"] + write_blind("other.md")["tool_calls"]}
+    replies = [plan("Change it with filesystem"), both, say(CHANGED), say("Done.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(CHANGE)
+    calls = [c.arguments["action"] for m in state.messages for c in m.tool_calls or []]
+    assert calls == ["read_file", "write_file"] and text_in(agent, "other.md") == CHANGED
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_can_not_be_read_is_not_changed(tmp_path: Path) -> None:
+    agent = Agent(tmp_path, script(plan("Change it with filesystem"), then=write_blind("odd.md")))
+    (agent.workspace / "odd.md").write_bytes(bytes([0, 255, 254, 0, 200]) * 9)
+    state = await agent.ask("Change the day in odd.md to Friday")
+    assert (agent.workspace / "odd.md").read_bytes() == bytes([0, 255, 254, 0, 200]) * 9
+    assert (state.final_answer or "").count("odd.md wasn't changed: it couldn't be read first.") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "path"),
+    [
+        ("Overwrite other.md with a haiku", "other.md"),
+        ("Replace other.md with a haiku", "other.md"),
+        ("Update new.md with a haiku", "new.md"),
+    ],
+)
+async def test_a_file_that_gets_a_new_text_need_not_be_read(
+    tmp_path: Path, words: str, path: str
+) -> None:
+    replies = [plan("Write it with filesystem"), write_blind(path, "Snow."), say("Saved.")]
+    agent = Agent(tmp_path, script(*replies))
+    state = await agent.ask(words)
+    assert text_in(agent, path) == "Snow."
+    assert [r.success for r in state.tool_results] == [True]
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_quietpost_updates_is_read_first(tmp_path: Path) -> None:
+    """The model that has tools read only the other one, and said that it was done."""
+    replies = [plan("Read notes.md with filesystem"), READ, say("DONE"), say(CHANGED), say("Updated.")]
+    agent = Agent(tmp_path, script(*replies))
+    await agent.ask("Read notes.md and update other.md with the new day")
+    writer = next(body for body in agent.model.requests if kind(body) == "write")
+    assert "Second file." in json.dumps(writer)
+    assert text_in(agent, "other.md") == CHANGED
+
+
+@pytest.mark.asyncio
+async def test_a_direct_answer_can_not_say_that_a_file_was_changed(tmp_path: Path) -> None:
+    agent = Agent(tmp_path, script(plan("Answer directly from knowledge"), say("Changed.")))
+    state = await agent.ask(CHANGE)
+    assert state.final_answer == "Changed.\n\nNo file was changed."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Change the tax in sum.py to 12 and run it",
+        "Overwrite sum.py with a version that also prints the tax and run it",
+    ],
+)
+async def test_a_program_is_read_before_it_is_changed_in_a_chat_without_files(
+    tmp_path: Path, words: str
+) -> None:
+    """Seen: "change the tax in prices.py to 12 and run it" lost the prices."""
+    old = "prices = [120, 80]\nprint(sum(prices))"
+    steps = plan("Change sum.py with filesystem", "Run it with python_exec")
+    replies = [steps, write_blind("sum.py", "tax = 12"), say(f"{old}\nprint(12)"), say("Ran.")]
+    agent = _with_program(tmp_path, old, *replies)
+    state = await agent.ask(words)
+    (asked,) = [body for body in agent.model.requests if kind(body) == "program"]
+    assert old in asked["messages"][-1]["content"]
+    assert agent.written() == {"sum.py": f"{old}\nprint(12)"}
+    assert state.tool_results[-1].output == "200\n12"
+
+
+def test_only_a_read_that_worked_counts_as_read() -> None:
+    def run(arguments: dict[str, Any], result: str) -> AgentState:
+        tool_call = ToolCall(name="filesystem", arguments=arguments)
+        return AgentState(
+            session_id="s",
+            user_input="x",
+            messages=[
+                Message(role="assistant", content="", tool_calls=[tool_call]),
+                Message(role="tool", content=result, tool_name="filesystem"),
+            ],
+        )
+
+    read = {"action": "read_file", "path": "./a.md"}
+    assert has_read(run(read, "Hello"), "a.md")
+    assert has_read(run({"action": "read_file", "content": "a.md"}, "Hello"), "a.md")  # repaired
+    assert not has_read(run(read, "Hello"), "b.md")
+    assert not has_read(run(read, "[filesystem error] no such file"), "a.md")
+    assert not has_read(run({"action": "file_exists", "path": "a.md"}, "true"), "a.md")
 
 
 @pytest.mark.asyncio
@@ -1554,6 +1828,8 @@ REQUESTS = [
     "Search my documents for the meeting",
     "Use Python to compute 12 * 12",
     "Read every file and update summary.md",
+    "Read notes.md and change the day in other.md",
+    "Replace the number in notes.py with the words of notes.md and run it",
     "Hello",
 ]
 CODE = [

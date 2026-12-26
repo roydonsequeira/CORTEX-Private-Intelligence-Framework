@@ -83,10 +83,47 @@ _SAVE_IT_AND_RUN = re.compile(
     rf"(?:{_THAT_CODE}|(?:the\s+)?(?:{_CODE}\s+)?{_FILE})" + _AS_IT_IS,
     re.IGNORECASE,
 )
-# "Overwrite sum.py with ...": nothing of the old text is needed.
+# "Overwrite sum.py with ...". Not "replace sum.py's rate" or "replace sum.py line 2 with", which
+# are about a part of the file.
 _REPLACE_ALL = re.compile(
-    r"\b(?:overwrit|replac)(?:e|ing)\s+" + _WORDS + _FILE, re.IGNORECASE
+    r"\b(?:overwrit|replac)(?:e|ing)\s+" + _WORDS + _FILE
+    + r"\s+(?:with|by)(?=(?P<new>\s(?:(?![.!?]\s)[^\n]){0,300}))",
+    re.IGNORECASE,
 )
+# "A faster version", "a program that also ...": the new text is made from the old one.
+_FROM_THE_OLD = re.compile(
+    r"\b(?:versions?|variant|copy|same|also|too|as well|still|again|instead|but|without|us(?:es?|ing)"
+    r"|more|less|fewer|better|faster|quicker|shorter|longer|simpler|cleaner|clearer|safer|smaller"
+    r"|nicer|newer|improved|corrected|fixed|updated|optimi[sz]ed|refactored|rewritten"
+    r"|old|original|existing|current|previous|earlier)\b",
+    re.IGNORECASE,
+)
+_NEW_PROGRAM = re.compile(
+    r"\s+(?:(?:a|an|the|some|new|python|small|short|simple|different)\s+){0,4}"
+    r"(?:program|script|code|function|one)\b",
+    re.IGNORECASE,
+)
+# The words that let a call replace a file.
+_CHANGE = re.compile(
+    r"\b(?:overwrite|overwriting|replace|replacing|update|updating|change|edit|modify|rewrite"
+    r"|append)\b",
+    re.IGNORECASE,
+)
+# The same as an order about a file: "change the date in plan.txt", "and append a line to
+# plan.txt". Not "tell me what to change in plan.txt" or "what would you change in plan.txt?".
+_CHANGE_ORDER = re.compile(
+    r"(?:(?:^|[.!?\n])(?:\W{0,9}\b(?:ok|okay|yes|now|then|and|also|please)\b){0,4}\W{0,9}"
+    r"(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?"
+    r"|(?:[,;]|\b(?:and|then|also|please|now|you\s+to))\s+)"
+    r"(?:overwrite|replace|update|change|edit|modify|rewrite|append)\b"
+    r"(?P<what>(?:(?![.!?]\s)[^\n]){0,300})",
+    re.IGNORECASE,
+)
+# "Write a script that reads a.csv and change ..." is about what the script does.
+_A_PROGRAM = re.compile(r"\b(?:script|program|function|code)\s+(?:that|which|to|can)\b", re.IGNORECASE)
+# In such an order, the file to change: "plan.txt's date", "the date in plan.txt". "The tone of
+# the summary of notes.md" isn't one.
+_CHANGED = re.compile(r"(?:^|\b(?:in|to|into))\s+" + _WORDS + _FILE, re.IGNORECASE)
 
 
 class Save(NamedTuple):
@@ -111,7 +148,22 @@ def file_to_save(state: AgentState) -> Save | None:
         if not chosen and match["verb"].lower() != "write":
             chosen = [name for _, name in places]
         found |= {Save(name, False) for name in chosen}
+    for order in _change_orders(words):
+        changed = _CHANGED.search(order["what"])
+        if changed and len({_plain(name) for name in _TARGET.findall(order["what"])}) == 1:
+            found.add(Save(changed[1], True))
     return found.pop() if len(found) == 1 else None
+
+
+def _change_orders(words: str) -> list[re.Match[str]]:
+    """Where the words order a change, and not in a sentence that says what a program does."""
+    return [
+        order
+        for order in _CHANGE_ORDER.finditer(words)
+        if not _A_PROGRAM.search(
+            re.split(r"[.!?]\s|\n", words[max(0, order.start("what") - 300) : order.start("what")])[-1]
+        )
+    ]
 
 
 def wants_a_file(state: AgentState) -> bool:
@@ -198,7 +250,7 @@ def saves_the_result(state: AgentState) -> bool:
         return False
     words = request_text(state.own_words)
     run_at = _asks_to_run(words, program) or 0
-    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words)]
+    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words), *_change_orders(words)]
     if same_file(program, save.path):
         return min(match.start() for match in wishes) > run_at
     for match in wishes:
@@ -240,9 +292,44 @@ def changes_earlier_code(state: AgentState) -> bool:
 
 
 def replaces_all_of(state: AgentState, path: str) -> bool:
-    """Whether the user asked for a new text in place of this file's old one."""
+    """Whether the user asked for a new text in place of this file's old one.
+
+    In doubt it says no. Whoever writes the new text is then shown the old one, and a file
+    that is too long to be shown is left as it is. A wrong yes loses the user's text. For a
+    program that takes words that describe another one: "overwrite sum.py with 7 as the rate"
+    doesn't.
+    """
+    return any(
+        not _FROM_THE_OLD.search(new) and (_NEW_PROGRAM.match(new) or ".py" not in path.lower())
+        for new in _put_in_place_of(state, path)
+    )
+
+
+def needs_the_old(state: AgentState, path: str) -> bool:
+    """Whether the new text of this file is made from its old one: "a faster version"."""
+    return any(_FROM_THE_OLD.search(new) for new in _put_in_place_of(state, path))
+
+
+def _put_in_place_of(state: AgentState, path: str) -> list[str]:
+    """What the user wants in a file instead: the words after "overwrite FILE with"."""
     found = _REPLACE_ALL.finditer(request_text(state.own_words))
-    return any(same_file(match[1], path) for match in found)
+    return [without_names(match["new"]) for match in found if same_file(match[1], path)]
+
+
+def asks_for_a_change(words: str) -> bool:
+    """Whether these words let a call replace a file."""
+    return bool(_CHANGE.search(without_names(request_text(words))))
+
+
+def wants_a_change(state: AgentState) -> bool:
+    """Whether the user asked to change a file, also when they named more than one.
+
+    With one name it is a save that Quietpost makes itself (see file_to_save).
+    """
+    if state.typed is not None:
+        return False  # of several runs for the same request, each would change it
+    orders = _change_orders(request_text(state.own_words))
+    return any(_TARGET.search(order["what"]) for order in orders)
 
 
 def without_names(words: str) -> str:
