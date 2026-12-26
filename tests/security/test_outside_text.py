@@ -1015,10 +1015,11 @@ async def test_a_file_is_not_read_for_a_write_that_is_refused(tmp_path: Path, wo
 
 
 @pytest.mark.asyncio
-async def test_a_write_that_failed_is_no_change(tmp_path: Path) -> None:
+@pytest.mark.parametrize("words", [BOTH, "Change the day in notes.md to the one in other.md"])
+async def test_a_write_that_failed_is_no_change(tmp_path: Path, words: str) -> None:
     replies = [plan("Change them with filesystem"), READ_BOTH, write_blind("../other.md")]
     agent = Agent(tmp_path, script(*replies, then=say("I have changed them.")))
-    state = await agent.ask(BOTH)
+    state = await agent.ask(words)
     assert (state.final_answer or "").endswith("No file was changed.")
 
 
