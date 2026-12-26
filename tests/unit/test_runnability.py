@@ -77,6 +77,19 @@ def test_a_long_program_is_judged_by_all_of_it() -> None:
     assert "waits for you to type" in (cannot_run_reply("run it", [answer]) or "")
 
 
+@pytest.mark.parametrize("clipped", [False, True])
+@pytest.mark.parametrize(
+    ("request_", "explained"),
+    [("Run other.py", False), ("Run it", True), ("Save it as other.py and run it", True)],
+)
+def test_another_program_is_not_judged_by_the_last_answer(
+    request_: str, explained: bool, clipped: bool
+) -> None:
+    program = "```python\n" + "x = 1\n" * 400 + "name = input()\n```"
+    answer = Message(role="assistant", content=program[:1500] if clipped else program, whole=program)
+    assert (cannot_run_reply(request_, [answer]) is not None) is explained
+
+
 def test_run_request_without_earlier_code_goes_to_the_model() -> None:
     assert cannot_run_reply("run it", _history("Sure, what should I run?")) is None
 

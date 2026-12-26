@@ -73,6 +73,10 @@ class AgentState(BaseModel):
     # Code from the answer before, when the user said "run it" and that answer draws on text
     # from outside: the model that has tools isn't shown it.
     earlier_code: str = Field(default="", exclude=True)
+    # (path, text) of the files that this run saved.
+    saved: list[tuple[str, str]] = Field(default_factory=list, exclude=True)
+    # The program that the user named was started.
+    program_ran: bool = Field(default=False, exclude=True)
     repeated_calls: int = Field(default=0, exclude=True)
     stalled: bool = Field(default=False, exclude=True)
     # The planner saw procedural-memory hints for this run.
@@ -455,7 +459,8 @@ class AgentKernel:
         the file should say.
         """
         run, save = file_to_run(state), file_to_save(state)
-        if run and save and same_file(run, save.path):
+        is_output = saves_the_result(state)
+        if run and save and same_file(run, save.path) and not is_output:
             # "Create report.py ... and run it": the program has to be there first. If it
             # couldn't be written, a file of that name is another program.
             if await self._save(state, save, event_queue, capability):
@@ -467,7 +472,7 @@ class AgentKernel:
             ran = await self._executor.run_file(
                 state, self._tool_registry, self._router, run, event_queue, capability
             )
-            if save and not ran and saves_the_result(state):
+            if save and is_output and not ran:
                 await self._executor.leave_unsaved(state, save.path, run, event_queue)
                 return
         elif state.earlier_code:
@@ -482,7 +487,7 @@ class AgentKernel:
                 Origin.OUTSIDE,
             )
         if save:
-            await self._save(state, save, event_queue, capability)
+            await self._save(state, save, event_queue, capability, is_output)
 
     async def _save(
         self,
@@ -490,10 +495,15 @@ class AgentKernel:
         save: Save,
         event_queue: asyncio.Queue[dict[str, Any]] | None,
         capability: ModelCapability,
+        is_output: bool = False,
     ) -> bool:
-        """Write the file that the user named, unless the model has. Returns whether it's there."""
+        """Write the file that the user named, unless the model has. Returns whether it's there.
+
+        ``is_output``: it is to say what the program printed. The model can only have tried to
+        save that before the program ran.
+        """
         outcome = _outcome_of_write(state, save.path)
-        if outcome is not None:
+        if outcome is not None and not is_output:
             return outcome
         await self._executor.run_tool_for_model(
             state,

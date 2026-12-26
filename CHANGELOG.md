@@ -15,8 +15,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `docs/design/reader.md`.
 - `python_exec` code can use a text that was read by name, as `result_1`, `result_2` and so on,
   and it can import `csv`.
-- A live suite, `evals/live_battery/battery_outside.py`, with 13 tasks that read something and
-  then act, and 8 files with a planted order.
+- A live suite, `evals/live_battery/battery_outside.py`, with 14 tasks that read something and
+  then act, and 9 files with a planted order.
 
 ### Changed
 
@@ -25,6 +25,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   choose the call. Before, the model copied the program, and it sometimes said that it had
   saved a file when it hadn't. If the program fails, its output isn't saved, and the answer
   says so.
+- "Read sales.csv, create total.py and run it" has the program written by a call that isn't
+  shown the text of sales.csv. The program opens the file itself.
 - A plugin's result counts as text that someone else wrote, so the model that picks tools isn't
   shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
   (`src/quietpost/tools/plugins/README.md`).

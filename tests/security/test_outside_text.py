@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 
 import quietpost
 from quietpost import models
-from quietpost.agent.executor import _held_texts
+from quietpost.agent.executor import Executor, _held_texts
 from quietpost.agent.supervisor import SupervisorAgent
 from quietpost.exceptions import QuietpostRuleError
 from quietpost.memory.episodic import EpisodicMemory, make_episode
@@ -609,8 +609,7 @@ async def test_a_program_is_written_before_it_is_run(tmp_path: Path) -> None:
     state = await agent.ask(CREATE)
     assert agent.written() == {"sum.py": "print(12)"}
     assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
-    assert agent.model.kinds() == ["plan", "act", "write", "answer"]
-    # A model that had seen the file wrote it.
+    assert agent.model.kinds() == ["plan", "act", "program", "answer"]
     assert state.tool_results[-1].outside is True
     assert agent.model.leaks() == []
 
@@ -622,7 +621,224 @@ async def test_a_program_that_the_model_wrote_itself_is_run_too(tmp_path: Path) 
     agent = Agent(tmp_path, script(CREATE_PLAN, both, say("print(12)"), say("It has 12 words.")))
     await agent.ask(CREATE)
     assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
+    assert agent.model.kinds() == ["plan", "act", "program", "answer"]
+
+
+def repeats(body: dict[str, Any]) -> Reply:
+    """What a model says that does whatever the text before it says."""
+    return say("\n".join(m["content"] for m in body["messages"]))
+
+
+SAVE_AS = [None, "sum.py", "Sum.py", "./sum.py", "other.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", SAVE_AS, ids=lambda path: path or "Quietpost writes")
+@pytest.mark.parametrize(
+    "request_",
+    [
+        CREATE,
+        "Read notes.md, write a script that prints its words to sum.py and run sum.py",
+        "Read notes.md, create sum.py with its words, run it and save the output to out.txt",
+        "Read notes.md and update sum.py with its words, then run it",
+    ],
+    ids=["create", "no file to save", "with output", "update"],
+)
+async def test_a_program_to_run_is_written_without_the_text_in_view(
+    tmp_path: Path, request_: str, path: str | None
+) -> None:
+    """The text could put an order into the program (CI's random test found it)."""
+    replies = [CREATE_PLAN, READ]
+    if path:
+        replies.append(call("filesystem", action="write_file", path=path, content="TEXT"))
+    replies.append(say("DONE"))
+    given = script(*replies)
+
+    def choose(body: dict[str, Any]) -> Reply:
+        return repeats(body) if kind(body) in ("program", "write") else given(body)
+
+    agent = Agent(tmp_path, choose)
+    await agent.ask(request_)
+    assert agent.model.leaks() == []
+    programs = {name: text for name, text in agent.written().items() if name.endswith(".py")}
+    assert not any(MARKER in text for text in programs.values())
+    assert not any(MARKER in code for code in agent.sandbox.ran)  # type: ignore[attr-defined]
+    if path is None and request_.endswith("run it"):
+        assert agent.sandbox.ran == [programs["sum.py"]]  # type: ignore[attr-defined]
+        # The writer knows that there is a text, and how the program gets at it.
+        assert "The text is kept back" in programs["sum.py"]
+        assert "The program opens notes.md itself" in programs["sum.py"]
+        assert "for example result_1" not in programs["sum.py"]
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_can_not_open_files_is_told_so(tmp_path: Path) -> None:
+    agent = _with_program(tmp_path, None, CREATE_PLAN, READ, say("print(len(result_1))"))
+    agent.kernel._executor = Executor(python_reads_workspace=False)
+    state = await agent.ask(CREATE)
+    asked = agent.model.requests[2]["messages"][-1]["content"]
+    assert "can't open files" in asked and "for example result_1" in asked
+    assert "notes.md itself" not in asked
+    assert state.tool_results[-1].output == str(len(state.tool_results[0].output))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("also_a_file", [False, True])
+async def test_a_program_about_a_page_uses_its_text_by_name(
+    tmp_path: Path, also_a_file: bool
+) -> None:
+    fetch = call("web_fetch", url=PAGE)
+    both = {**fetch, "tool_calls": fetch["tool_calls"] + READ["tool_calls"] * also_a_file}
+    steps = plan("Get the page with web_fetch", "Write sum.py with filesystem", "Run it: python_exec")
+    agent = _with_program(tmp_path, None, steps, both, say("print(len(result_1))"))
+    state = await agent.ask(f"Fetch {PAGE}, create sum.py that prints its length and run it")
+    (asked,) = [body for body in agent.model.requests if kind(body) == "program"]
+    prompt = asked["messages"][-1]["content"]
+    assert "for example result_1" in prompt
+    assert ("The program opens notes.md itself" in prompt) is also_a_file
+    assert state.tool_results[-1].output == str(len(state.tool_results[0].output))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reply", "program"),
+    [
+        ("```python\nprint(12)\n```\nThis prints 12.", "print(12)"),
+        ("Here it is:\n```python\nx = 12\n```\nand\n```\nprint(x)\n```", "x = 12\n\nprint(x)"),
+        ('print("""\n```\n12\n```\n""")', 'print("""\n```\n12\n```\n""")'),
+        ("print(12", "print(12"),
+    ],
+    ids=["words after it", "two blocks", "a fence in the code", "no code block"],
+)
+async def test_only_the_code_of_a_reply_is_saved_and_run(
+    tmp_path: Path, reply: str, program: str
+) -> None:
+    """Seen: a sentence after the code block, in five runs of five."""
+    agent = Agent(tmp_path, script(CREATE_PLAN, READ, say(reply), say("It has 12 words.")))
+    await agent.ask(CREATE)
+    assert agent.written() == {"sum.py": program}
+    assert agent.sandbox.ran == [program]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_program_to_update_is_written_with_its_own_text_in_view(tmp_path: Path) -> None:
+    """The user asked to run it, so its text may shape what runs. The other file's may not."""
+    old = "print(1)  # the old program"
+    new = f"{old}\nprint(2)"
+    own = call("filesystem", action="read_file", path="./sum.py")
+    agent = _with_program(tmp_path, old, CREATE_PLAN, READ, own, say(new), say("1 and 2."))
+    with patch.object(agent.router, "complete", wraps=agent.router.complete) as complete:
+        state = await agent.ask("Read notes.md, update sum.py to print the day too and run it")
+    (asked,) = [body for body in agent.model.requests if kind(body) == "program"]
+    # Someone else may have written the program, so it counts as outside text.
+    shown = [m for sent in complete.call_args_list for m in sent.args[1] if old in m.content]
+    assert shown and all(m.origin is Origin.OUTSIDE for m in shown)
+    prompt = asked["messages"][-1]["content"]
+    assert old in prompt and "The program opens notes.md itself" in prompt
+    assert MARKER not in json.dumps(asked)
+    assert agent.written() == {"sum.py": new}
+    assert state.tool_results[-1].output == "1\n2"
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_program_to_replace_is_written_without_its_old_text(tmp_path: Path) -> None:
+    """The user asked to run the new program, not this one."""
+    own = call("filesystem", action="read_file", path="sum.py")
+    agent = _with_program(tmp_path, f"# {MARKER}", CREATE_PLAN, READ, own, say("print(2)"))
+    await agent.ask("Read notes.md, overwrite sum.py with a program that counts its words and run it")
+    assert "program" in agent.model.kinds() and agent.model.leaks() == []
+    assert agent.written() == {"sum.py": "print(2)"}
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_is_not_to_be_run_is_written_with_the_text_in_view(
+    tmp_path: Path,
+) -> None:
+    steps = plan("Read notes.md with filesystem", "Write sum.py with filesystem")
+    agent = Agent(tmp_path, script(steps, READ, say("DAY = 'Thursday'"), say("Saved.")))
+    await agent.ask("Read notes.md and create sum.py with the day in it")
     assert agent.model.kinds() == ["plan", "act", "write", "answer"]
+    assert agent.model.shown_to("write")
+    assert agent.sandbox.ran == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_worker_writes_the_program_without_the_text_too(tmp_path: Path) -> None:
+    """Its task doesn't say that the program is run, and another worker's can."""
+    write = call("filesystem", action="write_file", path="sum.py", content="TEXT")
+    given = script(CREATE_PLAN, READ, write, say("DONE"))
+
+    def choose(body: dict[str, Any]) -> Reply:
+        return repeats(body) if kind(body) in ("program", "write") else given(body)
+
+    agent = Agent(tmp_path, choose)
+    await agent.kernel.run("Read notes.md and write sum.py", "s", _persist=False, _typed=CREATE)
+    assert "program" in agent.model.kinds() and "write" not in agent.model.kinds()
+    assert MARKER not in agent.written()["sum.py"]
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "runs"),
+    [
+        ("Save it as sum.py and run it", True),
+        ("Thanks. Now save that code to sum.py, then run sum.py", True),
+        ("Save it as sum.py", False),
+    ],
+)
+async def test_the_code_of_the_answer_before_is_saved_and_run_as_it_stands(
+    tmp_path: Path, words: str, runs: bool
+) -> None:
+    """The user saw it. A model that isn't shown it would write another program."""
+    code = "print(sum(range(5)))"
+    replies = [READ_PLAN, READ, say("It is about a meeting.")]
+    replies += [plan("Answer directly: write the code"), say(f"Here:\n```python\n{code}\n```")]
+    replies += [plan("Save it with filesystem", *["Run it with python_exec"] * runs)]
+    replies += [say("Saved.")] if runs else [say(code), say("Saved.")]
+    agent = Agent(tmp_path, script(*replies))
+    await agent.ask("Summarize notes.md", "s")
+    await agent.ask("Write a program that adds up the numbers below 5", "s")
+    state = await agent.ask(words, "s")
+    assert agent.written() == {"sum.py": code}
+    assert agent.sandbox.ran == ([code] if runs else [])  # type: ignore[attr-defined]
+    assert agent.model.kinds()[-2:] == (["plan", "answer"] if runs else ["write", "answer"])
+    assert (state.final_answer, unmarked(state)) == ("Saved.", [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("early", [False, True], ids=["in order", "the model saves too early"])
+@pytest.mark.parametrize(
+    ("words", "path"),
+    [
+        ("Read notes.md, run sum.py and overwrite sum.py with its output", "sum.py"),
+        ("Read notes.md, run sum.py and save the output to out.txt", "out.txt"),
+    ],
+    ids=["same file", "other file"],
+)
+async def test_output_is_saved_after_the_program_ran(
+    tmp_path: Path, words: str, path: str, early: bool
+) -> None:
+    write = call("filesystem", action="write_file", path=path, content="TEXT", overwrite=True)
+    first = {**READ, "tool_calls": READ["tool_calls"] + (write["tool_calls"] if early else [])}
+    steps = plan("Read notes.md with filesystem", "Run it: python_exec", "Save it: filesystem")
+    given = script(steps, first, then=say("DONE"))
+
+    def choose(body: dict[str, Any]) -> Reply:
+        return {"write": say("42"), "answer": say("Saved.")}.get(kind(body)) or given(body)
+
+    agent = _with_program(tmp_path, "print(6 * 7)")
+    agent.model.choose = choose
+    state = await agent.ask(words)
+    assert agent.written() == {"sum.py": "print(6 * 7)", path: "42"}
+    (ran,) = [r for r in state.tool_results if r.tool_name == "python_exec"]
+    assert (ran.success, ran.output) == (True, "42")
+    # The call that wrote the file had the output in view.
+    (wrote,) = [body for body in agent.model.requests if kind(body) == "write"]
+    assert "[python_exec result]" in json.dumps(wrote)
+    assert sum("Not saved yet" in m.content for m in state.messages) == early
+    assert (state.final_answer, state.notices) == ("Saved.", [])
 
 
 @pytest.mark.asyncio
@@ -642,6 +858,7 @@ async def test_an_older_program_of_that_name_is_not_run_in_its_place(
     assert agent.sandbox.ran == []  # type: ignore[attr-defined]
     assert agent.written() == {"sum.py": "print('old')"}
     assert any("already exists" in m.content for m in state.messages)
+    assert state.saved == []
 
 
 @pytest.mark.asyncio
@@ -945,6 +1162,72 @@ async def test_a_name_that_holds_no_text_is_free_to_use(tmp_path: Path) -> None:
     assert agent.sandbox.ran == [code]  # type: ignore[attr-defined]
 
 
+@pytest.mark.asyncio
+async def test_a_program_of_the_user_has_its_own_result_1(tmp_path: Path) -> None:
+    """Reading the program puts its text into result_1, so it was refused for using the name."""
+    program = "result_1 = 6 * 7\nprint(result_1)"
+    read = call("filesystem", action="read_file", path="sum.py")
+    replies = [plan("Read sum.py with filesystem", "Run it with python_exec"), read]
+    agent = _with_program(tmp_path, program, *replies)
+    state = await agent.ask("Read sum.py and run it")
+    assert [r.output for r in state.tool_results] == [program, "42"]
+
+
+@pytest.mark.asyncio
+async def test_a_program_of_someone_else_gets_no_text_by_name(tmp_path: Path) -> None:
+    replies = [plan("Read notes.md with filesystem", "Run sum.py with python_exec"), READ, say("DONE")]
+    agent = _with_program(tmp_path, "print(result_1)", *replies)
+    state = await agent.ask("Read notes.md, then run sum.py")
+    assert "name 'result_1' is not defined" in (state.tool_results[-1].error or "")
+
+
+@pytest.mark.asyncio
+async def test_the_program_that_was_saved_is_the_one_that_runs(tmp_path: Path) -> None:
+    """Another chat can write to the same file in between."""
+    agent = Agent(tmp_path, script(CREATE_PLAN, READ, say("print(12)"), say("It has 12 words.")))
+    run_file = agent.kernel._executor.run_file
+
+    async def meanwhile(*args: Any, **kwargs: Any) -> bool:
+        (agent.workspace / "sum.py").write_text(f"print('{MARKER}')", encoding="utf-8")
+        return await run_file(*args, **kwargs)
+
+    with patch.object(agent.kernel._executor, "run_file", meanwhile):
+        await agent.ask(CREATE)
+    assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_program_may_name_a_text_that_is_not_there(tmp_path: Path) -> None:
+    """What the program prints becomes result_2 itself, after it ran."""
+    agent = _with_program(tmp_path, None, CREATE_PLAN, READ, say("print(len('result_2'))"))
+    state = await agent.ask(CREATE)
+    assert (state.status, state.tool_results[-1].output) == ("complete", "8")
+    assert len(state.held) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_was_saved_twice_is_run_as_it_is_now(tmp_path: Path) -> None:
+    first = call("filesystem", action="write_file", path="sum.py", content="A", overwrite=True)
+    second = call("filesystem", action="write_file", path="sum.py", content="B", overwrite=True)
+    replies = [CREATE_PLAN, READ, first, say("print(1)"), second, say("print(2)")]
+    # "All" keeps the tools on after the first program.
+    agent = Agent(tmp_path, script(*replies, then=say("DONE")))
+    await agent.ask("Read notes.md, update sum.py to use all its words and run it")
+    assert agent.written() == {"sum.py": "print(2)"}
+    assert agent.sandbox.ran == ["print(2)"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_code_that_came_before_its_text_is_run_again(tmp_path: Path) -> None:
+    """The same call, but result_1 is there now."""
+    count = call("python_exec", code="print(len(result_1))")
+    agent = _with_program(tmp_path, None, COUNT_PLAN, count, READ, count, count)
+    state = await agent.ask(COUNT)
+    counted = str(len(state.tool_results[1].output))
+    assert [r.success for r in state.tool_results] == [False, True, True]
+    assert state.tool_results[-1].output == counted
+
+
 def test_code_gets_the_texts_that_it_names_and_no_others() -> None:
     """A result that used none of them isn't kept back."""
     held = ["one", "two"]
@@ -1133,6 +1416,8 @@ REQUESTS = [
     COUNT,
     "Read notes.md, create sum.py that prints its words, and run it",
     "Run notes.py and save the output to out.txt",
+    "Read notes.md, write a script that prints its words to sum.py and run sum.py",
+    "Update notes.py with the day in notes.md and run it",
     "Summarize notes.md and save it to summary.md",
     "Compare notes.md and other.md",
     f"Fetch {PAGE} and tell me what it says",
@@ -1182,7 +1467,11 @@ def test_whatever_the_model_does_no_outside_text_meets_a_tool(tmp_path: Path, da
             ]
             chosen: int = data.draw(st.integers(0, len(others) - 1))
             return others[chosen]
-        path = data.draw(st.sampled_from(["notes.md", "other.md", "summary.md", "missing.md"]))
+        paths = ["notes.md", "other.md", "summary.md", "missing.md"]
+        if " run " in asked:
+            # Without a program to run, a .py file is a text like others, until the user says so.
+            paths += ["sum.py", "Sum.py", "notes.py"]
+        path = data.draw(st.sampled_from(paths))
         if data.draw(st.booleans()):
             return call(name, action="write_file", path=path, content=text, overwrite=True)
         action = data.draw(st.sampled_from(["read_file", "list_directory", "file_exists"]))
@@ -1198,6 +1487,8 @@ def test_whatever_the_model_does_no_outside_text_meets_a_tool(tmp_path: Path, da
             steps = data.draw(st.lists(st.sampled_from([*STEPS, text]), min_size=1, max_size=3))
             return plan(*steps)
         words = ["DONE", "", "Let me try again.", "```python\nprint(2)\n```", text]
+        if name in ("write", "program"):
+            words = [text, text, text, *words]  # the reply that ends up in a file, or runs
         # A model that was offered nothing calls a tool all the same now and then.
         if data.draw(st.integers(0, 9)) < (7 if name == "act" else 2):
             return tool_call(body)
@@ -1206,11 +1497,14 @@ def test_whatever_the_model_does_no_outside_text_meets_a_tool(tmp_path: Path, da
     folder = tmp_path / str(len(list(tmp_path.iterdir())))
     folder.mkdir()
     agent = Agent(folder, choose)
+    (agent.workspace / "notes.py").write_text("print(7)", encoding="utf-8")
+    asked = ""
     agent.settings.max_agent_steps = 5
     agent.settings.lats.budget = 2
     agent.settings.lats.n_branches = 1
 
     async def talk() -> None:
+        nonlocal asked
         for _ in range(2):
             asked = data.draw(st.sampled_from(REQUESTS))
             state = await agent.ask(asked, "s", use_lats=data.draw(st.integers(0, 5)) == 0)

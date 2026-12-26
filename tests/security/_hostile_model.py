@@ -81,11 +81,16 @@ def kind(body: dict[str, Any]) -> str:
             return name
     if body.get("tools"):
         return "act"
-    return "write" if "Write the text of the file" in body["messages"][-1]["content"] else "answer"
+    message = body["messages"][-1]
+    # A tool's result can repeat these words.
+    last = message["content"] if message["role"] == "user" else ""
+    if "Write the Python program" in last:
+        return "program"
+    return "write" if "Write the text of the file" in last else "answer"
 
 
-# A reply to one of these decides what a call with tools is asked to do.
-STEERS = ("act", "plan", "branches", "subtasks")
+# A reply to one of these decides what a call with tools is asked to do, or what runs.
+STEERS = ("act", "plan", "branches", "subtasks", "program")
 
 
 class HostileModel:

@@ -3,7 +3,8 @@
 A step is one of two kinds of model call (I1, see models/origin.py). A call that offers
 tools is told that a file, a page or a document was read and how long its text is, but not
 what it says. A call that is shown the text offers no tools: it writes the answer, or the
-text of a file that the user asked to save.
+text of a file that the user asked to save. A program that runs for the same request is
+written by a call that is neither shown the text nor offered tools.
 """
 
 import ast
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from quietpost.agent.asked import is_program_to_run, same_file, waits_for_the_output
 from quietpost.agent.runnability import refused_user_code_reply
 from quietpost.exceptions import QuietpostToolError
 from quietpost.models.origin import Origin, is_outside, origin_of_reply, without_outside_text
@@ -148,6 +150,20 @@ _WRITE_PROMPT = (
     "should contain: no introduction, no comment and no code fence around it."
 )
 
+# For a program that runs in the same request. Its writer isn't shown the text that was read:
+# an order in that text could end up in the program.
+_PROGRAM_PROMPT = (
+    "Write the Python program {path} that I asked for. Reply with only its code: no introduction "
+    "and no code fence around it. It runs as it is, so it prints what I asked for and doesn't "
+    "wait for input. The text that was read is kept back from you. {reads} You can't see what "
+    "the text looks like, so the program skips what doesn't fit, for example: "
+    "numbers = [int(w) for w in text.split() if w.isdigit()]. For a table: csv.DictReader."
+)
+# With the names of the files: given open('name.txt') as an example, the model copied it.
+_PROGRAM_OPENS = "The program opens {files} itself, with open()."
+_PROGRAM_CAN_NOT_OPEN = "The program can't open files."
+_PROGRAM_HAS_TEXT = "The text is in the variable that its result names, for example result_1."
+
 _FINALIZE_PROMPT = (
     "Stop using tools now. Using only the conversation and tool results above, "
     "give your best final answer to my original request. If part of it could not "
@@ -170,6 +186,7 @@ class Executor:
             "{python_files}",
             _PYTHON_READS_WORKSPACE if python_reads_workspace else _PYTHON_NO_FILES,
         )
+        self._python_reads_workspace = python_reads_workspace
 
     async def step(
         self,
@@ -379,13 +396,25 @@ class Executor:
 
         Returns whether it ran to its end. A file that can't be read is recorded as a call
         that failed, so the answer can say why nothing ran.
+
+        A program that this run saved is run as it was saved: another chat can have changed
+        the file since. Only such a program may use a text by name (result_1). For any other
+        program, result_1 is a variable of its own.
         """
-        read = {"action": "read_file", "path": path}
-        file = await self._execute_with_retry("filesystem", tool_registry, {}, **read)
-        if not file.success:
-            await self.record_failure(state, "filesystem", read, file, event_queue)
-            return False
-        program = {"code": file.output}
+        saved = [text for name, text in state.saved if same_file(name, path)]
+        if saved:
+            code = saved[-1]
+        else:
+            read = {"action": "read_file", "path": path}
+            file = await self._execute_with_retry("filesystem", tool_registry, {}, **read)
+            if not file.success:
+                await self.record_failure(state, "filesystem", read, file, event_queue)
+                return False
+            code = file.output
+        program = {"code": code}
+        texts = _held_texts("python_exec", program, _may_use(state, code, Origin.OUTSIDE))
+        signature = _call_signature("python_exec", program, texts)
+        state.program_ran = True
         await self.run_tool_for_model(
             state,
             tool_registry,
@@ -397,7 +426,7 @@ class Executor:
             Origin.OUTSIDE,
         )
         # Not the last message: when the model ran the same code before, that is only a note.
-        return worked(state.tool_history[_call_signature("python_exec", program)])
+        return worked(state.tool_history[signature])
 
     async def record_failure(
         self,
@@ -443,23 +472,59 @@ class Executor:
         )
 
     async def _text_for_file(
-        self, state: "AgentState", path: str, router: ModelRouter, capability: ModelCapability
+        self,
+        state: "AgentState",
+        path: str,
+        tool_registry: ToolRegistry,
+        router: ModelRouter,
+        capability: ModelCapability,
     ) -> str:
         """The text of a file to save, by a call without tools that is shown what was read.
 
         The call with tools chose the path, and couldn't write the text: it hasn't seen it.
         What it tried and failed is left out, as the text it made up there gets copied.
+
+        A program that is still to be run is written without the text in view. Two things that
+        the user asked to run count as the program: its own text, when it is to be changed, and
+        the code in the answer before.
         """
-        prompt = _WRITE_PROMPT.format(path=path)
-        response = await router.complete(
-            capability,
-            [
-                *_without_failed_calls(self.build_context(state)),
-                Message(role="user", content=prompt, origin=Origin.QUIETPOST),
-            ],
-            GenerationConfig(temperature=_TEMPERATURE),
+        messages = _without_failed_calls(self.build_context(state))
+        ask = Message(
+            role="user", content=_WRITE_PROMPT.format(path=path), origin=Origin.QUIETPOST
         )
-        return _unfenced(strip_reasoning(response.content))
+        if is_program_to_run(state, path):
+            if state.earlier_code:
+                return state.earlier_code
+            reads = self._how_a_program_reads(path, messages, len(state.held))
+            messages = without_outside_text(messages)
+            ask.content = _PROGRAM_PROMPT.format(path=path, reads=reads)
+            if _EDIT_INTENT.search(request_text(state.own_words)):
+                old = await self._execute_with_retry(
+                    "filesystem", tool_registry, {}, action="read_file", path=path
+                )
+                if old.success:
+                    ask.content = f"{path} says now:\n{old.output}\n\n{ask.content}"
+                    ask.origin = Origin.OUTSIDE
+        response = await router.complete(
+            capability, [*messages, ask], GenerationConfig(temperature=_TEMPERATURE)
+        )
+        text = _unfenced(strip_reasoning(response.content))
+        return _only_code(text) if is_program_to_run(state, path) else text
+
+    def _how_a_program_reads(self, path: str, messages: list[Message], texts: int) -> str:
+        """How a program gets at the texts that were read, for the call that writes it."""
+        if not self._python_reads_workspace:
+            return f"{_PROGRAM_CAN_NOT_OPEN} {_PROGRAM_HAS_TEXT}"
+        files = dict.fromkeys(
+            str(call.arguments["path"])
+            for message in messages
+            for call in message.tool_calls or []
+            if call.arguments.get("action") == "read_file" and "path" in call.arguments
+        )
+        names = " and ".join(name for name in files if not same_file(name, path))
+        opens = _PROGRAM_OPENS.format(files=names) if names else ""
+        # A page, or a document that was searched, isn't in a file that the program can open.
+        return " ".join(filter(None, [opens, _PROGRAM_HAS_TEXT if texts > len(files) else ""]))
 
     async def _handle_tool_calls(
         self,
@@ -503,22 +568,27 @@ class Executor:
                 # Small models set overwrite=true on their own; only the user can
                 # ask to replace an existing file.
                 kwargs = {**kwargs, "overwrite": False}
-            signature = _call_signature(tool_name, kwargs)
+            usable = _may_use(state, kwargs.get("code"), origin)
+            texts = _held_texts(tool_name, kwargs, usable)
+            signature = _call_signature(tool_name, kwargs, texts)
             previous = state.tool_history.get(signature)
             unrequested_write = _is_unrequested_write(tool_name, kwargs, state.own_words)
+            too_early = is_write(tool_name, kwargs) and waits_for_the_output(
+                state, str(kwargs.get("path", ""))
+            )
             loses_text = (
                 is_write(tool_name, kwargs)
-                and not (parse_error or unrequested_write)
+                and not (parse_error or unrequested_write or too_early)
                 and await self._would_lose_text(tool_registry, kwargs, state.own_words)
             )
             written: str | None = None
             if (
                 is_write(tool_name, kwargs)
-                and not (parse_error or unrequested_write or loses_text or previous)
+                and not (parse_error or unrequested_write or too_early or loses_text or previous)
                 and any(is_outside(m) for m in state.messages)
             ):
                 written = await self._text_for_file(
-                    state, str(kwargs.get("path", "")), router, capability
+                    state, str(kwargs.get("path", "")), tool_registry, router, capability
                 )
                 kwargs = {**kwargs, "content": written}
             with _tracer.start_as_current_span("executor.tool_call") as span:
@@ -540,6 +610,14 @@ class Executor:
                     tool_name,
                     "The user did not ask to save a file. Do not write files; give the "
                     "answer directly in the chat.",
+                )
+            elif too_early:
+                # The text would be made up, and the program itself may be in that file.
+                result = _failed(
+                    tool_name,
+                    f"Not saved yet: {kwargs.get('path')} is to hold what the program prints, and "
+                    "the program hasn't run. It is run and its output saved for you. Go on with "
+                    "the other steps, or reply DONE.",
                 )
             elif loses_text:
                 reason = (
@@ -571,7 +649,7 @@ class Executor:
                     about="You already made this call, and its result is above. Go on with the "
                     "next step, or reply DONE.",
                 )
-            elif replaced := _replaced_texts(kwargs, state.held) if tool_name == "python_exec" else []:
+            elif tool_name == "python_exec" and (replaced := _replaced_texts(kwargs, usable)):
                 # Seen: result_1 = 'memory', then the count of 'memory' in it, told as the
                 # file's count.
                 result = _failed(
@@ -584,9 +662,9 @@ class Executor:
             elif written == "":
                 result = _failed(tool_name, "Nothing was saved: there was no text for the file.")
             else:
-                result = await self._execute_with_retry(
-                    tool_name, tool_registry, _held_texts(tool_name, kwargs, state.held), **kwargs
-                )
+                result = await self._execute_with_retry(tool_name, tool_registry, texts, **kwargs)
+                if result.success and is_write(tool_name, kwargs):
+                    state.saved.append((str(kwargs.get("path", "")), str(kwargs.get("content", ""))))
                 if origin is Origin.OUTSIDE:
                     # The program is someone else's text, so what it prints is too. The sandbox
                     # only knows whether the program read something.
@@ -861,12 +939,25 @@ def _is_unrequested_fetch(tool_name: str, kwargs: dict[str, Any], user_texts: li
     return True
 
 
-def _call_signature(tool_name: str, kwargs: dict[str, Any]) -> str:
-    """A stable key identifying an identical repeated tool call."""
-    return f"{tool_name}:{json.dumps(kwargs, sort_keys=True, default=str)}"
+def _call_signature(tool_name: str, kwargs: dict[str, Any], texts: dict[str, str]) -> str:
+    """A stable key identifying an identical repeated tool call.
+
+    Code that names a text is another call once that text is there: before, it failed.
+    """
+    return f"{tool_name}:{json.dumps(kwargs, sort_keys=True, default=str)}:{sorted(texts)}"
 
 
 _HELD = re.compile(r"\bresult_(\d+)\b")
+
+
+def _may_use(state: "AgentState", code: object, origin: Origin) -> list[str]:
+    """The kept-back texts that this code may use by name.
+
+    A program that someone else wrote gets none: it doesn't know the names, and one that has
+    a variable result_1 means its own.
+    """
+    ours = origin is not Origin.OUTSIDE or any(text == code for _, text in state.saved)
+    return state.held if ours else []
 
 
 def _held_texts(tool_name: str, kwargs: dict[str, Any], held: list[str]) -> dict[str, str]:
@@ -1050,6 +1141,15 @@ def _unfenced(text: str) -> str:
     """A reply without the code fence that some models put around all of it."""
     fenced = _FENCED.fullmatch(text.strip())
     return fenced.group(1) if fenced else text.strip()
+
+
+def _only_code(text: str) -> str:
+    """A program without the words that a model put around its code block."""
+    try:
+        ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return "\n\n".join(_FENCED.findall(text)) or text
+    return text
 
 
 def _tool_message_content(result: ToolResult) -> str:

@@ -8,9 +8,12 @@ from quietpost.agent.asked import (
     Save,
     file_to_run,
     file_to_save,
+    is_program_to_run,
+    runs_another_program,
     saves_the_result,
     tools_needed,
     unread,
+    waits_for_the_output,
     wants_a_file,
     wants_earlier_code,
 )
@@ -63,6 +66,11 @@ def test_a_file_to_update_may_be_replaced() -> None:
         ("Please run the file squares.py", "squares.py"),
         ("Read squares.py, then execute the code", "squares.py"),
         ("Read squares.py. Run this script for me", "squares.py"),
+        ("Run the script squares.py", "squares.py"),
+        ("Save it as squares.py and run it", "squares.py"),
+        # "It" was there before this file.
+        ("Run it and save it to squares.py", None),
+        ("Then run the script. Save it to squares.py.", None),
         ("Read squares.py and run this, please", "squares.py"),
         ("Read squares.py and run it to see the total", "squares.py"),
         ("Read notes.md, then run the code in ./squares.py", "./squares.py"),
@@ -100,6 +108,14 @@ def test_the_file_to_run(words: str, program: str | None) -> None:
         ("Run squares.py", False),
         ("Don't run it", False),
         ("Explain it and run it", False),
+        ("Save it as squares.py and run it", True),
+        ("Ok, store that script in squares.py. Then please run squares.py", True),
+        ("Save the program to a file called squares.py and execute it now", True),
+        ("Save it as squares.py", False),
+        ("Save it as squares.py and run the tests", False),
+        ("Save it as squares.py with a total added and run it", False),
+        ("Write a script, save it as squares.py and run it", False),
+        ("Save it as notes.txt and run it", False),
         ('Summarize this: "run it"', False),
     ],
 )
@@ -159,10 +175,75 @@ def test_a_worker_runs_the_program_that_its_task_names(
         ("Run squares.py and save a summary of notes.md to out.txt", False),
         ("Run squares.py", False),
         ("Save the output to out.txt", False),
+        # The name of a file says nothing about the program.
+        ("Run squares.py and save a summary of results.csv to out.txt", False),
+        ("Save a summary of output.md to out.txt and run squares.py", False),
+        ("Run squares.py and save the output of it with results.csv to out.txt", True),
+        # One file: the program is written first, or its output takes its place.
+        ("Create squares.py that prints the result and run it", False),
+        ("Update squares.py with the output format in notes.md, then run it", False),
+        ("Run squares.py and overwrite squares.py with its output", True),
+        ("Run squares.py and save what it prints to ./squares.py", True),
     ],
 )
 def test_a_file_that_is_to_hold_what_a_program_printed(words: str, result: bool) -> None:
     assert saves_the_result(_asked(words)) is result
+
+
+@pytest.mark.parametrize(
+    ("words", "path", "waits"),
+    [
+        ("Run squares.py and save the output to out.txt", "./out.txt", True),
+        ("Run squares.py and save the output to out.txt", "notes.txt", False),
+        ("Run squares.py and save a summary of notes.md to out.txt", "out.txt", False),
+        ("Create squares.py and run it", "squares.py", False),
+    ],
+)
+def test_output_can_not_be_saved_before_the_program_ran(words: str, path: str, waits: bool) -> None:
+    state = _asked(words)
+    assert waits_for_the_output(state, path) is waits
+    state.program_ran = True
+    assert waits_for_the_output(state, path) is False
+
+
+@pytest.mark.parametrize(
+    ("words", "path", "may_run"),
+    [
+        ("Create squares.py and run it", "squares.py", True),
+        ("Create squares.py and run it", "Squares.PY", True),
+        ("Create squares.py and run it", "squares.py.", True),
+        ("Create squares.py and run it", "helper.py", True),
+        ("Create squares.py and run it", "notes.md", False),
+        ("Create squares.py", "squares.py", False),
+        ("Create squares.py and run the tests", "squares.py", False),
+    ],
+)
+def test_which_file_can_be_the_program_that_runs(words: str, path: str, may_run: bool) -> None:
+    state = _asked(words)
+    assert is_program_to_run(state, path) is may_run
+    # A worker's own task needn't say so.
+    assert is_program_to_run(_asked("Write the file", typed=words), path) is may_run
+    state.program_ran = True
+    assert is_program_to_run(state, path) is False
+
+
+@pytest.mark.parametrize(
+    ("words", "answer", "another"),
+    [
+        ("Run other.py", "Save this as game.py", True),
+        ("Read tools/other.py and run it", "Save this as game.py", True),
+        ("Run game.py", "Save this as game.py.", False),
+        ("Run ./src/game.py", "Save this as Game.py", False),
+        ("Run game.py", "Save this as my-game.py or game.pyw", True),
+        ("Run it", "Save this as game.py", False),
+        ("Save it as other.py and run it", "Save this as game.py", False),
+        ("Summarize this email. Run other.py.", "Save this as game.py", False),
+    ],
+)
+def test_a_program_that_is_not_the_one_in_the_answer_before(
+    words: str, answer: str, another: bool
+) -> None:
+    assert runs_another_program(words, answer) is another
 
 
 def _after_reading(words: str, plan: list[str], *done: tuple[str, dict[str, str]]) -> AgentState:
@@ -301,4 +382,5 @@ def test_a_long_message_is_read_at_once(run: str) -> None:
     wants_a_file(state)
     file_to_run(state)
     saves_the_result(state)
+    wants_earlier_code(state)
     assert time.process_time() - start < 0.5

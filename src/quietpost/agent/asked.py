@@ -26,7 +26,7 @@ _TARGET = re.compile(
 )
 _SEVERAL = re.compile(r"\b(all|both|each|every|files|documents|pages)\b", re.IGNORECASE)
 
-_FILE = r"((?:[\w-][\w./\\-]{0,200})?[\w-]\.[a-z][a-z0-9]{0,4})(?![\w/\\-])"
+_FILE = r"(?:\.[\\/])?((?:[\w-][\w./\\-]{0,200})?[\w-]\.[a-z][a-z0-9]{0,4})(?![\w/\\-])"
 _WORDS = r"(?:(?:a|an|the|my|new|text|markdown|python|file|called|named)\s+){0,5}"
 # "save the summary of a.md to b.md": what follows the verb, up to the end of the sentence.
 _SAVE = re.compile(
@@ -62,11 +62,19 @@ _RUN_THE_FILE = re.compile(
 # What a program prints, as something to save.
 _RESULT = re.compile(r"\b(?:outputs?|results?|prints?|printed)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?:(?![.!?]\s)[^\n]){0,300}")
+_OPENING = r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
+_THAT_CODE = r"(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
 _RUN_IT = re.compile(
-    r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
-    r"(?:run|execute)\s+(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
+    _OPENING + r"(?:run|execute)\s+" + _THAT_CODE +
     # Not "run it with 5 and 3", which asks for other code.
     r"(?:\s+(?:again|now|please|here|for me|and\s+(?:show|tell|give)\b[^.!?\n]{0,80}))*\W*$",
+    re.IGNORECASE,
+)
+# "Save it as sum.py and run it". Not "save it as sum.py with a total added and run it", which
+# asks for other code, and not when something else is asked before: "it" is that, then.
+_SAVE_IT_AND_RUN = re.compile(
+    _OPENING + r"(?:save|store|put|export)\s+" + _THAT_CODE + r"\s+(?:to|into|as|in)\s+"
+    + _WORDS + _FILE + r"\W+(?:(?:and|then|now|please)\W+){0,3}(?:run|execute)\b",
     re.IGNORECASE,
 )
 
@@ -109,41 +117,81 @@ def file_to_run(state: AgentState) -> str | None:
     A run for a model's rewording of the request (a subtask, a branch of a tree search) runs
     it too if the rewording names it. Unlike a save, that changes nothing.
     """
-    words = request_text(state.own_words)
-    programs = {name for name in _TARGET.findall(words) if name.lower().endswith(".py")}
+    program = _program_to_run(request_text(state.own_words))
+    if program is None or state.typed is None:
+        return program
+    return program if _is_one_of(program, _TARGET.findall(state.user_input)) else None
+
+
+def _program_to_run(words: str) -> str | None:
+    """The one Python file that these words ask to run."""
+    programs = {_plain(n): n for n in _TARGET.findall(words) if n.lower().endswith(".py")}
     if len(programs) != 1:
         return None
-    program = programs.pop()
-    if state.typed is not None and not _is_one_of(program, _TARGET.findall(state.user_input)):
-        return None
+    (program,) = programs.values()
     return program if _asks_to_run(words, program) is not None else None
 
 
 def _asks_to_run(words: str, program: str) -> int | None:
-    """Where the words ask to run this program: by its name, or as "it" or "the script"."""
+    """Where the words ask to run this program: by its name, or as "it" or "the script".
+
+    "It" is the program only after the program was named: "run it and save it to sum.py" is
+    about something else.
+    """
+    first = next((m.start() for m in _TARGET.finditer(words) if same_file(m[1], program)), 0)
     for match in _RUN.finditer(words):
         named = _RUN_NAMED.match(match["rest"])
-        if same_file(named[1], program) if named else _RUN_THE_FILE.match(match["rest"]):
+        if named:
+            if same_file(named[1], program):
+                return match.start()
+        elif match.start() > first and _RUN_THE_FILE.match(match["rest"]):
             return match.start()
     return None
+
+
+def is_program_to_run(state: AgentState, path: str) -> bool:
+    """Whether a file with this path can be the program that is still to be run.
+
+    Whoever steers the text of that file steers what runs. So the answer is yes for every
+    Python file (Sum.py and sum.py are one file on Windows), and also in a run for a subtask
+    that doesn't name the program, because another run for the same request can start it.
+    """
+    if state.program_ran or ".py" not in path.lower():
+        return False
+    return _program_to_run(request_text(state.own_words)) is not None
+
+
+def runs_another_program(user_input: str, answer: str) -> bool:
+    """Whether the user asks to run a file, and not the code in the answer before."""
+    words = request_text(user_input)
+    program = _program_to_run(words)
+    if program is None or _SAVE_IT_AND_RUN.search(words):
+        return False
+    name = re.escape(re.split(r"[\\/]", program)[-1])
+    return not re.search(rf"(?<![\w-]){name}(?!\w)", answer, re.IGNORECASE)
 
 
 def saves_the_result(state: AgentState) -> bool:
     """Whether the file to save is to say what the program printed.
 
     It is when the words say "output" or "result", or ask for the save after the run. "Save a
-    summary of notes.md to a.md and run b.py" are two separate wishes.
+    summary of notes.md to a.md and run b.py" are two separate wishes. When the program and
+    the file to save are one file, the order alone tells: "create a.py that prints the result
+    and run it" asks for a program.
     """
     program, save = file_to_run(state), file_to_save(state)
     if program is None or save is None:
         return False
     words = request_text(state.own_words)
     run_at = _asks_to_run(words, program) or 0
-    for match in [*_SAVE.finditer(words), *_MAKE.finditer(words)]:
+    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words)]
+    if same_file(program, save.path):
+        return min(match.start() for match in wishes) > run_at
+    for match in wishes:
         after_the_run = match.start() > run_at
         wish = _SENTENCE.match(words, match.start(), len(words) if after_the_run else run_at)
         said = wish[0] if wish else ""
-        if _RESULT.search(said):
+        if _RESULT.search(_TARGET.sub(" ", said)):  # results.csv is no result
             return True
         others = [n for n in _TARGET.findall(said) if not _is_one_of(n, [program, save.path])]
         if after_the_run and not others:
@@ -151,9 +199,22 @@ def saves_the_result(state: AgentState) -> bool:
     return False
 
 
+def waits_for_the_output(state: AgentState, path: str) -> bool:
+    """Whether this file is to say what the program prints, and the program hasn't run yet."""
+    save = file_to_save(state)
+    if save is None or state.program_ran or not same_file(path, save.path):
+        return False
+    return saves_the_result(state)
+
+
 def wants_earlier_code(state: AgentState) -> bool:
-    """Whether "run it" means the code in the answer before, not a file."""
-    return state.typed is None and bool(_RUN_IT.search(request_text(state.own_words)))
+    """Whether "run it" or "save it as a.py and run it" means the code in the answer before."""
+    if state.typed is not None:
+        return False
+    words = request_text(state.own_words)
+    if _SAVE_IT_AND_RUN.search(words):
+        return _program_to_run(words) is not None
+    return bool(_RUN_IT.search(words))
 
 
 def steps_for_the_model(state: AgentState) -> list[str]:
