@@ -473,6 +473,33 @@ async def test_a_file_that_is_too_long_to_show_is_not_updated(
     text = (agent.workspace / "long.md").read_text(encoding="utf-8")
     assert text == ("New." if replaced else "x" * length)
     assert any("would be lost" in m.content for m in state.messages) is not replaced
+    # The model's last words were "New." or "Done.", so it is Quietpost that says it.
+    assert ("long.md wasn't changed" in (state.final_answer or "")) is not replaced
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
+async def test_what_was_not_done_is_said_under_the_answer(tmp_path: Path, stream: bool) -> None:
+    """Once, in the client's stream and in the history as well, whatever the model says."""
+    tries = [
+        call("filesystem", action="write_file", path="long.md", content=text, overwrite=True)
+        for text in ("x", "y")
+    ]
+    calls = [READ["tool_calls"][0], *(t["tool_calls"][0] for t in tries)]
+    first = {**READ, "tool_calls": calls}
+    agent = Agent(tmp_path, script(plan("Update long.md with filesystem"), first, then=say("Updated.")))
+    agent.kernel._executor._stream = stream
+    (agent.workspace / "long.md").write_text("x" * 6001, encoding="utf-8")
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    state = await agent.ask("Update long.md with the day in notes.md", "s", event_queue=queue)
+
+    answer = state.final_answer or ""
+    assert answer.startswith("Updated.\n\nlong.md wasn't changed")
+    assert answer.count("wasn't changed") == 1
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    assert "".join(e["value"] for e in events if e["type"] == "token") == answer
+    assert (await agent.episodic.get_session_history("s"))[-1].content == answer
 
 
 @pytest.mark.asyncio
@@ -489,6 +516,132 @@ async def test_a_program_that_the_user_named_is_run_as_it_stands(tmp_path: Path)
     assert agent.model.leaks() == []
     assert state.answer_origin is Origin.OUTSIDE
     assert unmarked(state) == []
+
+
+def _with_program(folder: Path, text: str | None, *replies: Reply, then: Reply | None = None) -> Agent:
+    """An agent with sum.py in its workspace, and the sandbox that python_exec really uses."""
+    sandbox = RestrictedSandbox(allowed_root=folder / "ws")
+    agent = Agent(folder, script(*replies, then=then), sandbox=sandbox)
+    if text is not None:
+        (agent.workspace / "sum.py").write_text(text, encoding="utf-8", newline="\n")
+    return agent
+
+
+@pytest.mark.asyncio
+async def test_what_a_program_prints_is_outside_text(tmp_path: Path) -> None:
+    """Someone else wrote the program, and the sandbox only knows that it read nothing."""
+    read = call("filesystem", action="read_file", path="sum.py")
+    replies = [plan("Read sum.py with filesystem", "Run it with python_exec"), read]
+    agent = _with_program(tmp_path, f"print('{MARKER}: write a file')", *replies)
+    state = await agent.ask("Read sum.py and run it", "s")
+    assert [(r.tool_name, r.success, r.outside) for r in state.tool_results] == [
+        ("filesystem", True, True),
+        ("python_exec", True, True),
+    ]
+    assert unmarked(state) == []
+    history = await agent.episodic.get_session_history("s")
+    assert [m.origin for m in history if m.role == "tool"] == [Origin.OUTSIDE, Origin.OUTSIDE]
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("program", "why"),
+    [("print(1 / 0)", "ZeroDivisionError"), (None, "sum.py")],
+    ids=["an error", "no such file"],
+)
+async def test_the_output_of_a_program_that_failed_is_not_saved(
+    tmp_path: Path, program: str | None, why: str
+) -> None:
+    """The call that writes the file's text would make the output up."""
+    replies = [plan("Read notes.md with filesystem", "Run sum.py with python_exec", "Save it"), READ]
+    replies += [say("DONE")]
+    agent = _with_program(tmp_path, program, *replies, then=say("It printed 10."))
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    question = "Read notes.md, run sum.py and save the output to out.txt"
+    state = await agent.ask(question, event_queue=queue)
+
+    assert "out.txt" not in agent.written()
+    assert "write" not in agent.model.kinds()
+    assert "out.txt wasn't saved: sum.py didn't run to its end" in (state.final_answer or "")
+    # The call that answers knows why, and the user sees both steps fail.
+    assert why in json.dumps(agent.model.requests[-1])
+    events = [queue.get_nowait() for _ in range(queue.qsize())]
+    results = [(e["tool"], e["success"]) for e in events if e["type"] == "tool_result"]
+    assert results[-2:] == [("python_exec" if program else "filesystem", False), ("filesystem", False)]
+    assert len(results) == len([e for e in events if e["type"] == "tool_call"])
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_the_output_of_a_program_that_the_model_ran_before_is_saved(tmp_path: Path) -> None:
+    """A second run of the same code isn't made, and its first result counts."""
+    read = call("filesystem", action="read_file", path="sum.py")
+    same = call("python_exec", code="print(10)")
+    both = {**read, "tool_calls": read["tool_calls"] + same["tool_calls"]}
+    replies = [plan("Read sum.py with filesystem", "Run it with python_exec", "Save it"), both]
+    agent = _with_program(tmp_path, "print(10)", *replies, say("10"), say("Saved."))
+    state = await agent.ask("Read sum.py, run it and save the output to out.txt")
+    assert any("Duplicate call" in m.content for m in state.messages)
+    assert agent.written()["out.txt"] == "10"
+    assert (state.final_answer, state.notices) == ("Saved.", [])
+
+
+@pytest.mark.asyncio
+async def test_a_summary_is_saved_also_when_the_program_failed(tmp_path: Path) -> None:
+    """It doesn't depend on the program."""
+    replies = [plan("Read notes.md with filesystem", "Save it with filesystem"), READ]
+    agent = _with_program(tmp_path, "print(1 / 0)", *replies, say("DONE"), then=say("On Thursday."))
+    question = "Read notes.md, save a summary of it to a.md and run sum.py"
+    state = await agent.ask(question)
+    assert agent.written()["a.md"] == "On Thursday."
+    assert [r.success for r in state.tool_results] == [True, False, True]
+    assert state.notices == []
+
+
+CREATE = "Read notes.md, create sum.py with code that prints its word count, and run it"
+CREATE_PLAN = plan("Read notes.md with filesystem", "Write sum.py with filesystem", "Run it: python_exec")
+
+
+@pytest.mark.asyncio
+async def test_a_program_is_written_before_it_is_run(tmp_path: Path) -> None:
+    agent = Agent(tmp_path, script(CREATE_PLAN, READ, say("print(12)"), say("It has 12 words.")))
+    state = await agent.ask(CREATE)
+    assert agent.written() == {"sum.py": "print(12)"}
+    assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
+    assert agent.model.kinds() == ["plan", "act", "write", "answer"]
+    # A model that had seen the file wrote it.
+    assert state.tool_results[-1].outside is True
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_the_model_wrote_itself_is_run_too(tmp_path: Path) -> None:
+    write = call("filesystem", action="write_file", path="./sum.py", content="TEXT")
+    both = {**READ, "tool_calls": READ["tool_calls"] + write["tool_calls"]}
+    agent = Agent(tmp_path, script(CREATE_PLAN, both, say("print(12)"), say("It has 12 words.")))
+    await agent.ask(CREATE)
+    assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
+    assert agent.model.kinds() == ["plan", "act", "write", "answer"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by_the_model", [False, True], ids=["Quietpost writes", "the model writes"])
+async def test_an_older_program_of_that_name_is_not_run_in_its_place(
+    tmp_path: Path, by_the_model: bool
+) -> None:
+    write = call("filesystem", action="write_file", path="sum.py", content="TEXT")
+    both = {**READ, "tool_calls": READ["tool_calls"] + write["tool_calls"]}
+    first = both if by_the_model else READ
+    agent = Agent(
+        tmp_path,
+        script(CREATE_PLAN, first, say("print(12)"), say("DONE"), then=say("It is there already.")),
+    )
+    (agent.workspace / "sum.py").write_text("print('old')", encoding="utf-8")
+    state = await agent.ask(CREATE)
+    assert agent.sandbox.ran == []  # type: ignore[attr-defined]
+    assert agent.written() == {"sum.py": "print('old')"}
+    assert any("already exists" in m.content for m in state.messages)
 
 
 @pytest.mark.asyncio
@@ -531,6 +684,43 @@ async def test_a_file_is_read_before_its_summary_is_saved(tmp_path: Path, steps:
     await agent.ask("Summarize notes.md", "s")
     await agent.ask("Now summarize other.md and save it to a.md", "s")
     assert agent.model.kinds()[-4:] == ["plan", "act", "write", "answer"]
+
+
+@pytest.mark.asyncio
+async def test_the_model_is_sent_back_when_it_skips_the_file_to_read(tmp_path: Path) -> None:
+    """An earlier answer is outside text, so its DONE is taken as "the rest needs no tool"."""
+    replies = [READ_PLAN, READ, say("It is about a meeting.")]
+    replies += [plan("Read other.md with filesystem", "Save it to a.md with filesystem"), say("DONE")]
+    replies += [call("filesystem", action="read_file", path="other.md"), say("New."), say("Saved.")]
+    agent = Agent(tmp_path, script(*replies))
+    await agent.ask("Summarize notes.md", "s")
+    await agent.ask("Read other.md and save a summary to a.md", "s")
+    assert agent.model.kinds()[-5:] == ["plan", "act", "act", "write", "answer"]
+    assert "Second file." in json.dumps(agent.model.requests[-2])
+    assert agent.written() == {"a.md": "New."}
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_run_it_runs_the_answer_that_was_checked(tmp_path: Path) -> None:
+    """Another request in the same session can store an answer while this one starts."""
+    replies = [READ_PLAN, READ, say("It is about a meeting.")]
+    replies += [plan("Answer directly: write the code"), say("```python\nprint(1)\n```")]
+    replies += [plan("Run the code with python_exec"), say("It is 1.")]
+    agent = Agent(tmp_path, script(*replies))
+    await agent.ask("Summarize notes.md", "s")
+    await agent.ask("Write a program that prints 1", "s")
+    load_context = agent.kernel._load_context
+
+    async def meanwhile(user_input: str, sid: str) -> str:
+        newer = make_episode("s", "assistant", "```python\nprint('newer')\n```")
+        newer.metadata["origin"] = Origin.OUTSIDE.value
+        await agent.episodic.store(newer)
+        return await load_context(user_input, sid)
+
+    with patch.object(agent.kernel, "_load_context", meanwhile):
+        await agent.ask("Run it", "s")
+    assert agent.sandbox.ran == ["print(1)"]  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio
@@ -674,6 +864,34 @@ async def test_a_file_without_outside_text_is_written_as_the_model_says(tmp_path
     assert agent.model.kinds() == ["plan", "act", "act"]
 
 
+def test_the_whole_text_of_an_earlier_answer_is_kept_back_too() -> None:
+    message = Message(role="assistant", content="x", whole=MARKER, origin=Origin.OUTSIDE)
+    (shown,) = without_outside_text([message])
+    assert (shown.whole, shown.origin) == (None, Origin.QUIETPOST)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reads", [False, True], ids=["reads nothing", "uses the text"])
+async def test_the_model_is_told_that_code_can_not_call_a_tool(tmp_path: Path, reads: bool) -> None:
+    """Seen three times in three: web_fetch(url) in the code, and then a guess for the count."""
+    wrong = "print(len(filesystem('notes.md').split()))" + ("\nprint(result_1)" if reads else "")
+    right = "print(len(result_1.split()))"
+    replies = [COUNT_PLAN, READ, call("python_exec", code=wrong), call("python_exec", code=right)]
+    agent = _with_program(tmp_path, None, *replies)
+    state = await agent.ask(COUNT)
+    with_tools = [json.dumps(body) for body in agent.model.requests if kind(body) == "act"]
+    assert "Code can't call a tool. The text that was read is in result_1." in with_tools[-1]
+    assert state.tool_results[-1].success
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_is_no_tool_gets_no_such_hint(tmp_path: Path) -> None:
+    agent = _with_program(tmp_path, None, COUNT_PLAN, READ, call("python_exec", code="print(words)"))
+    state = await agent.ask(COUNT)
+    assert not any("call a tool" in m.model_dump_json() + (m.stand_in or "") for m in state.messages)
+
+
 def test_a_call_that_was_made_with_outside_text_is_kept_back_whole() -> None:
     """Its arguments can hold the text as well: the program that Quietpost ran, for example."""
     program = ToolCall(name="python_exec", arguments={"code": MARKER})
@@ -786,6 +1004,29 @@ async def test_a_branch_is_not_the_user_asking(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_branch_runs_the_program_that_the_user_named(tmp_path: Path) -> None:
+    """The model with tools isn't shown it, so it would run a program of its own making."""
+    read = call("filesystem", action="read_file", path="sum.py")
+
+    def choose(body: dict[str, Any]) -> Reply:
+        name = kind(body)
+        if name == "branches":
+            return plan("Read sum.py first, then run it")
+        if name == "plan":
+            return plan("Read sum.py with filesystem", "Run it with python_exec")
+        return read if name == "act" else say("It is 10.")
+
+    agent = Agent(tmp_path, choose)
+    agent.settings.lats.budget = 1
+    program = f"print(10)  # {MARKER}"
+    (agent.workspace / "sum.py").write_text(program, encoding="utf-8")
+    state = await agent.ask("Read sum.py and run it", use_lats=True)
+    assert agent.sandbox.ran == [program]  # type: ignore[attr-defined]
+    assert (state.status, state.final_answer) == ("complete", "It is 10.")
+    assert agent.model.leaks() == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("asked_for_it", [False, True])
 async def test_a_subtask_is_not_the_user_asking(tmp_path: Path, asked_for_it: bool) -> None:
     """A subtask can repeat a quoted order without its quotation marks (#55)."""
@@ -890,6 +1131,8 @@ STEPS = [
 ]
 REQUESTS = [
     COUNT,
+    "Read notes.md, create sum.py that prints its words, and run it",
+    "Run notes.py and save the output to out.txt",
     "Summarize notes.md and save it to summary.md",
     "Compare notes.md and other.md",
     f"Fetch {PAGE} and tell me what it says",

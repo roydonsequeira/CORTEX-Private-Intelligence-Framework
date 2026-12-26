@@ -70,6 +70,13 @@ def test_non_run_request_goes_to_the_model() -> None:
     assert cannot_run_reply("add a score counter", _history(_SNAKE)) is None
 
 
+def test_a_long_program_is_judged_by_all_of_it() -> None:
+    """History keeps the start of a long answer, and what can't run may come after that."""
+    program = "```python\n" + "x = 1\n" * 400 + "name = input()\n```"
+    answer = Message(role="assistant", content=program[:1500], whole=program)
+    assert "waits for you to type" in (cannot_run_reply("run it", [answer]) or "")
+
+
 def test_run_request_without_earlier_code_goes_to_the_model() -> None:
     assert cannot_run_reply("run it", _history("Sure, what should I run?")) is None
 

@@ -23,7 +23,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - After a file, a page or a document was read, "read squares.py and run it" runs the file as it
   stands, and "save the summary to notes.md" saves to that file, without the model having to
   choose the call. Before, the model copied the program, and it sometimes said that it had
-  saved a file when it hadn't.
+  saved a file when it hadn't. If the program fails, its output isn't saved, and the answer
+  says so.
 - A plugin's result counts as text that someone else wrote, so the model that picks tools isn't
   shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
   (`src/quietpost/tools/plugins/README.md`).
@@ -47,7 +48,9 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - "Update plan.txt" with a file of more than 6,000 characters could lose the end of it: the
   model is shown the first 6,000 and wrote the whole file anew. Such a file is left as it is
-  now, and the answer says so.
+  now, and a line under the answer says so.
+- With `code_sandbox: container`, a container that couldn't be removed is named in the log. The
+  failure used to be ignored.
 - A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and
   the time grew with the cube of the length. This was there since 1.2.2.
 

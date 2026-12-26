@@ -84,7 +84,9 @@ def cannot_run_reply(user_input: str, history: list[Message]) -> str | None:
         or not _RUN_REQUEST.search(user_input)
     ):
         return None
-    last_answer = next((m.content for m in reversed(history) if m.role == "assistant"), "")
+    last_answer = next(
+        (m.whole or m.content for m in reversed(history) if m.role == "assistant"), ""
+    )
     blocks = [
         code
         for language, code in _FENCED_BLOCK.findall(last_answer)

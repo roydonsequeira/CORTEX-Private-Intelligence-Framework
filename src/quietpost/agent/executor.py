@@ -374,22 +374,73 @@ class Executor:
         path: str,
         event_queue: asyncio.Queue[dict[str, Any]] | None = None,
         capability: ModelCapability = ModelCapability.FAST,
-    ) -> None:
-        """Run a Python file of the workspace in the sandbox: the user asked for it by name."""
-        file = await self._execute_with_retry(
-            "filesystem", tool_registry, {}, action="read_file", path=path
+    ) -> bool:
+        """Run a Python file of the workspace in the sandbox: the user asked for it by name.
+
+        Returns whether it ran to its end. A file that can't be read is recorded as a call
+        that failed, so the answer can say why nothing ran.
+        """
+        read = {"action": "read_file", "path": path}
+        file = await self._execute_with_retry("filesystem", tool_registry, {}, **read)
+        if not file.success:
+            await self.record_failure(state, "filesystem", read, file, event_queue)
+            return False
+        program = {"code": file.output}
+        await self.run_tool_for_model(
+            state,
+            tool_registry,
+            router,
+            "python_exec",
+            program,
+            event_queue,
+            capability,
+            Origin.OUTSIDE,
         )
-        if file.success:
-            await self.run_tool_for_model(
-                state,
-                tool_registry,
-                router,
-                "python_exec",
-                {"code": file.output},
-                event_queue,
-                capability,
-                Origin.OUTSIDE,
+        # Not the last message: when the model ran the same code before, that is only a note.
+        return worked(state.tool_history[_call_signature("python_exec", program)])
+
+    async def record_failure(
+        self,
+        state: "AgentState",
+        tool_name: str,
+        arguments: dict[str, Any],
+        result: ToolResult,
+        event_queue: asyncio.Queue[dict[str, Any]] | None = None,
+    ) -> None:
+        """Note a call that Quietpost tried, or had to leave out, with the reason."""
+        state.messages.append(
+            Message(
+                role="assistant",
+                content="",
+                tool_calls=[ToolCall(name=tool_name, arguments=arguments)],
+                origin=Origin.QUIETPOST,
             )
+        )
+        await self._emit(event_queue, {"type": "tool_call", "tool": tool_name, "args": arguments})
+        state.tool_results.append(result)
+        await self._emit_result(event_queue, result)
+        state.messages.append(_tool_message(result, state.held))
+
+    async def leave_unsaved(
+        self,
+        state: "AgentState",
+        path: str,
+        program: str,
+        event_queue: asyncio.Queue[dict[str, Any]] | None = None,
+    ) -> None:
+        """Say that a program's output isn't saved, because the program didn't run to its end.
+
+        The call that writes a file's text would make the output up.
+        """
+        reason = f"{path} wasn't saved: {program} didn't run to its end, so there is no output to save."
+        state.notices.append(reason)
+        await self.record_failure(
+            state,
+            "filesystem",
+            {"action": "write_file", "path": path},
+            _failed("filesystem", reason),
+            event_queue,
+        )
 
     async def _text_for_file(
         self, state: "AgentState", path: str, router: ModelRouter, capability: ModelCapability
@@ -491,12 +542,14 @@ class Executor:
                     "answer directly in the chat.",
                 )
             elif loses_text:
-                result = _failed(
-                    tool_name,
-                    f"Not changed: {kwargs.get('path')} is longer than the "
+                reason = (
+                    f"{kwargs.get('path')} wasn't changed: it is longer than the "
                     f"{_MAX_TOOL_CONTEXT_CHARS:,} characters that a model is shown of a file, "
-                    "so the rest of it would be lost. It is as it was. Tell the user.",
+                    "so the rest of it would be lost."
                 )
+                if reason not in state.notices:
+                    state.notices.append(reason)
+                result = _failed(tool_name, reason)
             elif _is_unrequested_fetch(tool_name, kwargs, _user_texts(state)):
                 result = _failed(
                     tool_name,
@@ -534,20 +587,19 @@ class Executor:
                 result = await self._execute_with_retry(
                     tool_name, tool_registry, _held_texts(tool_name, kwargs, state.held), **kwargs
                 )
+                if origin is Origin.OUTSIDE:
+                    # The program is someone else's text, so what it prints is too. The sandbox
+                    # only knows whether the program read something.
+                    result = result.model_copy(update={"outside": True})
                 state.tool_results.append(result)
 
-            await self._emit(
-                event_queue,
-                {
-                    "type": "tool_result",
-                    "tool": tool_name,
-                    "success": result.success,
-                    "output": result.output[:_MAX_TOOL_EVENT_CHARS],
-                    "error": result.error,
-                },
-            )
+            await self._emit_result(event_queue, result)
             message = _tool_message(
-                result, state.held, written if result.success else None, str(kwargs.get("code", ""))
+                result,
+                state.held,
+                written if result.success else None,
+                str(kwargs.get("code", "")),
+                _tool_as_a_function(result, tool_registry, state.held),
             )
             state.messages.append(message)
             state.tool_history.setdefault(signature, message)
@@ -611,6 +663,21 @@ class Executor:
             if attempt < _MAX_ATTEMPTS - 1:
                 await asyncio.sleep(_RETRY_DELAY_SECONDS)
         return last_result
+
+    async def _emit_result(
+        self, queue: asyncio.Queue[dict[str, Any]] | None, result: ToolResult
+    ) -> None:
+        """Tell the client how a tool call went."""
+        await self._emit(
+            queue,
+            {
+                "type": "tool_result",
+                "tool": result.tool_name,
+                "success": result.success,
+                "output": result.output[:_MAX_TOOL_EVENT_CHARS],
+                "error": result.error,
+            },
+        )
 
     @staticmethod
     async def _emit(
@@ -821,6 +888,11 @@ def _replaced_texts(kwargs: dict[str, Any], held: list[str]) -> list[str]:
     return sorted(names.intersection(stored))
 
 
+def worked(message: Message) -> bool:
+    """Whether the tool result in this message is that of a call that succeeded."""
+    return not message.content.startswith(f"[{message.tool_name} error]")
+
+
 def _without_failed_calls(messages: list[Message]) -> list[Message]:
     """The messages without the tool calls that failed, and without their errors."""
     kept: list[Message] = []
@@ -831,7 +903,7 @@ def _without_failed_calls(messages: list[Message]) -> list[Message]:
         results: list[Message] = []
         while calls and rest and rest[0].role == "tool" and len(results) < len(calls):
             results.append(rest.pop(0))
-        failed = [r.content.startswith(f"[{r.tool_name} error]") for r in results]
+        failed = [not worked(r) for r in results]
         if any(failed):
             # A call without a result yet stays: it is the one being made.
             failed += [False] * (len(calls) - len(results))
@@ -855,20 +927,26 @@ def _without_guess(
     """
     if not is_write(tool_name, kwargs) or not any(is_outside(m) for m in messages):
         return kwargs
-    return {key: value for key, value in kwargs.items() if key != "content"}
+    # Without its content, a call that left out the action would look like a read.
+    kept = {key: value for key, value in kwargs.items() if key != "content"}
+    return {**kept, "action": "write_file"}
 
 
 def _tool_message(
-    result: ToolResult, held: list[str], written: str | None = None, code: str = ""
+    result: ToolResult,
+    held: list[str],
+    written: str | None = None,
+    code: str = "",
+    hint: str = "",
 ) -> Message:
     """The message that gives the model a tool's result.
 
     When the result can have text from outside, the message also gets a stand-in for the
     calls that offer tools, and the text goes into ``held``, where python_exec code can
     use it. ``written`` is the text of a file that was written for the model, ``code`` what
-    python_exec ran.
+    python_exec ran, and ``hint`` what to do about an error.
     """
-    content = _tool_message_content(result)
+    content = _tool_message_content(result) + hint
     if written:
         return Message(
             role="tool",
@@ -892,6 +970,7 @@ def _tool_message(
         stand_in = (
             f"[{result.tool_name} error]\nERROR: "
             + (result.about or _error_about_code(result.error, code) or _error_kind(result.error))
+            + hint
         )
     return Message(
         role="tool",
@@ -912,6 +991,22 @@ _CODE_ERROR = re.compile(
     r"|IndexError: (?:list|string|tuple) index out of range"
     r"|ZeroDivisionError: (?:division|float division) by zero"
 )
+
+
+_UNDEFINED = re.compile(r"NameError: name '(\w+)' is not defined")
+
+
+def _tool_as_a_function(result: ToolResult, tools: ToolRegistry, held: list[str]) -> str:
+    """What to do when Python code failed because it called a tool as a function, or "".
+
+    Seen: "count the words of the page" ran web_fetch(url) in the code, three times in three,
+    and the count in the answer was the model's guess.
+    """
+    match = _UNDEFINED.fullmatch(result.error or "")
+    if match is None or match[1] not in {tool.name for tool in tools.list_tools()}:
+        return ""
+    names = ", ".join(f"result_{n}" for n in range(1, len(held) + 1))
+    return ". Code can't call a tool." + (f" The text that was read is in {names}." if held else "")
 
 
 _NOT_A_NUMBER = re.compile(r"ValueError: (?:invalid literal for int|could not convert string to float)")

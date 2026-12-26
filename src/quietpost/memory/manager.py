@@ -86,6 +86,7 @@ class MemoryManager:
 
         Tool messages are omitted: they only make sense next to the tool call that
         produced them, and the assistant's final answer already summarises them.
+        A long turn is cut short in ``content``, and ``whole`` has all of it.
         """
         if max_turns <= 0:
             return []
@@ -93,14 +94,14 @@ class MemoryManager:
         dialogue = [m for m in history if m.role in ("user", "assistant") and m.content.strip()]
         recent = dialogue[-max_turns * 2 :]
         return [
-            Message(role=m.role, content=_clip(m.content, _MAX_HISTORY_CHARS), origin=m.origin)
+            Message(
+                role=m.role,
+                content=_clip(m.content, _MAX_HISTORY_CHARS),
+                origin=m.origin,
+                whole=m.content,
+            )
             for m in recent
         ]
-
-    async def last_answer(self, session_id: str) -> str:
-        """The whole of the assistant's last answer in this session, or an empty string."""
-        history = await self._episodic.get_session_history(session_id)
-        return next((m.content for m in reversed(history) if m.role == "assistant"), "")
 
     async def retrieve_context(self, query: str, session_id: str) -> str:
         """Return long-term (semantic) memories relevant to the query as a context block.

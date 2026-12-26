@@ -53,13 +53,15 @@ class Message(BaseModel):
     ``origin`` says who wrote ``content``. None means that nobody said, which counts
     as text from outside: such a message can't go into a call that offers tools (see
     models/origin.py). ``stand_in`` is what a call with tools shows in its place.
-    Neither is sent to the model server.
+    ``whole`` is the full text of an earlier turn that ``content`` gives the start of.
+    None of them is sent to the model server.
     """
 
     role: Literal["system", "user", "assistant", "tool"]
     content: str
     origin: Origin | None = None
     stand_in: str | None = Field(default=None, exclude=True)
+    whole: str | None = Field(default=None, exclude=True)
     tool_calls: list[ToolCall] | None = None
     tool_results: list[ToolResult] | None = None
     tool_name: str | None = None

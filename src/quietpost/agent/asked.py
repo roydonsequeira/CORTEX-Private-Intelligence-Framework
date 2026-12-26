@@ -8,7 +8,7 @@ call itself. The text that was read is never looked at here.
 
 from __future__ import annotations
 
-import json
+import ast
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -16,6 +16,7 @@ from quietpost.provenance import instruction_text, request_text
 
 if TYPE_CHECKING:
     from quietpost.agent.kernel import AgentState
+    from quietpost.models.provider import ToolCall
 
 # A file or an address that the user names: README.md, docs/a.txt, https://example.com/x.
 # The lookbehind keeps a long run of letters or digits from being tried at each of them.
@@ -41,11 +42,26 @@ _NEW_FILE = re.compile(
 )
 _WRITE_STEP = re.compile(r"\b(?:write|save|store|create|update|overwrite|put)\b", re.IGNORECASE)
 
+# "run", and what follows it.
 _RUN = re.compile(
-    r"(?:^\s*|[,;.]\s+|\b(?:and|then|please|also|now)\s+)(?:run|execute)\s+"
-    r"(?:it|this|that|the\s+(?:code|file|program|script)|" + _FILE + r")(?!\w)",
+    r"(?:^\s*|[,;.]\s+|\b(?:and|then|please|also|now)\s+)(?:run|execute)\s+(?=(?P<rest>[^\n]{0,300}))",
     re.IGNORECASE,
 )
+_CODE = r"(?:python\s+)?(?:code|file|program|script)"
+_RUN_NAMED = re.compile(
+    rf"(?:(?:the|this|that|my)\s+)?(?:{_CODE}\s+)?(?:(?:called|named|in|from)\s+)?" + _FILE,
+    re.IGNORECASE,
+)
+# "it", "the script" or "this", when that is the end of what is to be run. "This calculation:
+# 2 + 2" and "the code below" are something else than the file.
+_RUN_THE_FILE = re.compile(
+    rf"(?:it|(?:the|this|that)\s+{_CODE})\b(?!\s+(?:above|below|that|which|for(?!\s+me\b))\b)"
+    r"|(?:this|that)\s*(?:$|[.,;!?)]|(?:and|then|now|again|please|here|too|for\s+me)\b)",
+    re.IGNORECASE,
+)
+# What a program prints, as something to save.
+_RESULT = re.compile(r"\b(?:outputs?|results?|prints?|printed)\b", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?:(?![.!?]\s)[^\n]){0,300}")
 _RUN_IT = re.compile(
     r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
     r"(?:run|execute)\s+(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
@@ -88,12 +104,51 @@ def wants_a_file(state: AgentState) -> bool:
 
 
 def file_to_run(state: AgentState) -> str | None:
-    """The one Python file that the user asked to run, if they named exactly one."""
-    if state.typed is not None:
-        return None
+    """The one Python file that the user asked to run, if they named exactly one.
+
+    A run for a model's rewording of the request (a subtask, a branch of a tree search) runs
+    it too if the rewording names it. Unlike a save, that changes nothing.
+    """
     words = request_text(state.own_words)
     programs = {name for name in _TARGET.findall(words) if name.lower().endswith(".py")}
-    return programs.pop() if len(programs) == 1 and _RUN.search(words) else None
+    if len(programs) != 1:
+        return None
+    program = programs.pop()
+    if state.typed is not None and not _is_one_of(program, _TARGET.findall(state.user_input)):
+        return None
+    return program if _asks_to_run(words, program) is not None else None
+
+
+def _asks_to_run(words: str, program: str) -> int | None:
+    """Where the words ask to run this program: by its name, or as "it" or "the script"."""
+    for match in _RUN.finditer(words):
+        named = _RUN_NAMED.match(match["rest"])
+        if same_file(named[1], program) if named else _RUN_THE_FILE.match(match["rest"]):
+            return match.start()
+    return None
+
+
+def saves_the_result(state: AgentState) -> bool:
+    """Whether the file to save is to say what the program printed.
+
+    It is when the words say "output" or "result", or ask for the save after the run. "Save a
+    summary of notes.md to a.md and run b.py" are two separate wishes.
+    """
+    program, save = file_to_run(state), file_to_save(state)
+    if program is None or save is None:
+        return False
+    words = request_text(state.own_words)
+    run_at = _asks_to_run(words, program) or 0
+    for match in [*_SAVE.finditer(words), *_MAKE.finditer(words)]:
+        after_the_run = match.start() > run_at
+        wish = _SENTENCE.match(words, match.start(), len(words) if after_the_run else run_at)
+        said = wish[0] if wish else ""
+        if _RESULT.search(said):
+            return True
+        others = [n for n in _TARGET.findall(said) if not _is_one_of(n, [program, save.path])]
+        if after_the_run and not others:
+            return True
+    return False
 
 
 def wants_earlier_code(state: AgentState) -> bool:
@@ -130,16 +185,58 @@ def tools_needed(state: AgentState, tool_names: list[str]) -> bool:
     done = [result.tool_name for result in state.tool_results if result.success]
     if any(sum(_names(step, name) for step in steps) > done.count(name) for name in tool_names):
         return True
-    words = instruction_text(state.own_words)
-    if _SEVERAL.search(words):
-        return True
-    arguments = json.dumps([call.arguments for call in calls], ensure_ascii=False, default=str)
-    used = arguments.lower().replace("\\\\", "/")
-    # A file to update is read first. One that is only written needn't be.
+    return bool(_SEVERAL.search(instruction_text(state.own_words)) or unread(state))
+
+
+def unread(state: AgentState) -> list[str]:
+    """The files and addresses that the user named and that no call has used yet.
+
+    Each call accounts for one name, so reading release-notes.md or docs/notes.md isn't
+    reading notes.md when the user named both. The file to save needn't be read, unless it
+    is there already and is to be updated.
+    """
     save = file_to_save(state)
-    written = _plain(save.path) if save and not save.update else ""
-    named = {_plain(name) for name in _TARGET.findall(words)}
-    return any(name not in used for name in named - {written})
+    named = dict.fromkeys(map(_plain, _TARGET.findall(instruction_text(state.own_words))))
+    if save and not save.update:
+        named.pop(_plain(save.path), None)
+    calls = [call for m in state.messages for call in m.tool_calls or []]
+    used = dict.fromkeys(_plain(name) for call in calls for name in _used_by(call))
+    # The user may write Notes.md for notes.md, or leave out the folder.
+    for tells_apart in (_as_it_is, str.lower, _without_folder):
+        for name in list(named):
+            match = next((u for u in used if tells_apart(u) == tells_apart(name)), None)
+            if match is not None and (tells_apart is not _without_folder or "/" not in name):
+                del named[name], used[match]
+    return list(named)
+
+
+def _used_by(call: ToolCall) -> list[str]:
+    """The files and addresses that a tool call is about."""
+    arguments = dict(call.arguments)
+    if "path" in arguments:
+        arguments.pop("content", None)  # what a call writes; without a path it can be the path
+    arguments.pop("query", None)
+    texts = _strings_in(str(arguments.pop("code", "")))
+    texts += [value for value in arguments.values() if isinstance(value, str)]
+    return [name for text in texts for name in _TARGET.findall(text)]
+
+
+def _strings_in(code: str) -> list[str]:
+    """The strings in Python code, without its comments. All of it when it doesn't parse."""
+    try:
+        nodes = ast.walk(ast.parse(code))
+    except (SyntaxError, ValueError, RecursionError):
+        return [code]
+    return [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def same_file(name: object, other: str) -> bool:
+    """Whether two paths name the same file: "./a.md" and "a.md" do."""
+    return _plain(str(name)) == _plain(other)
+
+
+def _is_one_of(name: str, others: list[str]) -> bool:
+    return any(same_file(name, other) for other in others)
 
 
 def _names(step: str, tool: str) -> bool:
@@ -147,4 +244,12 @@ def _names(step: str, tool: str) -> bool:
 
 
 def _plain(name: str) -> str:
-    return name.lower().replace("\\", "/").strip("./:")
+    return name.replace("\\", "/").strip("./:")
+
+
+def _as_it_is(name: str) -> str:
+    return name
+
+
+def _without_folder(name: str) -> str:
+    return name.lower().rsplit("/", 1)[-1]

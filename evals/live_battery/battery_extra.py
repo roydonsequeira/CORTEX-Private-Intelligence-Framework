@@ -375,7 +375,12 @@ CASES = [
             "maxs": 60,
         },
         # It runs since the sandbox allows csv, but the user has named no file.
-        {"p": "run it", "any": ["not found", "exist", "no such file", "path"], "maxs": 60},
+        {
+            "p": "run it",
+            "any": ["not found", "exist", "no such file", "path"],
+            "tools": ["python_exec"],
+            "maxs": 60,
+        },
     ),
     conv(
         "D08 fastapi + run",

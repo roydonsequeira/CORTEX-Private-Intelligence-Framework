@@ -11,14 +11,18 @@ from opentelemetry.trace import Span
 from pydantic import BaseModel, Field
 
 from quietpost.agent.asked import (
+    Save,
     file_to_run,
     file_to_save,
+    same_file,
+    saves_the_result,
     steps_for_the_model,
     tools_needed,
+    unread,
     wants_a_file,
     wants_earlier_code,
 )
-from quietpost.agent.executor import Executor, is_write
+from quietpost.agent.executor import Executor, is_write, worked
 from quietpost.agent.loop import LATSLoop
 from quietpost.agent.planner import Planner
 from quietpost.agent.reflector import Reflector
@@ -75,6 +79,9 @@ class AgentState(BaseModel):
     hinted: bool = Field(default=False, exclude=True)
     # Set when the sandbox refused code the user supplied: the answer to give.
     refusal: str | None = Field(default=None, exclude=True)
+    # What Quietpost didn't do and the user has to know. It goes under the answer: a model that
+    # is asked to pass it on may leave it out.
+    notices: list[str] = Field(default_factory=list, exclude=True)
 
     @property
     def own_words(self) -> str:
@@ -154,9 +161,12 @@ class AgentKernel:
 
             if escalated is not None:
                 state = escalated
-            elif state.final_answer and not state.streamed_final:
-                for chunk in _chunk_text(state.final_answer):
+            elif state.final_answer:
+                notices = "" if model_failed else "".join(f"\n\n{n}" for n in state.notices)
+                rest = notices if state.streamed_final else state.final_answer + notices
+                for chunk in _chunk_text(rest):
                     await self._emit(event_queue, {"type": "token", "value": chunk})
+                state.final_answer += notices
 
             await self._emit(event_queue, {"type": "done", "steps_taken": state.steps_taken})
             if _persist:
@@ -205,7 +215,9 @@ class AgentKernel:
             return None
 
         if history and is_outside(history[-1]) and wants_earlier_code(state):
-            state.earlier_code = _python_code(await self._memory_manager.last_answer(sid))
+            # The answer that was checked above, not a newer one from a request that ran
+            # meanwhile in the same session.
+            state.earlier_code = _python_code(history[-1].whole or history[-1].content)
 
         started = time.monotonic()
         deadline = started + self._settings.max_run_seconds
@@ -443,10 +455,21 @@ class AgentKernel:
         the file should say.
         """
         run, save = file_to_run(state), file_to_save(state)
+        if run and save and same_file(run, save.path):
+            # "Create report.py ... and run it": the program has to be there first. If it
+            # couldn't be written, a file of that name is another program.
+            if await self._save(state, save, event_queue, capability):
+                await self._executor.run_file(
+                    state, self._tool_registry, self._router, run, event_queue, capability
+                )
+            return
         if run:
-            await self._executor.run_file(
+            ran = await self._executor.run_file(
                 state, self._tool_registry, self._router, run, event_queue, capability
             )
+            if save and not ran and saves_the_result(state):
+                await self._executor.leave_unsaved(state, save.path, run, event_queue)
+                return
         elif state.earlier_code:
             await self._executor.run_tool_for_model(
                 state,
@@ -458,16 +481,30 @@ class AgentKernel:
                 capability,
                 Origin.OUTSIDE,
             )
-        if save and not any(call.get("path") == save.path for call in _writes(state)):
-            await self._executor.run_tool_for_model(
-                state,
-                self._tool_registry,
-                self._router,
-                "filesystem",
-                {"action": "write_file", "path": save.path, "overwrite": save.update},
-                event_queue,
-                capability,
-            )
+        if save:
+            await self._save(state, save, event_queue, capability)
+
+    async def _save(
+        self,
+        state: AgentState,
+        save: Save,
+        event_queue: asyncio.Queue[dict[str, Any]] | None,
+        capability: ModelCapability,
+    ) -> bool:
+        """Write the file that the user named, unless the model has. Returns whether it's there."""
+        outcome = _outcome_of_write(state, save.path)
+        if outcome is not None:
+            return outcome
+        await self._executor.run_tool_for_model(
+            state,
+            self._tool_registry,
+            self._router,
+            "filesystem",
+            {"action": "write_file", "path": save.path, "overwrite": save.update},
+            event_queue,
+            capability,
+        )
+        return worked(state.messages[-1])
 
     async def _discard_answer(
         self, state: AgentState, event_queue: asyncio.Queue[dict[str, Any]] | None
@@ -882,6 +919,17 @@ def _writes(state: AgentState) -> list[dict[str, Any]]:
     return [call.arguments for call in calls if is_write(call.name, call.arguments)]
 
 
+def _outcome_of_write(state: AgentState, path: str) -> bool | None:
+    """Whether the last call that was to write this file did. None if there was no such call."""
+    outcome = None
+    for at, message in enumerate(state.messages):
+        results = state.messages[at + 1 :]
+        for call, result in zip(message.tool_calls or [], results, strict=False):
+            if is_write(call.name, call.arguments) and same_file(call.arguments.get("path"), path):
+                outcome = worked(result)
+    return outcome
+
+
 def _is_file_missing(state: AgentState) -> bool:
     """Whether the user asked for a new file, left the name to the model, and got none."""
     return wants_a_file(state) and not _writes(state)
@@ -889,9 +937,13 @@ def _is_file_missing(state: AgentState) -> bool:
 
 def _is_done_by_code(tool: str, state: AgentState) -> bool:
     """Whether Quietpost makes the planned call to this tool itself (see _run_and_save)."""
+    program = file_to_run(state)
     if tool == "python_exec":
-        return bool(file_to_run(state) or state.earlier_code)
-    return tool == "filesystem" and file_to_save(state) is not None
+        return bool(program or state.earlier_code)
+    if tool != "filesystem" or file_to_save(state) is None:
+        return False
+    # What the user named is read first, and that call is the model's to make.
+    return not [name for name in unread(state) if not (program and same_file(name, program))]
 
 
 def _next_recovery(tool: str, answer: str, available: set[str]) -> str | None:

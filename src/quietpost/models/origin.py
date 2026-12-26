@@ -52,6 +52,7 @@ def without_outside_text(messages: Iterable[Message]) -> list[Message]:
             update={
                 "content": message.stand_in or _KEPT_BACK.format(len(message.content)),
                 "origin": Origin.QUIETPOST,
+                "whole": None,
                 # What a model that was shown the text put into a call is outside text too.
                 "tool_calls": None,
             }

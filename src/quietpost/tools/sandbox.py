@@ -33,6 +33,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import structlog
 from pydantic import BaseModel
 from RestrictedPython import compile_restricted
 from RestrictedPython.Eval import default_guarded_getitem
@@ -52,6 +53,7 @@ from quietpost.tools.workspace import (
     resolve_workspace_path,
 )
 
+logger = structlog.get_logger(__name__)
 _tracer = get_tracer(__name__)
 
 
@@ -152,20 +154,26 @@ class ContainerSandbox(CodeSandbox):
         """Run code in an ephemeral, network-disabled, read-only container."""
         import asyncio
 
-        given = "".join(f"{name} = {text!r}\n" for name, text in (variables or {}).items())
+        given = dict(variables or {})
         with _tracer.start_as_current_span("sandbox.container.run") as span:
             span.set_attribute("sandbox.backend", "container")
             span.set_attribute("sandbox.image", self._image)
             return await asyncio.to_thread(
-                self._run_in_container, given + code, timeout_seconds, bool(given)
+                self._run_in_container, code, timeout_seconds, given
             )
 
-    def _run_in_container(self, code: str, timeout_seconds: float, outside: bool) -> SandboxResult:
+    def _run_in_container(
+        self, code: str, timeout_seconds: float, texts: dict[str, str]
+    ) -> SandboxResult:
         """Blocking Docker run with hard resource and capability limits.
 
-        ``outside`` says that the code holds a text that someone else wrote.
+        The code can use ``texts`` by name. Someone else wrote them, so what comes back then
+        counts as text from outside. They are set before the code runs and aren't put in front
+        of it: ``from __future__ import ...`` has to come first in a program.
         """
-        encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
+        outside = bool(texts)
+        given = json.dumps({"code": code, "texts": texts}, ensure_ascii=False)
+        encoded = base64.b64encode(given.encode("utf-8", "surrogatepass")).decode("ascii")
         if len(encoded) > _MAX_CONTAINER_CODE:
             return SandboxResult(
                 success=False,
@@ -177,7 +185,10 @@ class ContainerSandbox(CodeSandbox):
         command = [
             "python",
             "-c",
-            f"import base64;exec(base64.b64decode('{encoded}').decode('utf-8'))",
+            "import base64, json\n"
+            f"given = json.loads(base64.b64decode('{encoded}'))\n"
+            "globals().update(given['texts'])\n"
+            "exec(compile(given['code'], '<python_exec>', 'exec'))",
         ]
         container = client.containers.run(
             self._image,
@@ -214,8 +225,11 @@ class ContainerSandbox(CodeSandbox):
                 outside=outside,
             )
         finally:
-            with contextlib.suppress(Exception):
+            try:
                 container.remove(force=True)
+            except Exception as exc:
+                # Its record holds the code and the texts until someone removes it.
+                logger.warning("sandbox_container_left", container=container.id, error=str(exc))
 
 
 def create_sandbox(settings: Settings) -> CodeSandbox:
