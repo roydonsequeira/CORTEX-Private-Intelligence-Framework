@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import re
+from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
 from quietpost.provenance import instruction_text, request_text
@@ -71,11 +72,13 @@ _AS_IT_IS = (
     r"(?:[\s,]+and\s+(?:show|tell|give)\b[^.!?\n]{0,80})?\W*$"
 )
 _RUN_IT = re.compile(_OPENING + r"(?:run|execute)\s+" + _THAT_CODE + _AS_IT_IS, re.IGNORECASE)
-# The same for a file: "run sum.py", "please run sum.py and save the output to a.txt".
+# The same for a file: "run sum.py", "please run sum.py and save the output to a.txt". Not
+# "... but run it with n = 5" or "... and show me the result with n = 5".
+_WITH_MORE = r"[^\n]{0,300}\b(?:with|without|but|if|unless|when|after|before|using|run|execute|for\s+each)\b"
 _ONLY_RUN = re.compile(
     _OPENING + rf"(?:run|execute)\s+(?:the\s+)?(?:{_CODE}\s+)?" + _FILE
-    + rf"(?:{_AS_IT_IS}|[\s,]+(?:(?:and|then)\s+){{1,2}}(?P<save>(?:save|store|put|write|export)\b"
-    r"(?:(?![.!?]\s)[^\n]){0,200}\W*$))",
+    + rf"(?!{_WITH_MORE})(?:{_AS_IT_IS}|[\s,]+(?:(?:and|then)\s+){{1,2}}"
+    r"(?P<save>(?:save|store|put|write|export)\b(?:(?![.!?]\s)[^\n]){0,200}\W*$))",
     re.IGNORECASE,
 )
 # "Save it as sum.py", about the answer before. Not when something else is asked before that:
@@ -110,6 +113,10 @@ _NEW_PROGRAM = re.compile(
     r"(?:program|script|code|function|one)\b",
     re.IGNORECASE,
 )
+# What is between the names of a list: "in a.txt, b.txt and in c.txt".
+_AND = re.compile(r"\s*(?:,|,?\s*\band)\s+(?:in\s+|to\s+|into\s+)?(?:the\s+)?", re.IGNORECASE)
+# "Append it to log.txt", after a run: what was printed.
+_APPENDS_IT = re.compile(r"\s+(?:it|this|that|them)\b", re.IGNORECASE)
 # The words that let a call replace a file.
 _CHANGE = re.compile(
     r"\b(?:overwrite|overwriting|replace|replacing|update|updating|change|edit|modify|rewrite"
@@ -132,6 +139,48 @@ _A_PROGRAM = re.compile(r"\b(?:script|program|function|code)\s+(?:that|which|to|
 # the summary of notes.md" isn't one.
 _CHANGED = re.compile(r"(?:^|\b(?:in|to|into))\s+" + _WORDS + _FILE, re.IGNORECASE)
 
+# What makes the words after it no order: "how to open and update a.md", "don't open and run it".
+_NOT_TO_DO = (
+    r"\bhow\s+(?:to|do|does|can|could|would|should|i|you|we)\b"
+    r"|\b(?:never|not|cannot|(?:do|does|did|should|must|ca|could|would|is|are|wo)n['\u2019]?t)\b"
+    r"(?!\s+forget\b)[^,;]*$"
+)
+_NO_ORDER = re.compile(_NOT_TO_DO, re.IGNORECASE)
+# For a file that is there, also "if it says Monday, change ...", "should I go and change ...",
+# "he told me to open and change ...": a wrong yes loses the user's text.
+_NO_ORDER_TO_CHANGE = re.compile(
+    _NOT_TO_DO + r"|\b(?:if|unless|whether|why|what\s+to|where\s+to|when\s+to)\b"
+    r"|\b(?:is|are|was|were|am|do|does|did|has|have|had|should|shall|may|might|must)\s+"
+    r"(?:i|you|we|they|he|she|it|there|this|that)\b"
+    r"|\b(?:i|you|we|they|he|she)\s+(?:should|could|can|would|may|might|must|had|have|did)\b"
+    r"|\b(?:ways?|steps?|instructions?|safe|possible|allowed|able|need|have|going|plan|supposed"
+    r"|told\s+\w+|asked\s+\w+)\s+to\b"
+    r"|\b(?:who|before\s+(?:i|you|we|they)|when(?:ever)?\s+(?:i|you|we|they|people|someone))\b"
+    r"|\b(?:that|which|they|people)\s+\w+\s+(?:and|or)\s+\w+\W*$",
+    re.IGNORECASE,
+)
+# How a sentence that orders a change begins: "read a.md and update b.md", "can you ...". "The
+# team will meet and change the date in b.md" doesn't.
+_BEGINS_AS_AN_ORDER = re.compile(
+    r"\W*(?:(?:ok|okay|yes|no|now|then|and|also|so|first|next|finally|please|thanks|great|good|hi"
+    r"|hey|hello|quietpost)\W+){0,5}"
+    r"(?:(?:can|could|will|would)\s+you\s+|i(?:\s+(?:want|need|would\s+like)|['\u2019]d\s+like)"
+    r"\s+you\s+to\s+|(?:don['\u2019]?t|do\s+not)\s+)?"
+    r"(?:(?:please|also|just|go|go\s+and)\s+){0,3}"
+    r"(?:after|read|open|load|look|check|see|find|get|fetch|take|use|go|search|run|execute|create"
+    r"|make|write|save|store|put|export|add|append|insert|change|edit|update|modify|replace"
+    r"|overwrite|rewrite|fix|correct|remove|delete|rename|move|copy|compare|merge|combine"
+    r"|summari[sz]e|translate|explain|describe|tell|show|give|list|count|calculate|compute|sum|sort"
+    r"|index|analy[sz]e|review|proofread|extract|convert|download|visit|let|turn|set|clean|format"
+    r"|shorten|draft|prepare|do|try|keep|leave|ignore|touch|forget|remember|start|work|scan|pick"
+    r"|choose)\b",
+    re.IGNORECASE,
+)
+# "The launch moved to Friday, so change ..." is one as well. "I'll open it, change ..." isn't.
+_SO_CHANGE = re.compile(
+    r"[,;]\s*(?:(?:then|and|but|also)\s+){0,2}(?:(?:so|now|please)\s+){1,3}\w+\W*$", re.IGNORECASE
+)
+
 
 class Save(NamedTuple):
     """The file that the user asked for. ``update``: it is there already, to be replaced."""
@@ -142,12 +191,16 @@ class Save(NamedTuple):
 
 def file_to_save(state: AgentState) -> Save | None:
     """The one file that the user asked to save to, if they named exactly one."""
-    if state.typed is not None:
+    if state.typed is not None or files_to_change(state):
         return None  # one of several runs for the same request: they would all write it
     words = request_text(state.own_words)
-    found = {Save(match[2], bool(match[1])) for match in _MAKE.finditer(words)}
+    found = {
+        Save(match[2], bool(match[1]))
+        for match in _MAKE.finditer(words)
+        if _is_an_order(words, match.end(1) if match[1] else match.start(), change=bool(match[1]))
+    }
     for match in _SAVE.finditer(words):
-        if _PROGRAM.search(match["rest"]):
+        if not _is_an_order(words, match.start()) or _PROGRAM.search(match["rest"]):
             continue  # "write a script that saves its result to out.txt"
         places = _SAVE_TO.findall(match["rest"])
         # "save what it says in a.md to b.md" and "write about the change in a.md".
@@ -167,10 +220,28 @@ def _change_orders(words: str) -> list[re.Match[str]]:
     return [
         order
         for order in _CHANGE_ORDER.finditer(words)
-        if not _A_PROGRAM.search(
-            re.split(r"[.!?]\s|\n", words[max(0, order.start("what") - 300) : order.start("what")])[-1]
-        )
+        if not _A_PROGRAM.search(_before(words, order.start("what")))
+        and _is_an_order(words, order.start("what"), change=True)
     ]
+
+
+def _before(words: str, at: int) -> str:
+    """The part of the sentence before this place."""
+    return re.split(r"[.!?]\s|\n", words[max(0, at - 300) : at])[-1]
+
+
+def _is_an_order(words: str, at: int, change: bool = False) -> bool:
+    """Whether the words at this place can be an order, going by what the sentence says first.
+
+    In doubt it says no, above all for a change to a file that is there (``at`` is after the
+    verb then). The model that has tools can still make the call; only Quietpost doesn't make
+    it by itself.
+    """
+    before = _before(words, at)
+    if not change:
+        return not _NO_ORDER.search(before)
+    begins = _BEGINS_AS_AN_ORDER.match(before) or _SO_CHANGE.search(before)
+    return bool(begins) and not _NO_ORDER_TO_CHANGE.search(before)
 
 
 def wants_a_file(state: AgentState) -> bool:
@@ -209,6 +280,8 @@ def _asks_to_run(words: str, program: str) -> int | None:
     """
     first = next((m.start() for m in _TARGET.finditer(words) if same_file(m[1], program)), 0)
     for match in _RUN.finditer(words):
+        if not _is_an_order(words, match.start()):
+            continue
         named = _RUN_NAMED.match(match["rest"])
         if named:
             if same_file(named[1], program):
@@ -270,7 +343,8 @@ def saves_the_result(state: AgentState) -> bool:
         return False
     words = request_text(state.own_words)
     run_at = _asks_to_run(words, program) or 0
-    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words), *_change_orders(words)]
+    changes = _change_orders(words)
+    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words), *changes]
     if same_file(program, save.path):
         return min(match.start() for match in wishes) > run_at
     for match in wishes:
@@ -280,7 +354,9 @@ def saves_the_result(state: AgentState) -> bool:
         if _RESULT.search(_TARGET.sub(" ", said)):  # results.csv is no result
             return True
         others = [n for n in _TARGET.findall(said) if not _is_one_of(n, [program, save.path])]
-        if after_the_run and not others:
+        # "Run a.py and change the date in b.md": two wishes, unless it is "append it to b.md".
+        apart = match in changes and not _APPENDS_IT.match(match["what"])
+        if after_the_run and not others and not apart:
             return True
     return False
 
@@ -350,6 +426,23 @@ def wants_a_change(state: AgentState) -> bool:
         return False  # of several runs for the same request, each would change it
     orders = _change_orders(request_text(state.own_words))
     return any(_TARGET.search(order["what"]) for order in orders)
+
+
+def files_to_change(state: AgentState) -> list[str]:
+    """The files that the user listed to be changed: "in a.txt and b.txt".
+
+    Only a plain list counts. "Change the date in a.txt to the one in b.txt" names a file that
+    is to be read, and Quietpost can't tell which one that is.
+    """
+    if state.typed is not None:
+        return []
+    for order in _change_orders(request_text(state.own_words)):
+        what = order["what"]
+        names = list(_TARGET.finditer(what))
+        between = [what[one.end() : two.start()] for one, two in pairwise(names)]
+        if between and _CHANGED.search(what) and all(_AND.fullmatch(text) for text in between):
+            return list(dict.fromkeys(name[1] for name in names))
+    return []
 
 
 def without_names(words: str) -> str:
@@ -445,7 +538,9 @@ def _names(step: str, tool: str) -> bool:
 
 
 def _plain(name: str) -> str:
-    return name.replace("\\", "/").strip("./:")
+    """The name without "./" and what a sentence adds. "../a.md" is another file than "a.md"."""
+    name = name.replace("\\", "/").rstrip("./:")
+    return name if name.startswith("../") else name.lstrip("./:")
 
 
 def _as_it_is(name: str) -> str:

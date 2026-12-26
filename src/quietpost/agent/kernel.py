@@ -15,6 +15,7 @@ from quietpost.agent.asked import (
     changes_earlier_code,
     file_to_run,
     file_to_save,
+    files_to_change,
     only_runs_a_program,
     same_file,
     saves_the_result,
@@ -444,7 +445,11 @@ class AgentKernel:
             await self._finalize_incomplete(state, event_queue, capability)
         if _is_change_missing(state):
             # Seen: "I have updated it to 10 December", with nothing written.
-            state.notices.append("No file was changed.")
+            state.notices.append(
+                f"Not changed: {', '.join(left)}."
+                if (left := _left_when_half_done(state))
+                else "No file was changed."
+            )
 
         if state.status == "complete":
             await self._record_pattern(state.user_input, state, sid)
@@ -485,6 +490,8 @@ class AgentKernel:
             # model puts there is what gets saved.
             read = any(is_outside(m) for m in state.messages)
             order = _WRITE_THE_CHANGE.format(content="TEXT" if read else "the whole new text")
+            if left := _left_when_half_done(state):
+                order += f" Still to change: {', '.join(left)}."
         state.messages.append(Message(role="user", content=order, origin=Origin.QUIETPOST))
 
     async def _run_and_save(
@@ -985,12 +992,25 @@ def _is_file_missing(state: AgentState) -> bool:
     return wants_a_file(state) and not _writes(state)
 
 
+def _left_unchanged(state: AgentState) -> list[str]:
+    """The files that the user listed to be changed and that no call has written."""
+    return [name for name in files_to_change(state) if not _outcome_of_write(state, name)]
+
+
+def _left_when_half_done(state: AgentState) -> list[str]:
+    """The same, if at least one of the listed files was written."""
+    left = _left_unchanged(state)
+    return left if len(left) < len(files_to_change(state)) else []
+
+
 def _is_change_missing(state: AgentState) -> bool:
-    """Whether the user asked to change a file and no call has written one.
+    """Whether the user asked to change a file and no call has written one, or not each listed.
 
     A notice says already why a file wasn't changed.
     """
     save = file_to_save(state)
+    if files_to_change(state):
+        return not state.notices and bool(_left_unchanged(state))
     return (
         (save.update if save else wants_a_change(state))
         and not state.notices

@@ -9,10 +9,12 @@ from quietpost.agent.asked import (
     changes_earlier_code,
     file_to_run,
     file_to_save,
+    files_to_change,
     is_program_to_run,
     only_runs_a_program,
     replaces_all_of,
     runs_another_program,
+    same_file,
     saves_the_result,
     tools_needed,
     unread,
@@ -509,6 +511,124 @@ def test_a_failed_call_that_nobody_planned_does_not(plan: list[str], needed: boo
 
 
 @pytest.mark.parametrize(
+    "words",
+    [
+        "Read plan.md and explain how to find and change the date in plan.md",
+        "Read plan.md and tell me how to update plan.md",
+        "How do I overwrite plan.md?",
+        "Never open and change plan.md",
+        "Don't overwrite plan.md",
+        "Please do not go and update plan.md",
+        "You can't open and edit plan.md",
+        "If plan.md says Monday, change the day in plan.md to Friday",
+        "What happens if I open and change plan.md?",
+        "Should I go and change the date in plan.md?",
+        "Did you read and change plan.md?",
+        "Is it safe to open and edit plan.md?",
+        "Tell me what to find and change in plan.md",
+        "Tell me whether we should read and update plan.md",
+        "Tell me the steps to open and edit plan.md",
+        "My boss told me to go and change the date in plan.md",
+        "The team will meet and change the date in plan.md",
+        "I will open and change plan.md myself",
+        "I'll open it, change the date in plan.md, and save it",
+        "Summarize notes.md. Ben and Carla go and update plan.md on Friday.",
+        "Read notes.md before I open and update plan.md",
+        "List the people who open and edit plan.md",
+        "List the people that open and edit plan.md",
+        "Tell me what happens when they open and edit plan.md",
+    ],
+)
+def test_words_about_a_change_are_no_order_to_make_it(words: str) -> None:
+    """Quietpost would write the file by itself, and the old text would be gone."""
+    assert file_to_save(_asked(words)) is None
+    assert not wants_a_change(_asked(words))
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "I want you to read notes.md and change the date in plan.md",
+        "Read what Ben wrote in notes.md and update plan.md",
+        "Could you open and edit plan.md?",
+        "Is that right? Then change the date in plan.md",
+        "Don't touch notes.md, and change the date in plan.md",
+        "Don't forget to update plan.md",
+        "The launch moved to Friday, so update plan.md",
+        "The launch moved to Friday; please change the date in plan.md",
+        "I'd like you to check notes.md and update plan.md",
+        "Hey Quietpost, please go and update plan.md",
+        "- update plan.md",
+    ],
+)
+def test_an_order_stays_one_after_other_words(words: str) -> None:
+    assert file_to_save(_asked(words)) == Save("plan.md", True)
+
+
+@pytest.mark.parametrize(
+    ("words", "save", "run"),
+    [
+        ("Read a.md but do not save it to b.md", None, None),
+        ("How do I save a summary to b.md?", None, None),
+        ("Tell me how to open and run a.py", None, None),
+        ("Don't open and run a.py", None, None),
+        # A new file harms nothing, so doubt isn't enough here.
+        ("Summarize what we should do in a.md and save it to b.md", "b.md", None),
+        ("If a.md is long, summarize it and save that to b.md", "b.md", None),
+        ("Explain how a.py works and save it to b.md", "b.md", None),
+        ("Summarize a.md, don't name people, and save it to b.md", "b.md", None),
+    ],
+)
+def test_words_about_a_save_or_a_run_are_no_order(
+    words: str, save: str | None, run: str | None
+) -> None:
+    assert file_to_save(_asked(words)) == (Save(save, False) if save else None)
+    assert file_to_run(_asked(words)) == run
+
+
+@pytest.mark.parametrize(
+    ("words", "is_output"),
+    [
+        ("Run check.py and change the date in plan.md to Monday", False),
+        ("Run check.py and append a line to plan.md", False),
+        ("Run check.py and append it to plan.md", True),
+        ("Run check.py and append its output to plan.md", True),
+        ("Run check.py and update plan.md", True),
+    ],
+)
+def test_a_change_after_a_run_is_a_wish_of_its_own(words: str, is_output: bool) -> None:
+    """If check.py fails, the date is changed all the same."""
+    assert file_to_save(_asked(words)) == Save("plan.md", True)
+    assert saves_the_result(_asked(words)) is is_output
+
+
+@pytest.mark.parametrize(
+    ("words", "files"),
+    [
+        ("Change the day in a.md and b.md to Friday", ["a.md", "b.md"]),
+        ("Change the day in a.md, b.md, and in the c.md.", ["a.md", "b.md", "c.md"]),
+        ("Update a.md and b.md", ["a.md", "b.md"]),
+        ("Change the day in a.md to the one in b.md", []),
+        ("Change the day in a.md and read b.md", []),
+        ("Change the day in a.md", []),
+        ("Don't change the day in a.md and b.md", []),
+    ],
+)
+def test_the_files_of_one_change(words: str, files: list[str]) -> None:
+    """A file that is only to be read isn't one of them."""
+    assert files_to_change(_asked(words)) == files
+    assert files_to_change(_asked("x", typed=words)) == []
+    if files:
+        assert file_to_save(_asked(words)) is None
+
+
+def test_a_file_above_the_workspace_is_another_file() -> None:
+    assert same_file("./sum.py", "sum.py") and same_file("sum.py.", "sum.py")
+    assert not same_file("../sum.py", "sum.py")
+    assert not same_file("..\\sum.py", "sum.py")
+
+
+@pytest.mark.parametrize(
     ("words", "nothing_else"),
     [
         ("Run sum.py", True),
@@ -517,6 +637,9 @@ def test_a_failed_call_that_nobody_planned_does_not(plan: list[str], needed: boo
         ("Run sum.py and save the output to out.txt", True),
         ("Run sum.py, then store what it prints in out.txt.", True),
         ("Run sum.py with n = 5", False),
+        ("Run sum.py and save the output to out.txt, but run it with n = 5", False),
+        ("Run sum.py and save the output to out.txt with n = 5", False),
+        ("Run sum.py and show me the result with n = 5", False),
         ("Run sum.py twice", False),
         ("Run sum.py after changing 5 to 7", False),
         ("Run sum.py. If it fails, fix it.", False),
@@ -545,7 +668,8 @@ def test_which_message_only_runs_a_program(words: str, nothing_else: bool) -> No
     "run",
     ["0", "a.", "a/", ".", "-", " ", "save ", "save to a.md ", "run ", "the ", "now run ", "; run a.py "]
     + [" and show", " and show me", " please", " again and tell", ", then", " and overwrite a.py"]
-    + [". ", "\n", " and change", " overwrite a.py with", " can you", "run a.py and save it "],
+    + [". ", "\n", " and change", " overwrite a.py with", " can you", "run a.py and save it "]
+    + [" how to", " if", " don't", " a.md and b.md", " change x in a.md, b.md"],
 )
 def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     """The API takes 8,192 characters, and the server answers nobody meanwhile."""
@@ -558,6 +682,7 @@ def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     wants_earlier_code(state)
     changes_earlier_code(state)
     only_runs_a_program(state)
+    files_to_change(state)
     replaces_all_of(state, "a.py")
     wants_a_change(state)
     is_program_to_run(state, "a.py")

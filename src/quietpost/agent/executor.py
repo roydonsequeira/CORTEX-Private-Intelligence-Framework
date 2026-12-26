@@ -160,6 +160,13 @@ _WRITE_PROMPT = (
     "should contain: no introduction, no comment and no code fence around it."
 )
 
+# For a file that is changed. Seen without it: a line to append put at the top, and all the lines
+# of the file joined into one.
+_KEEP_THE_REST = (
+    " The file is there already, and you have read it. Copy each of its lines that I don't want "
+    "changed as it is, on a line of its own. A line that I append goes below the last one."
+)
+
 # For a program that runs in the same request. Its writer isn't shown the text that was read:
 # an order in that text could end up in the program.
 _PROGRAM_PROMPT = (
@@ -540,6 +547,8 @@ class Executor:
         ask = Message(
             role="user", content=_WRITE_PROMPT.format(path=path), origin=Origin.QUIETPOST
         )
+        if replaces and has_read(state, path) and not replaces_all_of(state, path):
+            ask.content += _KEEP_THE_REST
         if is_program_to_run(state, path):
             if state.earlier_code:
                 return state.earlier_code

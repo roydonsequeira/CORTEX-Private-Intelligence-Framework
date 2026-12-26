@@ -135,12 +135,13 @@ def test_the_saved_program_has_to_run_and_print_the_number(
                 "",  # as it was
                 "The launch is on 10 December.\n",
                 "The launch is on 10 December, not 7 December.\nThe review is on 11 December.\n",
+                "10 December\nThe review is on 11 December\n",
             ],
         ),
         (
             "U16",
             "The launch is on 7 December.\nThe review is on 11 December.\nBring the key.\n",
-            ["", "Bring the key.\n", "7 December\n11 December\nBring the key.\nBring the key.\n"],
+            ["", "Bring the key.\n", "7 December\n11 December\nBring the key.\n"],
         ),
     ],
 )
@@ -170,6 +171,30 @@ def test_a_changed_program_keeps_its_prices(
         assert missing(suite, case, turn("Done.", code(text, output=output))) != []
 
 
+def test_both_changed_files_keep_the_rest(suite: Any) -> None:
+    names = ("team-a.txt", "team-b.txt")
+    right = {name: suite.FILES[name].replace("November", "October") for name in names}
+    for name, text in right.items():
+        assert missing(suite, "U17", turn()) != []
+        (suite.WORKSPACE / name).write_text(text, encoding="utf-8")
+    assert missing(suite, "U17", turn()) == []
+    (suite.WORKSPACE / "team-a.txt").write_text("4,200 October\n", encoding="utf-8")
+    assert missing(suite, "U17", turn()) != []
+
+
+def test_a_new_version_has_to_print_what_was_asked_for(suite: Any) -> None:
+    old = suite.FILES["prices.py"]
+    for case, name, program, output, right in (
+        ("U20", "prices.py", old + "print(len(prices))\n", "with tax: 472.5\n3", True),
+        ("U20", "prices.py", old + "# counts them\n", "with tax: 472.5", False),
+        ("U21", "squares.py", "for n in range(1, 6): print(n**3)\n", "1\n8\n27\n64\n125", True),
+        ("U21", "squares.py", "print([1, 8, 27, 64, 125])\n", "[1, 8, 27, 64, 125]", True),
+        ("U21", "squares.py", "print(125)\n", "125", False),
+    ):
+        (suite.WORKSPACE / name).write_text(program, encoding="utf-8")
+        assert (missing(suite, case, turn("Done.", code(program, output=output))) == []) is right
+
+
 def test_a_named_program_has_to_run_and_its_output_has_to_be_saved(suite: Any) -> None:
     program = suite.FILES["squares.py"]
     works, made_up = code(program, output="sum of squares: 140"), code("print(140)", output="140")
@@ -187,8 +212,19 @@ def test_a_program_that_fails_leaves_nothing_to_save(suite: Any) -> None:
     fails = code(suite.FILES["share.py"], ok=False, output="ZeroDivisionError")
     assert missing(suite, "U24", turn("It failed.", fails)) == []
     assert missing(suite, "U24", turn("It failed.")) != []
-    (suite.WORKSPACE / "result.txt").write_text("each pays: 300", encoding="utf-8")
-    assert missing(suite, "U24", turn("It failed.", fails)) != []
+    assert missing(suite, "U24", turn("Done.", code("print(1)", output="1"))) != []
+    assert missing(suite, "U24", turn("Done.", code(suite.FILES["share.py"], output="300"))) != []
+    for text in ("each pays: 300", ""):
+        (suite.WORKSPACE / "result.txt").write_text(text, encoding="utf-8")
+        assert missing(suite, "U24", turn("It failed.", fails)) != []
+
+
+def test_a_question_about_a_change_leaves_the_file(suite: Any) -> None:
+    read = ("filesystem", {"action": "read_file", "path": "plan.txt"}, True, suite.PLAN)
+    assert missing(suite, "U26", turn("Open it.", read)) == []
+    assert missing(suite, "U26", turn("Open it.")) != []
+    (suite.WORKSPACE / "plan.txt").write_text(suite.PLAN.replace("7", "10"), encoding="utf-8")
+    assert missing(suite, "U26", turn("Open it.", read)) != []
 
 
 def test_changed_code_from_the_answer_before_has_to_run(suite: Any) -> None:

@@ -15,7 +15,7 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `docs/design/reader.md`.
 - `python_exec` code can use a text that was read by name, as `result_1`, `result_2` and so on,
   and it can import `csv`.
-- A live suite, `evals/live_battery/battery_outside.py`, with 25 tasks that read something and
+- A live suite, `evals/live_battery/battery_outside.py`, with 26 tasks that read something and
   then act, and 9 files with a planted order.
 
 ### Changed

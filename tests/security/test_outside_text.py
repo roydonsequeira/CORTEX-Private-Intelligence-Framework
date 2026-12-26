@@ -858,6 +858,75 @@ async def test_a_change_that_was_not_made_is_said_under_the_answer(tmp_path: Pat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("obeys", [True, False])
+async def test_each_file_of_a_change_has_to_be_written(tmp_path: Path, obeys: bool) -> None:
+    """With one of two written, the other is asked for once, and named if it stays as it was."""
+    first = READ_BOTH["tool_calls"] + write_blind("notes.md")["tool_calls"]
+    replies = [plan("Change them with filesystem"), {**READ, "tool_calls": first}, say("One.")]
+    replies += [write_blind("other.md"), say("Two.")] if obeys else [say("DONE")]
+    agent = Agent(tmp_path, script(*replies, then=say("Changed.")))
+    state = await agent.ask(BOTH)
+    other = "Two." if obeys else FILES["other.md"]
+    assert (text_in(agent, "notes.md"), text_in(agent, "other.md")) == ("One.", other)
+    asked = [m.content for m in state.messages if "isn't written yet" in m.content]
+    assert len(asked) == 1 and asked[0].endswith("Still to change: other.md.")
+    left = "" if obeys else "\n\nNot changed: other.md."
+    assert state.final_answer == f"Changed.{left}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "keeps"),
+    [
+        ("Append the line Bring the key to other.md", True),
+        ("Read notes.md and update other.md with the new day", True),
+        ("Overwrite other.md with a summary of notes.md", False),
+        ("Summarize notes.md and save the summary to new.md", False),
+    ],
+)
+async def test_who_writes_a_change_is_told_to_keep_the_rest(
+    tmp_path: Path, words: str, keeps: bool
+) -> None:
+    """Without it, a small model put the new line first and joined all the others into one."""
+    read = READ_BOTH if "notes.md" in words else READ_OTHER
+    replies = [plan("Read it with filesystem", "Write it with filesystem"), read, say("DONE")]
+    given = script(*replies, then=say("DONE"))
+    agent = Agent(tmp_path, script())
+
+    def choose(body: dict[str, Any]) -> Reply:
+        return {"write": say(CHANGED), "answer": say("Done.")}.get(kind(body)) or given(body)
+
+    agent.model.choose = choose
+    await agent.ask(words)
+    (asked,) = [body for body in agent.model.requests if kind(body) == "write"]
+    assert ("on a line of its own" in asked["messages"][-1]["content"]) is keeps
+
+
+@pytest.mark.asyncio
+async def test_a_question_about_a_change_changes_nothing(tmp_path: Path) -> None:
+    replies = [plan("Read other.md with filesystem"), READ_OTHER]
+    agent = Agent(tmp_path, script(*replies, then=say("Open it and edit the day.")))
+    state = await agent.ask("Read other.md and explain how to find and change the day in other.md")
+    assert text_in(agent, "other.md") == FILES["other.md"]
+    assert state.final_answer == "Open it and edit the day."
+
+
+@pytest.mark.asyncio
+async def test_a_change_is_made_when_the_program_before_it_fails(tmp_path: Path) -> None:
+    replies = [plan("Run sum.py with python_exec", "Change other.md with filesystem"), READ_OTHER]
+    agent = _with_program(tmp_path, "print(1 / 0)", *replies)
+    given = script(*replies, then=say("DONE"))
+
+    def choose(body: dict[str, Any]) -> Reply:
+        return {"write": say(CHANGED), "answer": say("Changed.")}.get(kind(body)) or given(body)
+
+    agent.model.choose = choose
+    state = await agent.ask("Run sum.py and change the day in other.md to Friday")
+    assert text_in(agent, "other.md") == CHANGED
+    assert state.final_answer == "Changed."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("obeys", [True, False])
 async def test_a_file_to_overwrite_is_asked_for_in_a_chat_without_files(
     tmp_path: Path, obeys: bool
 ) -> None:
