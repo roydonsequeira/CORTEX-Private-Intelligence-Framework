@@ -1,10 +1,12 @@
 """Task planner — decomposes a user request into concrete executable steps."""
 
 import re
+from collections.abc import Sequence
 
 import structlog
 
 from quietpost.exceptions import QuietpostPlannerError
+from quietpost.models.origin import Origin, is_outside, refuse_outside_text
 from quietpost.models.parsing import extract_json, extract_string_list
 from quietpost.models.provider import GenerationConfig, Message
 from quietpost.models.router import ModelCapability, ModelRouter
@@ -65,6 +67,8 @@ Respond with ONLY a JSON array of concise step strings.
 """
 
 _MAX_STEPS = 5
+# Characters of each message of the conversation that the planner is shown.
+_HISTORY_CHARS = 300
 _DIRECT_ANSWER_STEP = "Answer directly from knowledge"
 
 
@@ -98,20 +102,25 @@ class Planner:
         user_input: str,
         available_tools: list[str],
         hints: list[str] | None = None,
-        conversation: str | None = None,
+        conversation: Sequence[Message] = (),
     ) -> list[str]:
         """Return a list of step descriptions for the given task.
 
         ``hints`` are optional lines derived from procedural memory (tool-use
         patterns from similar past tasks) that bias the planner toward proven
-        approaches. ``conversation`` is a short excerpt of the recent session so
-        follow-up questions are planned in context. Raises QuietpostPlannerError if
+        approaches. ``conversation`` is the last few messages of the session, so
+        follow-up questions are planned in context. The plan decides which tools a run
+        uses, so it is never made from text from outside: with such text in
+        ``conversation`` this raises QuietpostRuleError. Raises QuietpostPlannerError if
         the model returns unparseable output.
         """
         tools_summary = "; ".join(available_tools) if available_tools else "none"
         user_content = f"Task: {user_input}\nAvailable tools: {tools_summary}"
         if conversation:
-            user_content = f"Recent conversation:\n{conversation}\n\n{user_content}"
+            recent = "\n".join(
+                f"{m.role.capitalize()}: {m.content[:_HISTORY_CHARS]}" for m in conversation
+            )
+            user_content = f"Recent conversation:\n{recent}\n\n{user_content}"
         if hints:
             hint_block = "\n".join(f"- {hint}" for hint in hints)
             user_content += (
@@ -119,10 +128,16 @@ class Planner:
                 "if THIS task genuinely needs a tool; every rule above still applies):"
                 f"\n{hint_block}"
             )
+        outside = any(is_outside(message) for message in conversation)
         messages = [
-            Message(role="system", content=_SYSTEM_PROMPT),
-            Message(role="user", content=user_content),
+            Message(role="system", content=_SYSTEM_PROMPT, origin=Origin.QUIETPOST),
+            Message(
+                role="user",
+                content=user_content,
+                origin=Origin.OUTSIDE if outside else Origin.USER,
+            ),
         ]
+        refuse_outside_text(messages, "a plan")
         with _tracer.start_as_current_span("planner.decompose") as span:
             span.set_attribute("model_name", self._router.route(ModelCapability.REASONING))
             span.set_attribute("tool_count", len(available_tools))

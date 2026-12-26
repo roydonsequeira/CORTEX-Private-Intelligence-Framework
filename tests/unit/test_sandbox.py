@@ -1,9 +1,14 @@
 """Unit tests for the pluggable code sandboxes."""
 
+import ast
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import structlog
 
 from quietpost.config.settings import Settings
 from quietpost.tools.sandbox import (
@@ -462,3 +467,100 @@ def test_create_sandbox_gives_restricted_backend_the_workspace(tmp_path: Any) ->
     assert "read workspace files with open()" in reads.schema.description
     assert "No file access" in no_files.schema.description
     assert reads.schema.name == no_files.schema.name == "python_exec"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "outside"),
+    [
+        ("print(open('a.txt').read())", True),
+        ("int(open('a.txt').read())", True),  # the error quotes the file
+        ("print(2 + 2)", False),
+        ("print(open('missing.txt').read())", False),
+    ],
+)
+async def test_the_sandbox_says_when_code_read_a_file(
+    tmp_path: Path, code: str, outside: bool
+) -> None:
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+    result = await RestrictedSandbox(allowed_root=tmp_path).run(code, timeout_seconds=10.0)
+    assert result.outside is outside
+
+
+@pytest.mark.asyncio
+async def test_a_table_is_read_by_the_names_of_its_columns() -> None:
+    table = "item,amount\nlamp,1250\n\"desk, oak\",3480\n"
+    code = "import csv\nprint(sum(int(r['amount']) for r in csv.DictReader(result_1.splitlines())))"
+    result = await RestrictedSandbox().run(code, 10.0, {"result_1": table})
+    assert (result.output, result.error) == ("4730", None)
+
+
+@pytest.mark.asyncio
+async def test_code_can_use_a_text_by_name() -> None:
+    """As a string, whatever it holds: it is never run as code."""
+    text = "it's \"quoted\"\n'''\nprint('ran')"
+    result = await RestrictedSandbox().run(
+        "print(len(result_1), type(result_1) is str)", 10.0, {"result_1": text}
+    )
+    assert (result.output.strip(), result.error) == (f"{len(text)} True", None)
+
+
+async def _run_the_container_command(code: str, texts: dict[str, str]) -> tuple[str, str]:
+    """Run what the container would, with this Python and no container: (output, error)."""
+    client, _ = _fake_docker_client(exit_code=0, logs=b"ok")
+    result = await ContainerSandbox(client=client).run(code, 5.0, texts)
+    assert result.outside is bool(texts)
+    command = client.containers.run.call_args.kwargs["command"]
+    assert command[0] == "python"
+    done = subprocess.run(
+        [sys.executable, "-X", "utf8", *command[1:]], capture_output=True, encoding="utf-8", timeout=60
+    )
+    return done.stdout.strip(), done.stderr
+
+
+@pytest.mark.asyncio
+async def test_container_sandbox_gets_the_texts_as_strings() -> None:
+    """Whatever they hold: they are never run as code."""
+    text = "it's \"quoted\"\n'''\nprint('ran') ₹ हिन्दी \\n"
+    output, error = await _run_the_container_command("print(repr(result_1))", {"result_1": text})
+    assert (ast.literal_eval(output), error) == (text, "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("texts", [{}, {"result_1": "one two"}], ids=["no text", "a text"])
+async def test_container_code_may_start_with_a_future_import(texts: dict[str, str]) -> None:
+    """Python takes that line only at the top, so nothing may be put in front of the code."""
+    code = (
+        '"""A program."""\nfrom __future__ import annotations\n\n'
+        "def words(text: Undefined) -> int:\n    return len(text.split())\n\n"
+        "if __name__ == '__main__':\n    print(words(globals().get('result_1', '')))\n"
+    )
+    assert await _run_the_container_command(code, texts) == (str(2 if texts else 0), "")
+
+
+@pytest.mark.asyncio
+async def test_an_error_in_container_code_names_its_own_line() -> None:
+    _, error = await _run_the_container_command("x = 1\nprint(1 / 0)", {"result_1": "a\nb"})
+    assert '"<python_exec>", line 2' in error and "ZeroDivisionError" in error
+
+
+@pytest.mark.asyncio
+async def test_a_container_that_can_not_be_removed_is_reported() -> None:
+    """Its record holds the code and the texts, so someone has to know that it is still there."""
+    client, container = _fake_docker_client(exit_code=0, logs=b"42")
+    container.id = "abc123"
+    container.remove.side_effect = RuntimeError("the daemon went away")
+    with structlog.testing.capture_logs() as logs:
+        result = await ContainerSandbox(client=client).run("print(42)", 5.0, {"result_1": "private"})
+    assert (result.success, result.output) == (True, "42")
+    (entry,) = [log for log in logs if log["event"] == "sandbox_container_left"]
+    assert (entry["container"], entry["log_level"]) == ("abc123", "warning")
+    assert "private" not in str(logs)
+
+
+@pytest.mark.asyncio
+async def test_container_sandbox_refuses_a_text_too_long_for_one_argument() -> None:
+    client, _ = _fake_docker_client(exit_code=0, logs=b"ok")
+    result = await ContainerSandbox(client=client).run("print(1)", 5.0, {"result_1": "x" * 100_000})
+    assert "too long" in (result.error or "")
+    client.containers.run.assert_not_called()

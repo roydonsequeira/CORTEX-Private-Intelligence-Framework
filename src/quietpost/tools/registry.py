@@ -4,6 +4,7 @@ import importlib
 import importlib.util
 import pkgutil
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -112,8 +113,14 @@ class ToolRegistry:
         """Format all tool schemas for the Ollama tool-call API."""
         return [t.to_ollama_format() for t in self._tools.values()]
 
-    async def execute(self, tool_name: str, /, **kwargs: object) -> ToolResult:
-        """Find, validate, and execute a tool. Returns a ToolResult on success or timeout."""
+    async def execute(
+        self, tool_name: str, variables: Mapping[str, str] | None = None, /, **kwargs: object
+    ) -> ToolResult:
+        """Find, validate, and execute a tool. Returns a ToolResult on success or timeout.
+
+        ``kwargs`` are the model's arguments and are checked against the tool's schema.
+        ``variables`` come from the agent: texts that python_exec code can use by name.
+        """
         tool = self._tools.get(tool_name)
         if tool is None:
             return ToolResult(
@@ -122,6 +129,7 @@ class ToolRegistry:
                 output="",
                 error=f"Tool '{tool_name}' not found in registry.",
                 execution_time_ms=0.0,
+                outside=False,
             )
 
         import asyncio
@@ -134,7 +142,10 @@ class ToolRegistry:
                 output="",
                 error=validation_error,
                 execution_time_ms=0.0,
+                outside=False,
             )
+        if variables:
+            kwargs = {**kwargs, "variables": variables}
 
         start = time.monotonic()
         with _tracer.start_as_current_span("tool.execute") as span:
@@ -152,6 +163,7 @@ class ToolRegistry:
                     output="",
                     error="Execution timed out.",
                     execution_time_ms=elapsed,
+                    outside=False,
                 )
             except Exception as exc:
                 elapsed = (time.monotonic() - start) * 1000

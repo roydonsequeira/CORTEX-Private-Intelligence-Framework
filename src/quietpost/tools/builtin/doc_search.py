@@ -64,6 +64,8 @@ class DocumentSearchTool(BaseTool):
         start = time.monotonic()
         # Models frequently omit `action`; a query alone clearly means "search".
         action = str(kwargs.get("action") or ("index_document" if kwargs.get("path") else "search"))
+        outside = False  # whether the output has text from a document
+        about = ""
         try:
             if action == "search":
                 query = str(kwargs.get("query", "")).strip()
@@ -85,6 +87,8 @@ class DocumentSearchTool(BaseTool):
                         start,
                     )
                 output = json.dumps(results, ensure_ascii=False)
+                outside = True
+                about = f"passages from {self._names(results)}"
             elif action == "index_document":
                 if not kwargs.get("path"):
                     return _result(False, "", start, "The 'index_document' action requires a 'path'.")
@@ -96,11 +100,20 @@ class DocumentSearchTool(BaseTool):
                     source = str(self._resolve(str(kwargs["path"])))
                     matches = await self.search(query, _int_arg(kwargs.get("top_k"), 5, 1, 20), source)
                     output += " Top matches: " + json.dumps(matches, ensure_ascii=False)
+                    outside = True
             else:
                 return _result(False, "", start, f"Unsupported action: {action}")
         except (OSError, ValueError, TypeError) as exc:
             return _result(False, "", start, str(exc))
-        return _result(True, output, start)
+        return _result(True, output, start, outside=outside, about=about)
+
+    def _names(self, results: list[dict[str, Any]]) -> str:
+        """The files that search results are from, at most five."""
+        paths = [Path(str(result["source"])) for result in results]
+        root = self._allowed_root
+        inside = root is not None and all(path.is_relative_to(root) for path in paths)
+        names = [path.relative_to(root).as_posix() if root and inside else path.name for path in paths]
+        return ", ".join(list(dict.fromkeys(names))[:5])
 
     async def search(
         self, query: str, top_k: int = 5, source: str | None = None
@@ -243,7 +256,12 @@ def _int_arg(value: object, default: int, low: int, high: int) -> int:
 
 
 def _result(
-    success: bool, output: str, start: float, error: str | None = None
+    success: bool,
+    output: str,
+    start: float,
+    error: str | None = None,
+    outside: bool = False,
+    about: str = "",
 ) -> ToolResult:
     """Build a ToolResult for doc_search."""
     return ToolResult(
@@ -252,4 +270,6 @@ def _result(
         output=output,
         error=error,
         execution_time_ms=(time.monotonic() - start) * 1000,
+        outside=outside,
+        about=about,
     )

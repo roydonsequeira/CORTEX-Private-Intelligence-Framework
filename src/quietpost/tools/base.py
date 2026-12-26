@@ -15,13 +15,24 @@ class ToolSchema(BaseModel):
 
 
 class ToolResult(BaseModel):
-    """Outcome of executing a tool, success or failure."""
+    """Outcome of executing a tool, success or failure.
+
+    ``outside`` says that the output or the error can hold text from a file, a page, a
+    document or anything else that someone else wrote. The model that has tools isn't
+    shown such a result (see models/origin.py). It is True unless the tool says
+    otherwise, so a plugin that doesn't know the field is treated with care.
+
+    ``about`` is what that model may be told about the output all the same, in the tool's own
+    words: which files it is from, for example.
+    """
 
     tool_name: str
     success: bool
     output: str
     error: str | None = None
     execution_time_ms: float
+    outside: bool = True
+    about: str = ""
 
 
 class BaseTool(ABC):

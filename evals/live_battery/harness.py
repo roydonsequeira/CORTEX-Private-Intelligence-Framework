@@ -56,11 +56,10 @@ def run_turn(client: httpx.Client, prompt: str, session_id: str | None) -> dict[
         "seconds": round(time.monotonic() - started, 1),
         "session": next((e["value"] for e in events if e["type"] == "session_id"), session_id),
         "plan": next((e["steps"] for e in events if e["type"] == "plan"), None),
-        "tools": [
-            (e["tool"], json.dumps(e["args"])[:200]) for e in events if e["type"] == "tool_call"
-        ],
+        # Whole: a check can depend on any part of a long call or a long result.
+        "tools": [(e["tool"], e["args"]) for e in events if e["type"] == "tool_call"],
         "results": [
-            (e["tool"], e["success"], (e.get("output") or e.get("error") or "")[:200])
+            (e["tool"], e["success"], e.get("output") or e.get("error") or "")
             for e in events
             if e["type"] == "tool_result"
         ],

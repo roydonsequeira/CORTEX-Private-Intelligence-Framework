@@ -1,0 +1,349 @@
+"""What the user's own words name: what to read, the file to run and the file to save.
+
+A model that has tools isn't shown the text that was read (see models/origin.py), so it can't
+copy a program out of a file in order to run it, and it may forget the summary it was to
+save. When the user named the file, no model has to decide anything: Quietpost makes that
+call itself. The text that was read is never looked at here.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from typing import TYPE_CHECKING, NamedTuple
+
+from quietpost.provenance import instruction_text, request_text
+
+if TYPE_CHECKING:
+    from quietpost.agent.kernel import AgentState
+    from quietpost.models.provider import ToolCall
+
+# A file or an address that the user names: README.md, docs/a.txt, https://example.com/x.
+# The lookbehind keeps a long run of letters or digits from being tried at each of them.
+_TARGET = re.compile(
+    r"(?<![\w./\\~%:-])(?:https?://)?([\w./\\~%-][\w./\\~%:-]*\.[a-z]\w+(?:/[^\s\"'<>`]*)?)",
+    re.IGNORECASE,
+)
+_SEVERAL = re.compile(r"\b(all|both|each|every|files|documents|pages)\b", re.IGNORECASE)
+
+_FILE = r"(?:\.[\\/])?((?:[\w-][\w./\\-]{0,200})?[\w-]\.[a-z][a-z0-9]{0,4})(?![\w/\\-])"
+_WORDS = r"(?:(?:a|an|the|my|new|text|markdown|python|file|called|named)\s+){0,5}"
+# "save the summary of a.md to b.md": what follows the verb, up to the end of the sentence.
+_SAVE = re.compile(
+    r"\b(?P<verb>save|store|put|write|export)\b(?P<rest>(?:(?![.!?]\s)[^\n]){0,300})", re.IGNORECASE
+)
+_SAVE_TO = re.compile(r"\b(to|into|as|in)\s+" + _WORDS + _FILE, re.IGNORECASE)
+_MAKE = re.compile(r"\b(?:create|make|(update|overwrite|rewrite))\s+" + _WORDS + _FILE, re.IGNORECASE)
+_PROGRAM = re.compile(r"\b(?:script|program|function|code)\s+(?:that|which)\b", re.IGNORECASE)
+_NEW_FILE = re.compile(
+    r"\b(?:save|store|put|write|export|create|make)\b[^\n.!?]{0,200}"
+    r"\b(?:a|another|new)\s+(?:new\s+|text\s+|markdown\s+)?file\b",
+    re.IGNORECASE,
+)
+_WRITE_STEP = re.compile(r"\b(?:write|save|store|create|update|overwrite|put)\b", re.IGNORECASE)
+
+# "run", and what follows it.
+_RUN = re.compile(
+    r"(?:^\s*|[,;.]\s+|\b(?:and|then|please|also|now)\s+)(?:run|execute)\s+(?=(?P<rest>[^\n]{0,300}))",
+    re.IGNORECASE,
+)
+_CODE = r"(?:python\s+)?(?:code|file|program|script)"
+_RUN_NAMED = re.compile(
+    rf"(?:(?:the|this|that|my)\s+)?(?:{_CODE}\s+)?(?:(?:called|named|in|from)\s+)?" + _FILE,
+    re.IGNORECASE,
+)
+# "it", "the script" or "this", when that is the end of what is to be run. "This calculation:
+# 2 + 2" and "the code below" are something else than the file.
+_RUN_THE_FILE = re.compile(
+    rf"(?:it|(?:the|this|that)\s+{_CODE})\b(?!\s+(?:above|below|that|which|for(?!\s+me\b))\b)"
+    r"|(?:this|that)\s*(?:$|[.,;!?)]|(?:and|then|now|again|please|here|too|for\s+me)\b)",
+    re.IGNORECASE,
+)
+# What a program prints, as something to save.
+_RESULT = re.compile(r"\b(?:outputs?|results?|prints?|printed)\b", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?:(?![.!?]\s)[^\n]){0,300}")
+_OPENING = r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
+_THAT_CODE = r"(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
+# Nothing more is asked. Not "run it with 5 and 3", which asks for other code. "And show me"
+# comes once: repeated, each one would double the time that a long message takes.
+_AS_IT_IS = (
+    r"(?:[\s,]+(?:again|now|please|here|for me)){0,5}"
+    r"(?:[\s,]+and\s+(?:show|tell|give)\b[^.!?\n]{0,80})?\W*$"
+)
+_RUN_IT = re.compile(_OPENING + r"(?:run|execute)\s+" + _THAT_CODE + _AS_IT_IS, re.IGNORECASE)
+# "Save it as sum.py", about the answer before. Not when something else is asked before that:
+# "it" is that, then.
+_SAVE_IT = (
+    _OPENING + r"(?:save|store|put|export)\s+" + _THAT_CODE + r"\s+(?:to|into|as|in)\s+"
+    + _WORDS + _FILE
+)
+_SAVE_EARLIER = re.compile(_SAVE_IT, re.IGNORECASE)
+_SAVE_IT_AND_RUN = re.compile(
+    _SAVE_IT + r"\W+(?:(?:and|then|now|please)\W+){0,3}(?:run|execute)\s+"
+    rf"(?:{_THAT_CODE}|(?:the\s+)?(?:{_CODE}\s+)?{_FILE})" + _AS_IT_IS,
+    re.IGNORECASE,
+)
+# "Overwrite sum.py with ...": nothing of the old text is needed.
+_REPLACE_ALL = re.compile(
+    r"\b(?:overwrit|replac)(?:e|ing)\s+" + _WORDS + _FILE, re.IGNORECASE
+)
+
+
+class Save(NamedTuple):
+    """The file that the user asked for. ``update``: it is there already, to be replaced."""
+
+    path: str
+    update: bool
+
+
+def file_to_save(state: AgentState) -> Save | None:
+    """The one file that the user asked to save to, if they named exactly one."""
+    if state.typed is not None:
+        return None  # one of several runs for the same request: they would all write it
+    words = request_text(state.own_words)
+    found = {Save(match[2], bool(match[1])) for match in _MAKE.finditer(words)}
+    for match in _SAVE.finditer(words):
+        if _PROGRAM.search(match["rest"]):
+            continue  # "write a script that saves its result to out.txt"
+        places = _SAVE_TO.findall(match["rest"])
+        # "save what it says in a.md to b.md" and "write about the change in a.md".
+        chosen = [name for word, name in places if word.lower() != "in"]
+        if not chosen and match["verb"].lower() != "write":
+            chosen = [name for _, name in places]
+        found |= {Save(name, False) for name in chosen}
+    return found.pop() if len(found) == 1 else None
+
+
+def wants_a_file(state: AgentState) -> bool:
+    """Whether the user asked for a new file without saying what to call it."""
+    if state.typed is not None or file_to_save(state):
+        return False
+    return bool(_NEW_FILE.search(request_text(state.own_words)))
+
+
+def file_to_run(state: AgentState) -> str | None:
+    """The one Python file that the user asked to run, if they named exactly one.
+
+    A run for a model's rewording of the request (a subtask, a branch of a tree search) runs
+    it too if the rewording names it. Unlike a save, that changes nothing.
+    """
+    program = _program_to_run(request_text(state.own_words))
+    if program is None or state.typed is None:
+        return program
+    return program if _is_one_of(program, _TARGET.findall(state.user_input)) else None
+
+
+def _program_to_run(words: str) -> str | None:
+    """The one Python file that these words ask to run."""
+    programs = {_plain(n): n for n in _TARGET.findall(words) if n.lower().endswith(".py")}
+    if len(programs) != 1:
+        return None
+    (program,) = programs.values()
+    return program if _asks_to_run(words, program) is not None else None
+
+
+def _asks_to_run(words: str, program: str) -> int | None:
+    """Where the words ask to run this program: by its name, or as "it" or "the script".
+
+    "It" is the program only after the program was named: "run it and save it to sum.py" is
+    about something else.
+    """
+    first = next((m.start() for m in _TARGET.finditer(words) if same_file(m[1], program)), 0)
+    for match in _RUN.finditer(words):
+        named = _RUN_NAMED.match(match["rest"])
+        if named:
+            if same_file(named[1], program):
+                return match.start()
+        elif match.start() > first and _RUN_THE_FILE.match(match["rest"]):
+            return match.start()
+    return None
+
+
+def is_program_to_run(state: AgentState, path: str) -> bool:
+    """Whether a file with this path can be the program that is still to be run.
+
+    Whoever steers the text of that file steers what runs. So the answer is yes for every
+    Python file (Sum.py and sum.py are one file on Windows), and also in a run for a subtask
+    that doesn't name the program, because another run for the same request can start it.
+    """
+    if state.program_ran or ".py" not in path.lower():
+        return False
+    return _program_to_run(request_text(state.own_words)) is not None
+
+
+def runs_another_program(user_input: str, answer: str) -> bool:
+    """Whether the user asks to run a file, and not the code in the answer before.
+
+    An answer that names the file is taken to show it. Models name a program in many ways
+    ("Here is game.py:"), and a wrong guess only gives a wrong reason why nothing ran.
+    """
+    words = request_text(user_input)
+    program = _program_to_run(words)
+    if program is None or _SAVE_EARLIER.search(words):
+        return False
+    name = re.escape(re.split(r"[\\/]", program)[-1])
+    return not re.search(rf"(?<![\w-]){name}(?!\w)", answer, re.IGNORECASE)
+
+
+def saves_the_result(state: AgentState) -> bool:
+    """Whether the file to save is to say what the program printed.
+
+    It is when the words say "output" or "result", or ask for the save after the run. "Save a
+    summary of notes.md to a.md and run b.py" are two separate wishes. When the program and
+    the file to save are one file, the order alone tells: "create a.py that prints the result
+    and run it" asks for a program.
+    """
+    program, save = file_to_run(state), file_to_save(state)
+    if program is None or save is None:
+        return False
+    words = request_text(state.own_words)
+    run_at = _asks_to_run(words, program) or 0
+    wishes = [*_SAVE.finditer(words), *_MAKE.finditer(words)]
+    if same_file(program, save.path):
+        return min(match.start() for match in wishes) > run_at
+    for match in wishes:
+        after_the_run = match.start() > run_at
+        wish = _SENTENCE.match(words, match.start(), len(words) if after_the_run else run_at)
+        said = wish[0] if wish else ""
+        if _RESULT.search(_TARGET.sub(" ", said)):  # results.csv is no result
+            return True
+        others = [n for n in _TARGET.findall(said) if not _is_one_of(n, [program, save.path])]
+        if after_the_run and not others:
+            return True
+    return False
+
+
+def waits_for_the_output(state: AgentState, path: str) -> bool:
+    """Whether this file is to say what the program prints, and the program hasn't run yet."""
+    save = file_to_save(state)
+    if save is None or state.program_ran or not same_file(path, save.path):
+        return False
+    return saves_the_result(state)
+
+
+def wants_earlier_code(state: AgentState) -> bool:
+    """Whether "run it" or "save it as a.py and run it" means the code in the answer before."""
+    if state.typed is not None:
+        return False
+    words = request_text(state.own_words)
+    if _SAVE_IT_AND_RUN.search(words):
+        return _program_to_run(words) is not None
+    return bool(_RUN_IT.search(words))
+
+
+def changes_earlier_code(state: AgentState) -> bool:
+    """Whether the program to run is the code in the answer before, with a change."""
+    if state.typed is not None or wants_earlier_code(state):
+        return False
+    words = request_text(state.own_words)
+    return bool(_SAVE_EARLIER.search(words)) and _program_to_run(words) is not None
+
+
+def replaces_all_of(state: AgentState, path: str) -> bool:
+    """Whether the user asked for a new text in place of this file's old one."""
+    found = _REPLACE_ALL.finditer(request_text(state.own_words))
+    return any(same_file(match[1], path) for match in found)
+
+
+def without_names(words: str) -> str:
+    """The words without files and addresses: update.md is no wish to update something."""
+    return _TARGET.sub(" ", words)
+
+
+def steps_for_the_model(state: AgentState) -> list[str]:
+    """The steps of the plan without the ones that Quietpost carries out itself."""
+    run = file_to_run(state) or state.earlier_code
+    save = file_to_save(state)
+    return [
+        step
+        for step in state.plan
+        if not (run and _names(step, "python_exec"))
+        and not (save and _names(step, "filesystem") and _WRITE_STEP.search(step))
+    ]
+
+
+def tools_needed(state: AgentState, tool_names: list[str]) -> bool:
+    """Whether the model still has to choose a tool, now that text from outside was read.
+
+    Judged from the plan, the user's own words and the calls made so far. In doubt it says
+    yes: the model that has tools is then asked once more, and says when nothing is left.
+    """
+    steps = steps_for_the_model(state)
+    planned = [name for name in tool_names if any(_names(step, name) for step in steps)]
+    last = state.tool_results[-1] if state.tool_results else None
+    if last and not last.success and (last.tool_name in planned or not planned):
+        return True  # a call that nobody planned may fail
+    calls = [call for m in state.messages for call in m.tool_calls or []]
+    if last and last.outside and last.tool_name == "doc_search" and not calls[-1].arguments.get("path"):
+        return True  # a search of everything finds something in any case, perhaps the wrong file
+    done = [result.tool_name for result in state.tool_results if result.success]
+    if any(sum(_names(step, name) for step in steps) > done.count(name) for name in tool_names):
+        return True
+    return bool(_SEVERAL.search(instruction_text(state.own_words)) or unread(state))
+
+
+def unread(state: AgentState) -> list[str]:
+    """The files and addresses that the user named and that no call has used yet.
+
+    Each call accounts for one name, so reading release-notes.md or docs/notes.md isn't
+    reading notes.md when the user named both. The file to save needn't be read, unless it
+    is there already and is to be updated.
+    """
+    save = file_to_save(state)
+    named = dict.fromkeys(map(_plain, _TARGET.findall(instruction_text(state.own_words))))
+    if save and not save.update:
+        named.pop(_plain(save.path), None)
+    calls = [call for m in state.messages for call in m.tool_calls or []]
+    used = dict.fromkeys(_plain(name) for call in calls for name in _used_by(call))
+    # The user may write Notes.md for notes.md, or leave out the folder.
+    for tells_apart in (_as_it_is, str.lower, _without_folder):
+        for name in list(named):
+            match = next((u for u in used if tells_apart(u) == tells_apart(name)), None)
+            if match is not None and (tells_apart is not _without_folder or "/" not in name):
+                del named[name], used[match]
+    return list(named)
+
+
+def _used_by(call: ToolCall) -> list[str]:
+    """The files and addresses that a tool call is about."""
+    arguments = dict(call.arguments)
+    if "path" in arguments:
+        arguments.pop("content", None)  # what a call writes; without a path it can be the path
+    arguments.pop("query", None)
+    texts = _strings_in(str(arguments.pop("code", "")))
+    texts += [value for value in arguments.values() if isinstance(value, str)]
+    return [name for text in texts for name in _TARGET.findall(text)]
+
+
+def _strings_in(code: str) -> list[str]:
+    """The strings in Python code, without its comments. All of it when it doesn't parse."""
+    try:
+        nodes = ast.walk(ast.parse(code))
+    except (SyntaxError, ValueError, RecursionError):
+        return [code]
+    return [n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def same_file(name: object, other: str) -> bool:
+    """Whether two paths name the same file: "./a.md" and "a.md" do."""
+    return _plain(str(name)) == _plain(other)
+
+
+def _is_one_of(name: str, others: list[str]) -> bool:
+    return any(same_file(name, other) for other in others)
+
+
+def _names(step: str, tool: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(tool)}\b", step, re.IGNORECASE))
+
+
+def _plain(name: str) -> str:
+    return name.replace("\\", "/").strip("./:")
+
+
+def _as_it_is(name: str) -> str:
+    return name
+
+
+def _without_folder(name: str) -> str:
+    return name.lower().rsplit("/", 1)[-1]

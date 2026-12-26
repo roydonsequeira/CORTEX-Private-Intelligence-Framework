@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from quietpost.exceptions import QuietpostModelError
+from quietpost.models.origin import Origin
 from quietpost.models.parsing import extract_json
 from quietpost.models.provider import GenerationConfig, Message
 from quietpost.models.router import ModelCapability, ModelRouter
@@ -53,16 +54,18 @@ class Reflector:
         if state.status in ("complete", "failed"):
             return state
 
-        last_message = state.messages[-1].content if state.messages else ""
+        last_message = state.messages[-1] if state.messages else None
         messages = [
-            Message(role="system", content=_SYSTEM_PROMPT),
+            Message(role="system", content=_SYSTEM_PROMPT, origin=Origin.QUIETPOST),
             Message(
                 role="user",
                 content=(
                     f"Original task: {state.user_input}\n"
                     f"Steps taken so far: {state.steps_taken}\n"
-                    f"Last step output: {last_message[:500]}"
+                    f"Last step output: {last_message.content[:500] if last_message else ''}"
                 ),
+                # Only a yes or no comes back, so the text can't get any further.
+                origin=last_message.origin if last_message else Origin.USER,
             ),
         ]
 

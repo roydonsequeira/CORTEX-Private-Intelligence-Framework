@@ -12,10 +12,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import structlog
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from quietpost.exceptions import QuietpostModelError
 from quietpost.models.endpoints import OLLAMA_CLOUD, is_cloud_model_name, runs_elsewhere
+from quietpost.models.origin import Origin, refuse_tools_on_outside_text
 from quietpost.observability.metrics import record_llm_latency
 from quietpost.observability.tracing import get_tracer
 from quietpost.trust import guard
@@ -48,10 +49,19 @@ class Message(BaseModel):
     replies that follow carry ``tool_name``. Both are sent to Ollama so the model
     sees its own tool calls paired with their results — without that pairing a
     small model re-issues the same call because it never "remembers" making it.
+
+    ``origin`` says who wrote ``content``. None means that nobody said, which counts
+    as text from outside: such a message can't go into a call that offers tools (see
+    models/origin.py). ``stand_in`` is what a call with tools shows in its place.
+    ``whole`` is the full text of an earlier turn that ``content`` gives the start of.
+    None of them is sent to the model server.
     """
 
     role: Literal["system", "user", "assistant", "tool"]
     content: str
+    origin: Origin | None = None
+    stand_in: str | None = Field(default=None, exclude=True)
+    whole: str | None = Field(default=None, exclude=True)
     tool_calls: list[ToolCall] | None = None
     tool_results: list[ToolResult] | None = None
     tool_name: str | None = None
@@ -124,7 +134,8 @@ class ModelProvider(Protocol):
 
     OllamaProvider speaks Ollama's own API. OpenAICompatibleProvider speaks the
     OpenAI Chat Completions API that LM Studio, llama.cpp's llama-server and vLLM
-    serve. Both return tool calls in the same shape.
+    serve. Both return tool calls in the same shape, and both raise QuietpostRuleError
+    for a call with tools and text from outside, before they send anything.
     """
 
     @property
@@ -332,6 +343,7 @@ class OllamaProvider:
         tools: list[dict[str, Any]] | None = None,
     ) -> ModelResponse:
         """Call the Ollama /api/chat endpoint and return a normalised ModelResponse."""
+        refuse_tools_on_outside_text(messages, tools)
         await self._refuse_if_elsewhere(model)
         cfg = config or GenerationConfig()
         if model in self._no_tool_models:
@@ -381,6 +393,7 @@ class OllamaProvider:
         rather than buffered. Tool calls, when the model emits them, arrive on the
         chunks and are surfaced verbatim so the caller can still route tool use.
         """
+        refuse_tools_on_outside_text(messages, tools)
         await self._refuse_if_elsewhere(model)
         cfg = config or GenerationConfig()
         if model in self._no_tool_models:

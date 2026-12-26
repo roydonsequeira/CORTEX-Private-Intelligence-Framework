@@ -11,6 +11,7 @@ from quietpost.memory.episodic import EpisodicMemory
 from quietpost.memory.procedural import ProceduralMemory, ToolPattern
 from quietpost.memory.semantic import SemanticMemory
 from quietpost.memory.working import WorkingMemory
+from quietpost.models.origin import Origin
 from quietpost.models.provider import Message
 
 logger = structlog.get_logger(__name__)
@@ -50,11 +51,19 @@ class MemoryManager:
         await self._semantic.initialize()
         await self._procedural.initialize()
 
-    async def store_turn(self, session_id: str, role: str, content: str) -> None:
-        """Persist a conversation turn to working and episodic memory."""
+    async def store_turn(
+        self, session_id: str, role: str, content: str, origin: Origin | None = None
+    ) -> None:
+        """Persist a conversation turn to working and episodic memory.
+
+        ``origin`` says who wrote it. Without one, a later run treats the turn as text
+        from outside.
+        """
         entry_id = uuid4().hex
         now = datetime.now(UTC)
         metadata = {"session_id": session_id, "role": role}
+        if origin is not None:
+            metadata["origin"] = origin.value
         working_entry = MemoryEntry(
             id=entry_id,
             content=content,
@@ -77,6 +86,7 @@ class MemoryManager:
 
         Tool messages are omitted: they only make sense next to the tool call that
         produced them, and the assistant's final answer already summarises them.
+        A long turn is cut short in ``content``, and ``whole`` has all of it.
         """
         if max_turns <= 0:
             return []
@@ -84,7 +94,13 @@ class MemoryManager:
         dialogue = [m for m in history if m.role in ("user", "assistant") and m.content.strip()]
         recent = dialogue[-max_turns * 2 :]
         return [
-            Message(role=m.role, content=_clip(m.content, _MAX_HISTORY_CHARS)) for m in recent
+            Message(
+                role=m.role,
+                content=_clip(m.content, _MAX_HISTORY_CHARS),
+                origin=m.origin,
+                whole=m.content,
+            )
+            for m in recent
         ]
 
     async def retrieve_context(self, query: str, session_id: str) -> str:

@@ -27,6 +27,7 @@ from quietpost.memory.procedural import ProceduralMemory
 from quietpost.memory.semantic import SemanticMemory
 from quietpost.memory.working import WorkingMemory
 from quietpost.models.openai_compat import OpenAICompatibleProvider
+from quietpost.models.origin import Origin
 from quietpost.models.provider import GenerationConfig, Message, ToolCall
 from quietpost.models.router import ModelRouter
 from quietpost.tools.builtin import register_builtin_tools
@@ -90,7 +91,13 @@ async def test_live_streaming_yields_multiple_chunks(provider: OpenAICompatibleP
 @pytest.mark.asyncio
 async def test_live_tool_call_round_trip(provider: OpenAICompatibleProvider) -> None:
     """The call comes back parseable, and the reply to it is accepted on the next turn."""
-    messages = [Message(role="user", content="Use the calculator tool to compute 12 * 12.")]
+    messages = [
+        Message(
+            role="user",
+            content="Use the calculator tool to compute 12 * 12.",
+            origin=Origin.USER,
+        )
+    ]
     first = await provider.complete(_MODEL, messages, tools=[_CALCULATOR])
     assert first.tool_calls, f"no tool call; the model said: {first.content!r}"
     name, arguments, error = _parse_tool_call(first.tool_calls[0])
@@ -101,8 +108,9 @@ async def test_live_tool_call_round_trip(provider: OpenAICompatibleProvider) -> 
             role="assistant",
             content=first.content,
             tool_calls=[ToolCall(name=name, arguments=arguments)],
+            origin=Origin.QUIETPOST,
         ),
-        Message(role="tool", tool_name=name, content="144"),
+        Message(role="tool", tool_name=name, content="144", origin=Origin.QUIETPOST),
     ]
     second = await provider.complete(_MODEL, messages, tools=[_CALCULATOR])
     assert "144" in second.content

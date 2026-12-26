@@ -8,6 +8,7 @@ from uuid import uuid4
 import aiosqlite
 
 from quietpost.memory.base import BaseMemory, MemoryEntry, MemoryQuery
+from quietpost.models.origin import Origin
 from quietpost.models.provider import Message
 from quietpost.observability.tracing import get_tracer
 
@@ -120,7 +121,7 @@ class EpisodicMemory(BaseMemory):
             rows = await (
                 await db.execute(
                     """
-                    SELECT role, content
+                    SELECT role, content, metadata
                     FROM episodes
                     WHERE session_id = ?
                     ORDER BY created_at ASC, rowid ASC
@@ -128,7 +129,7 @@ class EpisodicMemory(BaseMemory):
                     (session_id,),
                 )
             ).fetchall()
-        return [Message(role=row[0], content=row[1]) for row in rows]
+        return [Message(role=row[0], content=row[1], origin=_origin(row[0], row[2])) for row in rows]
 
     async def list_session_ids(self) -> list[str]:
         """Return all known session IDs ordered by most recent activity."""
@@ -165,6 +166,14 @@ class EpisodicMemory(BaseMemory):
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute("DELETE FROM episodes WHERE id = ?", (entry_id,))
             await db.commit()
+
+
+def _origin(role: str, metadata: str | None) -> Origin | None:
+    """Who wrote a stored turn. None for an answer from before turns said so (2.0.0a2)."""
+    known = json.loads(metadata or "{}").get("origin")
+    if known in tuple(Origin):
+        return Origin(known)
+    return Origin.USER if role == "user" else None
 
 
 def make_episode(session_id: str, role: str, content: str) -> MemoryEntry:
