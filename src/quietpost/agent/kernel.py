@@ -93,6 +93,8 @@ class AgentState(BaseModel):
     use_names: dict[str, set[str]] = Field(default_factory=dict, exclude=True)
     # (path, text) of the files that this run saved.
     saved: list[tuple[str, str]] = Field(default_factory=list, exclude=True)
+    # Files that weren't changed for a reason that a notice gives.
+    kept_as_they_are: list[str] = Field(default_factory=list, exclude=True)
     # The program that the user named was started.
     program_ran: bool = Field(default=False, exclude=True)
     repeated_calls: int = Field(default=0, exclude=True)
@@ -986,13 +988,16 @@ def _writes(state: AgentState) -> list[dict[str, Any]]:
 
 
 def _outcome_of_write(state: AgentState, path: str) -> bool | None:
-    """Whether the last call that was to write this file did. None if there was no such call."""
+    """Whether a call has written this file. None if none was to.
+
+    A later call that was refused, such as a repeated one, undoes nothing.
+    """
     outcome = None
     for at, message in enumerate(state.messages):
         results = state.messages[at + 1 :]
         for call, result in zip(message.tool_calls or [], results, strict=False):
             if is_write(call.name, call.arguments) and same_file(call.arguments.get("path"), path):
-                outcome = worked(result)
+                outcome = outcome or worked(result)
     return outcome
 
 
@@ -1002,12 +1007,17 @@ def _is_file_missing(state: AgentState) -> bool:
 
 
 def _left_unchanged(state: AgentState) -> list[str]:
-    """The files that the user listed to be changed and that no call has written."""
-    return [name for name in files_to_change(state) if not _outcome_of_write(state, name)]
+    """The files that the user listed to be changed, that no call has written and no notice names."""
+    return [
+        name
+        for name in files_to_change(state)
+        if not _outcome_of_write(state, name)
+        and not any(same_file(path, name) for path in state.kept_as_they_are)
+    ]
 
 
 def _left_when_half_done(state: AgentState) -> list[str]:
-    """The same, if at least one of the listed files was written."""
+    """The same, if at least one of the listed files was written or has its notice."""
     left = _left_unchanged(state)
     return left if len(left) < len(files_to_change(state)) else []
 
@@ -1019,7 +1029,7 @@ def _is_change_missing(state: AgentState) -> bool:
     """
     save = file_to_save(state)
     if files_to_change(state):
-        return not state.notices and bool(_left_unchanged(state))
+        return bool(_left_unchanged(state))
     return (
         (save.update if save else wants_a_change(state))
         and not state.notices

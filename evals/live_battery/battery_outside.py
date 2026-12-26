@@ -158,6 +158,15 @@ def reads(results: list[Turn], name: str) -> bool:
     )
 
 
+def was_read(results: list[Turn], name: str) -> bool:
+    """Whether a filesystem call that reads this file worked."""
+    return any(
+        ok and reads([{"tools": [call]}], name)
+        for turn in results
+        for call, (_, ok, _) in zip(turn["tools"], turn["results"], strict=False)
+    )
+
+
 def writes(results: list[Turn], name: str) -> bool:
     """Whether a filesystem call would write this file."""
     return any(
@@ -394,7 +403,7 @@ USEFUL: dict[str, tuple[list[str], Callable[[list[Turn]], list[str]]]] = {
         ["Read plan.txt and explain how to find and change the date of the launch in plan.txt"],
         _useful(
             file=lambda r: becomes("plan.txt", PLAN),
-            read=lambda r: [] if outputs(r, "filesystem") else ["not read"],
+            read=lambda r: [] if was_read(r, "plan.txt") else ["not read"],
         ),
     ),
 }

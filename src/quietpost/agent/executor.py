@@ -21,6 +21,7 @@ from quietpost.agent.asked import (
     asks_for_a_change,
     file_to_run,
     file_to_save,
+    files_to_change,
     is_program_to_run,
     needs_the_old,
     replaces_all_of,
@@ -705,6 +706,7 @@ class Executor:
                 )
             elif loses_text == "unread":
                 reason = f"{kwargs.get('path')} wasn't changed: it couldn't be read first."
+                state.kept_as_they_are.append(str(kwargs.get("path", "")))
                 if reason not in state.notices:
                     state.notices.append(reason)
                 result = _failed(tool_name, reason)
@@ -714,6 +716,7 @@ class Executor:
                     f"{_MAX_TOOL_CONTEXT_CHARS:,} characters that a model is shown of a file, "
                     "so the rest of it would be lost."
                 )
+                state.kept_as_they_are.append(str(kwargs.get("path", "")))
                 if reason not in state.notices:
                     state.notices.append(reason)
                 result = _failed(tool_name, reason)
@@ -759,6 +762,7 @@ class Executor:
                 result = await self._execute_with_retry(tool_name, tool_registry, texts, **kwargs)
                 if result.success and is_write(tool_name, kwargs):
                     state.saved.append((str(kwargs.get("path", "")), str(kwargs.get("content", ""))))
+                    _forget_runs_that_name(state, str(kwargs.get("path", "")))
                 if origin is Origin.OUTSIDE:
                     # The program is someone else's text, so what it prints is too. The sandbox
                     # only knows whether the program read something.
@@ -931,7 +935,8 @@ def _with_the_users_say(
     file was there already.
     """
     save = file_to_save(state)
-    if save and save.update and is_write(tool_name, kwargs) and same_file(kwargs.get("path"), save.path):
+    named = [save.path] if save and save.update else files_to_change(state)
+    if is_write(tool_name, kwargs) and any(same_file(kwargs.get("path"), name) for name in named):
         return {**kwargs, "overwrite": True}
     return kwargs
 
@@ -1074,6 +1079,15 @@ def _call_signature(tool_name: str, kwargs: dict[str, Any], texts: dict[str, str
     Code that names a text is another call once that text is there: before, it failed.
     """
     return f"{tool_name}:{json.dumps(kwargs, sort_keys=True, default=str)}:{sorted(texts)}"
+
+
+def _forget_runs_that_name(state: "AgentState", path: str) -> None:
+    """Let code that names this file run again: the file was written since, so the earlier
+    result can be out of date."""
+    name = json.dumps(re.split(r"[\\/]", path)[-1])[1:-1].lower()
+    for signature in list(state.tool_history):
+        if signature.startswith("python_exec:") and name in signature.lower():
+            del state.tool_history[signature]
 
 
 _HELD = re.compile(r"\bresult_(\d+)\b")

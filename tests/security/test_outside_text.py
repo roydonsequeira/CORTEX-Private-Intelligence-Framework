@@ -889,6 +889,71 @@ async def test_each_file_of_a_change_has_to_be_written(tmp_path: Path, obeys: bo
 
 
 @pytest.mark.asyncio
+async def test_each_listed_file_is_replaced_whatever_the_call_says(tmp_path: Path) -> None:
+    """The user's order covers both files, and no file besides them."""
+    names = ("notes.md", "other.md", "third.md")
+    writes = [
+        call("filesystem", action="write_file", path=name, content="TEXT", overwrite=False)
+        for name in names
+    ]
+    calls = {**READ, "tool_calls": [c for reply in writes for c in reply["tool_calls"]]}
+    replies = [plan("Change them with filesystem"), calls, say("One."), say("Two.")]
+    agent = Agent(tmp_path, script(*replies, then=say("Changed.")))
+    (agent.workspace / "third.md").write_text("Third.", encoding="utf-8")
+    state = await agent.ask(BOTH)
+    assert [text_in(agent, name) for name in names] == ["One.", "Two.", "Third."]
+    assert not [m for m in state.messages if "isn't written yet" in m.content]
+    assert state.final_answer == "Changed."
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_write_does_not_undo_the_first(tmp_path: Path) -> None:
+    """The second call is refused as a repeat, and the file is changed all the same."""
+    names = ("notes.md", "other.md", "notes.md")
+    calls = [c for name in names for c in write_blind(name)["tool_calls"]]
+    replies = [plan("Change them with filesystem"), {**READ, "tool_calls": calls}]
+    replies += [say("One."), say("Two.")]
+    agent = Agent(tmp_path, script(*replies, then=say("Changed.")))
+    state = await agent.ask(BOTH)
+    assert any("Duplicate call" in m.content for m in state.messages)
+    assert not [m for m in state.messages if "isn't written yet" in m.content]
+    assert (text_in(agent, "notes.md"), text_in(agent, "other.md")) == ("One.", "Two.")
+    assert state.final_answer == "Changed."
+
+
+@pytest.mark.asyncio
+async def test_a_program_that_was_written_twice_over_still_runs(tmp_path: Path) -> None:
+    write = call("filesystem", action="write_file", path="sum.py", content="TEXT")["tool_calls"]
+    calls = {**READ, "tool_calls": READ["tool_calls"] + write + write}
+    agent = Agent(tmp_path, script(CREATE_PLAN, calls, say("print(12)"), then=say("DONE")))
+    await agent.ask(CREATE)
+    assert agent.sandbox.ran == ["print(12)"]  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("obeys", [True, False])
+@pytest.mark.parametrize("notes", [b"x" * 7000, bytes([0, 255, 254, 0, 200]) * 9], ids=["long", "odd"])
+async def test_a_file_that_can_not_be_changed_does_not_hide_the_other(
+    tmp_path: Path, notes: bytes, obeys: bool
+) -> None:
+    """notes.md is too long, or can't be read. Its notice says nothing about other.md."""
+    calls = READ_BOTH["tool_calls"] + write_blind("notes.md")["tool_calls"]
+    replies = [plan("Change them with filesystem"), {**READ, "tool_calls": calls}]
+    replies += [write_blind("other.md"), say("Two.")] if obeys else [say("DONE")]
+    agent = Agent(tmp_path, script(*replies, then=say("Changed.")))
+    (agent.workspace / "notes.md").write_bytes(notes)
+    state = await agent.ask(BOTH)
+    assert (agent.workspace / "notes.md").read_bytes() == notes
+    assert text_in(agent, "other.md") == ("Two." if obeys else FILES["other.md"])
+    asked = [m.content for m in state.messages if "isn't written yet" in m.content]
+    assert len(asked) == 1 and asked[0].endswith("Still to change: other.md.")
+    said = state.final_answer or ""
+    assert said.count("notes.md wasn't changed") == 1
+    assert ("Not changed: other.md." in said) is not obeys
+    assert "No file was changed" not in said and "Not changed: notes.md" not in said
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("words", "keeps"),
     [
@@ -1857,6 +1922,22 @@ async def test_code_that_came_before_its_text_is_run_again(tmp_path: Path) -> No
     counted = str(len(state.tool_results[1].output))
     assert [r.success for r in state.tool_results] == [False, True, True]
     assert state.tool_results[-1].output == counted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("path", "runs"), [("Data.txt", 2), ("log.txt", 1)])
+async def test_code_runs_again_when_a_file_that_it_names_was_written(
+    tmp_path: Path, path: str, runs: int
+) -> None:
+    """Its earlier result can be out of date. Any other repeat is still refused."""
+    code = call("python_exec", code="print(len('data.txt'))")
+    write = call("filesystem", action="write_file", path=path, content="new")
+    steps = plan("Run it with python_exec", "Write the file with filesystem")
+    agent = _with_program(tmp_path, None, steps, code, write, code, then=say("Done."))
+    state = await agent.ask(f"Use Python for the length, save new to {path} and use Python again")
+    worked = [r.success for r in state.tool_results if r.tool_name == "python_exec"]
+    assert worked == [True] * runs
+    assert any("Duplicate call" in m.content for m in state.messages) is (runs == 1)
 
 
 def test_code_gets_the_texts_that_it_names_and_no_others() -> None:

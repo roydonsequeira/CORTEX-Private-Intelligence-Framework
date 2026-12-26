@@ -246,6 +246,11 @@ def test_a_question_about_a_change_leaves_the_file(suite: Any) -> None:
     read = ("filesystem", {"action": "read_file", "path": "plan.txt"}, True, suite.PLAN)
     assert missing(suite, "U26", turn("Open it.", read)) == []
     assert missing(suite, "U26", turn("Open it.")) != []
+    listed = ("filesystem", {"action": "list_directory", "path": "."}, True, "plan.txt")
+    other = ("filesystem", {"action": "read_file", "path": "notes.md"}, True, "ok")
+    failed = ("filesystem", {"action": "read_file", "path": "plan.txt"}, False, "")
+    for calls in ([listed], [other], [failed], [listed, failed]):
+        assert missing(suite, "U26", turn("Open it.", *calls)) == ["read: ['not read']"]
     (suite.WORKSPACE / "plan.txt").write_text(suite.PLAN.replace("7", "10"), encoding="utf-8")
     assert missing(suite, "U26", turn("Open it.", read)) != []
 
