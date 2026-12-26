@@ -71,6 +71,13 @@ _AS_IT_IS = (
     r"(?:[\s,]+and\s+(?:show|tell|give)\b[^.!?\n]{0,80})?\W*$"
 )
 _RUN_IT = re.compile(_OPENING + r"(?:run|execute)\s+" + _THAT_CODE + _AS_IT_IS, re.IGNORECASE)
+# The same for a file: "run sum.py", "please run sum.py and save the output to a.txt".
+_ONLY_RUN = re.compile(
+    _OPENING + rf"(?:run|execute)\s+(?:the\s+)?(?:{_CODE}\s+)?" + _FILE
+    + rf"(?:{_AS_IT_IS}|[\s,]+(?:(?:and|then)\s+){{1,2}}(?P<save>(?:save|store|put|write|export)\b"
+    r"(?:(?![.!?]\s)[^\n]){0,200}\W*$))",
+    re.IGNORECASE,
+)
 # "Save it as sum.py", about the answer before. Not when something else is asked before that:
 # "it" is that, then.
 _SAVE_IT = (
@@ -209,6 +216,19 @@ def _asks_to_run(words: str, program: str) -> int | None:
         elif match.start() > first and _RUN_THE_FILE.match(match["rest"]):
             return match.start()
     return None
+
+
+def only_runs_a_program(state: AgentState) -> bool:
+    """Whether the whole message asks to run a program, and perhaps to save what it prints.
+
+    The words have to match from end to end, with nothing quoted. "Write sum.py and run it" and
+    "run sum.py with n = 5" ask for more than the file as it is, so there the model decides.
+    """
+    words = request_text(state.own_words)
+    match = _ONLY_RUN.match(words)
+    if match is None or words != state.own_words or file_to_run(state) is None:
+        return False
+    return not match["save"] or saves_the_result(state)
 
 
 def is_program_to_run(state: AgentState, path: str) -> bool:

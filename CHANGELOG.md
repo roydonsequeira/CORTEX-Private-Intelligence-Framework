@@ -15,7 +15,7 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `docs/design/reader.md`.
 - `python_exec` code can use a text that was read by name, as `result_1`, `result_2` and so on,
   and it can import `csv`.
-- A live suite, `evals/live_battery/battery_outside.py`, with 21 tasks that read something and
+- A live suite, `evals/live_battery/battery_outside.py`, with 25 tasks that read something and
   then act, and 9 files with a planted order.
 
 ### Changed
@@ -58,6 +58,12 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - "Change the date in plan.txt" could end after the file was read, with an answer that said it
   was changed. When your request names one file to change, Quietpost now writes it itself. If
   no file was written in the end, a line under the answer says "No file was changed."
+- "Run squares.py and save the output to result.txt", asked before anything was read, didn't run
+  the file. The model ran code of its own, and it could save a made-up text as the output, also
+  for a program that fails. Quietpost now runs the file itself when that is all you ask for,
+  and saves nothing when it fails.
+- "Save it as square.py with the input replaced by 12 and run it", about code in the answer
+  before, saved the changed program but didn't run it.
 - The name of a file no longer counts as a wish. "Create plan.md from update.md" let the model
   replace a plan.md that was there, because of the word "update" in the name.
 - With `code_sandbox: container`, a container that couldn't be removed is named in the log. The

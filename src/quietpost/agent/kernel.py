@@ -15,6 +15,7 @@ from quietpost.agent.asked import (
     changes_earlier_code,
     file_to_run,
     file_to_save,
+    only_runs_a_program,
     same_file,
     saves_the_result,
     steps_for_the_model,
@@ -80,7 +81,8 @@ class AgentState(BaseModel):
     # Code from the answer before, when the user said "run it" and that answer draws on text
     # from outside: the model that has tools isn't shown it.
     earlier_code: str = Field(default="", exclude=True)
-    # The same for "save it as sum.py with a total added and run it".
+    # The same for "save it as sum.py with a total added and run it", whatever the answer
+    # draws on: a small model that has tools saved a sentence about the program instead.
     code_to_change: str = Field(default="", exclude=True)
     # Programs whose writer was told that a text is there by name (result_1).
     use_names: list[str] = Field(default_factory=list, exclude=True)
@@ -232,14 +234,14 @@ class AgentKernel:
             state.status = "complete"
             return None
 
-        if history and is_outside(history[-1]):
+        if history:
             # The answer that was checked above, not a newer one from a request that ran
             # meanwhile in the same session.
             code = _python_code(history[-1].whole or history[-1].content)
-            if wants_earlier_code(state):
-                state.earlier_code = code
-            elif changes_earlier_code(state):
+            if changes_earlier_code(state):
                 state.code_to_change = code
+            elif is_outside(history[-1]) and wants_earlier_code(state):
+                state.earlier_code = code
 
         started = time.monotonic()
         deadline = started + self._settings.max_run_seconds
@@ -289,14 +291,18 @@ class AgentKernel:
         )
         # Each recovery (skipped planned tool, promised-but-missing retry) runs once.
         recoveries_left = {"run_code", "nudge", "retry", "change"}
-        if (
-            allow_tools
-            and any(is_outside(m) for m in state.messages)
-            and (file_to_save(state) or file_to_run(state) or state.earlier_code)
-            and not steps_for_the_model(state)
-            and not tools_needed(state, tool_names)
+        if allow_tools and (
+            only_runs_a_program(state)
+            or (
+                (state.code_to_change or any(is_outside(m) for m in state.messages))
+                and (file_to_save(state) or file_to_run(state) or state.earlier_code)
+                and not steps_for_the_model(state)
+                and not tools_needed(state, tool_names)
+            )
         ):
-            # "Save that to a.md" or "run it", about an earlier answer: nothing to choose.
+            # "Save that to a.md" or "run it", about an earlier answer, or "run sum.py": nothing
+            # to choose. A small model that has to run sum.py itself often runs something else
+            # (seen: a print of "sum.py output", which it then saved as the output).
             await self._run_and_save(state, event_queue, capability)
             if persist:
                 await self._store_step_tools(sid, state, 0)

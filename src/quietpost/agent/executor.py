@@ -649,7 +649,7 @@ class Executor:
             if (
                 is_write(tool_name, kwargs)
                 and not (parse_error or unrequested_write or too_early or loses_text or previous)
-                and text_was_read
+                and (text_was_read or state.code_to_change)
             ):
                 written = await self._text_for_file(
                     state,

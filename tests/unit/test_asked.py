@@ -10,6 +10,7 @@ from quietpost.agent.asked import (
     file_to_run,
     file_to_save,
     is_program_to_run,
+    only_runs_a_program,
     replaces_all_of,
     runs_another_program,
     saves_the_result,
@@ -507,12 +508,44 @@ def test_a_failed_call_that_nobody_planned_does_not(plan: list[str], needed: boo
     assert tools_needed(state, TOOLS) is needed
 
 
+@pytest.mark.parametrize(
+    ("words", "nothing_else"),
+    [
+        ("Run sum.py", True),
+        ("ok, please run the script tools/sum.py now.", True),
+        ("Execute sum.py and tell me what it prints", True),
+        ("Run sum.py and save the output to out.txt", True),
+        ("Run sum.py, then store what it prints in out.txt.", True),
+        ("Run sum.py with n = 5", False),
+        ("Run sum.py twice", False),
+        ("Run sum.py after changing 5 to 7", False),
+        ("Run sum.py. If it fails, fix it.", False),
+        ("Run sum.py and fix any errors", False),
+        ("Run sum.py and delete it", False),
+        ("Run sum.py and other.py", False),
+        ("Run sum.py and save the output to out.txt and to b.txt", False),
+        ("Run sum.py and save a list of my friends", False),
+        ("Write sum.py and run it", False),
+        ("Fix the bug in sum.py and run it", False),
+        ("Don't run sum.py", False),
+        ("How do I run sum.py?", False),
+        ("Run it", False),
+        ("Run notes.txt", False),
+        ("Run sum.py:\n```\nprint(5)\n```", False),
+        ("Run sum.py '5'", False),
+    ],
+)
+def test_which_message_only_runs_a_program(words: str, nothing_else: bool) -> None:
+    """A wrong yes runs the old program where a new one was wanted."""
+    assert only_runs_a_program(_asked(words)) is nothing_else
+
+
 @pytest.mark.parametrize("start", ["", "run it", "save it as a.py and run it", "overwrite the "])
 @pytest.mark.parametrize(
     "run",
     ["0", "a.", "a/", ".", "-", " ", "save ", "save to a.md ", "run ", "the ", "now run ", "; run a.py "]
     + [" and show", " and show me", " please", " again and tell", ", then", " and overwrite a.py"]
-    + [". ", "\n", " and change", " overwrite a.py with", " can you"],
+    + [". ", "\n", " and change", " overwrite a.py with", " can you", "run a.py and save it "],
 )
 def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     """The API takes 8,192 characters, and the server answers nobody meanwhile."""
@@ -524,6 +557,7 @@ def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     saves_the_result(state)
     wants_earlier_code(state)
     changes_earlier_code(state)
+    only_runs_a_program(state)
     replaces_all_of(state, "a.py")
     wants_a_change(state)
     is_program_to_run(state, "a.py")
