@@ -214,7 +214,10 @@ class AgentKernel:
         if persist:
             await self._store(sid, "user", state.user_input, asked_by)
 
-        canned = cannot_run_reply(state.user_input, history)
+        # With a change, the code of the answer before isn't what will run.
+        canned = (
+            None if changes_earlier_code(state) else cannot_run_reply(state.user_input, history)
+        )
         if canned is not None:
             # "Run it" for a game, GUI or input() program: explain directly
             # instead of letting the model paste the whole program again.

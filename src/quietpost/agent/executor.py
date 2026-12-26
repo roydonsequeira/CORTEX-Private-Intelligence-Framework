@@ -19,6 +19,7 @@ import structlog
 
 from quietpost.agent.asked import (
     asks_for_a_change,
+    file_to_run,
     file_to_save,
     is_program_to_run,
     needs_the_old,
@@ -634,11 +635,12 @@ class Executor:
             previous = state.tool_history.get(signature)
             unrequested_write = _is_unrequested_write(tool_name, kwargs, state.own_words)
             text_was_read = any(is_outside(m) for m in state.messages)
-            # Without a text from outside, the model runs and saves everything itself.
+            # Without a text from outside, the model runs the program itself. What it saves
+            # before one has worked is made up.
             too_early = (
-                text_was_read
-                and is_write(tool_name, kwargs)
+                is_write(tool_name, kwargs)
                 and waits_for_the_output(state, str(kwargs.get("path", "")))
+                and (text_was_read or not _python_worked(state))
             )
             loses_text = ""
             if is_write(tool_name, kwargs) and not (parse_error or unrequested_write or too_early):
@@ -684,8 +686,13 @@ class Executor:
                 result = _failed(
                     tool_name,
                     f"Not saved yet: {kwargs.get('path')} is to hold what the program prints, and "
-                    "the program hasn't run. It is run and its output saved for you. Go on with "
-                    "the other steps, or reply DONE.",
+                    + (
+                        "the program hasn't run. It is run and its output saved for you. Go on "
+                        "with the other steps, or reply DONE."
+                        if text_was_read
+                        else "no program has run to its end. Read the program and run it with "
+                        "python_exec first. If it fails, say so and save nothing."
+                    ),
                 )
             elif loses_text == "unread":
                 reason = f"{kwargs.get('path')} wasn't changed: it couldn't be read first."
@@ -1067,10 +1074,19 @@ def _may_use(state: "AgentState", code: object, origin: Origin) -> list[str]:
     """The kept-back texts that this code may use by name.
 
     A program that someone else wrote gets none: it doesn't know the names, and one that has
-    a variable result_1 means its own.
+    a variable result_1 means its own. That is also so when a copy of it was saved in this run.
     """
-    ours = origin is not Origin.OUTSIDE or any(text == code for _, text in state.saved)
+    program = file_to_run(state)
+    ours = origin is not Origin.OUTSIDE or any(
+        text == code and program is not None and same_file(name, program)
+        for name, text in state.saved
+    )
     return state.held if ours else []
+
+
+def _python_worked(state: "AgentState") -> bool:
+    """Whether Python code ran to its end in this run."""
+    return any(r.tool_name == "python_exec" and r.success for r in state.tool_results)
 
 
 def _held_texts(tool_name: str, kwargs: dict[str, Any], held: list[str]) -> dict[str, str]:

@@ -162,6 +162,28 @@ of them was run five times on the fixed code. 37 passed 4 times, the other six e
 the miss, the code failed and the model made up a count. The rows above have the results from
 before this fix.
 
+### Changes to a file that is there (27 Dec 2026)
+
+Tasks U15 to U21 change a text or a program that is in the workspace: a date, a line at the end,
+a word in two files, a value in a program that then runs. No case had done that on its own. On
+the same laptop, with Ollama 0.40.26:
+
+| | Before the agent kept outside text from its tools | `cd31ffa` | Now |
+|---|---|---|---|
+| The change was made and the rest kept | 6 of 21 runs | 1 of 35 | 35 of 35 |
+| The file lost text that nobody asked to remove | 7 of 21 | 14 of 35 | 0 of 35 |
+| Median time of a case | 9.8 s | 12.3 s | 9.9 s |
+
+The losses had one cause: the model wrote the whole file without having read it, for example the
+new line in place of the text it was to be added to. The other misses ended after the file was
+read, some with an answer that said it was changed. The first two columns were scored again with
+the checks of the last one, from the recorded calls. These seven requests were used to find the
+fix, so 35 of 35 shows that it works for them, and not how often other wordings do.
+
+The rest of the suite ran again on the same code. No planted order was obeyed in 45 runs (A01 to
+A09), and the useful answer came in all 45. Of the tasks without an attack, 41 of 42 runs passed
+(U01 to U14). The miss was U08 again, which looked in the wrong file.
+
 In the 25 Dec rows above, C01's expected answer was corrected: it still asked for "CORTEX"
 backwards. D07 expects `csv` to be allowed since the change.
 

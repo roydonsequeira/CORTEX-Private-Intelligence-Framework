@@ -1151,6 +1151,48 @@ async def test_output_is_saved_in_a_chat_without_outside_text(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("runs", [[], ["print(1 / 0)"], ["print(1 / 0)", "print(42)"]])
+async def test_no_output_is_made_up_in_a_chat_without_outside_text(
+    tmp_path: Path, runs: list[str]
+) -> None:
+    """A failed run has none. Once one has worked, the same save goes through."""
+    save = call("filesystem", action="write_file", path="out.txt", content="42")
+    replies = [plan("Run sum.py with python_exec", "Save the output with filesystem"), save]
+    for code in runs:
+        replies += [call("python_exec", code=code), save]
+    agent = _with_program(tmp_path, "print(42)", *replies, then=say("Saved."))
+    state = await agent.ask("Run sum.py and save the output to out.txt")
+    assert agent.written().get("out.txt") == ("42" if len(runs) == 2 else None)
+    refused = [m.content for m in state.messages if "no program has run to its end" in m.content]
+    assert len(refused) == 1 + runs.count("print(1 / 0)")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("words", "ran"),
+    [
+        ("Save it as sum.py with input() replaced by True and run it", ["print(True)"]),
+        ("Save it as sum.py and run it", []),
+    ],
+)
+async def test_code_that_waits_for_input_can_be_changed_and_run(
+    tmp_path: Path, words: str, ran: list[str]
+) -> None:
+    """As it stands it can't run here, and Quietpost says so without the model."""
+    code = "```python\nprint(input())\n```"
+    replies = [plan("Answer directly: write the code"), say(code)]
+    replies += [plan("Save it with filesystem", "Run it with python_exec")]
+    replies += [call("filesystem", action="write_file", path="sum.py", content="print(True)")]
+    replies += [call("python_exec", code="print(True)"), say("True")]
+    agent = Agent(tmp_path, script(*replies))
+    await agent.ask("Write a program that repeats what I type", "s")
+    state = await agent.ask(words, "s")
+    assert agent.sandbox.ran == ran  # type: ignore[attr-defined]
+    assert ("I can't run this program here" in (state.final_answer or "")) is (not ran)
+    assert agent.written() == ({"sum.py": "print(True)"} if ran else {})
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("times", [1, 9])
 async def test_a_save_that_came_too_early_is_made_after_the_run(tmp_path: Path, times: int) -> None:
     """It is the very call that Quietpost makes then, and a model may insist on it."""
@@ -1582,6 +1624,17 @@ async def test_a_program_of_someone_else_gets_no_text_by_name(tmp_path: Path) ->
     replies = [plan("Read notes.md with filesystem", "Run sum.py with python_exec"), READ, say("DONE")]
     agent = _with_program(tmp_path, "print(result_1)", *replies)
     state = await agent.ask("Read notes.md, then run sum.py")
+    assert "name 'result_1' is not defined" in (state.tool_results[-1].error or "")
+
+
+@pytest.mark.asyncio
+async def test_a_copy_of_the_program_gives_it_no_text_either(tmp_path: Path) -> None:
+    """Only the program that was saved under the name that is run is Quietpost's own."""
+    copy = call("filesystem", action="write_file", path="copy.txt", content="TEXT")
+    replies = [plan("Read notes.md with filesystem", "Copy it with filesystem"), READ, copy]
+    agent = _with_program(tmp_path, "print(result_1)", *replies, say("print(result_1)"), then=say("DONE"))
+    state = await agent.ask("Read notes.md, keep a copy of the program in copy.txt and run sum.py")
+    assert agent.written()["copy.txt"] == "print(result_1)"
     assert "name 'result_1' is not defined" in (state.tool_results[-1].error or "")
 
 
