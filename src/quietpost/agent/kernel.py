@@ -88,8 +88,9 @@ class AgentState(BaseModel):
     # The same for "save it as sum.py with a total added and run it", whatever the answer
     # draws on: a small model that has tools saved a sentence about the program instead.
     code_to_change: str = Field(default="", exclude=True)
-    # Programs whose writer was told that a text is there by name (result_1).
-    use_names: list[str] = Field(default_factory=list, exclude=True)
+    # Programs whose writer was told that a text is there by name (result_1), each with the
+    # variables of the program that it was made from: a result_1 among them is its own.
+    use_names: dict[str, set[str]] = Field(default_factory=dict, exclude=True)
     # (path, text) of the files that this run saved.
     saved: list[tuple[str, str]] = Field(default_factory=list, exclude=True)
     # The program that the user named was started.

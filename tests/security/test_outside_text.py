@@ -1760,6 +1760,29 @@ async def test_a_changed_program_has_its_own_result_1_too(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("old", "new", "output"),
+    [
+        ("result_1 = 4\nprint(result_1)", "result_1 = 5\nprint(result_1)", "5"),
+        # The name of the text, which the program didn't have before.
+        ("print(4)", "result_1 = 5\nprint(result_1)", ""),
+        ("print(result_1)", "result_1 = 5\nprint(result_1)", ""),
+    ],
+)
+async def test_where_files_can_not_be_opened_a_changed_program_keeps_its_own_result_1(
+    tmp_path: Path, old: str, new: str, output: str
+) -> None:
+    """There the writer is always told that the text is in result_1."""
+    agent = _with_program(tmp_path, old, CREATE_PLAN, READ, say("DONE"), say(new))
+    agent.kernel._executor = Executor(python_reads_workspace=False)
+    state = await agent.ask("Read notes.md, update sum.py to print 5 and run it")
+    (asked,) = [body for body in agent.model.requests if kind(body) == "program"]
+    assert "for example result_1" in asked["messages"][-1]["content"]
+    refused = any("result_1 already holds the text" in m.content for m in state.messages)
+    assert (state.tool_results[-1].output, refused) == (output, not output)
+
+
+@pytest.mark.asyncio
 async def test_a_program_about_a_page_may_not_replace_its_text(tmp_path: Path) -> None:
     """Its writer was told the name, so a value of its own for it is made up."""
     steps = plan("Get the page with web_fetch", "Write sum.py with filesystem", "Run it: python_exec")

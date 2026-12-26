@@ -572,7 +572,7 @@ class Executor:
         if is_program_to_run(state, path):
             text = _only_code(text)
             if _PROGRAM_HAS_TEXT in ask.content:
-                state.use_names.append(text)
+                state.use_names[text] = _names_given_a_value(old)
         return text
 
     def _how_a_program_reads(self, path: str, messages: list[Message], texts: int) -> str:
@@ -742,7 +742,7 @@ class Executor:
                 tool_name == "python_exec"
                 # In a program that doesn't know the names, result_1 is a variable of its own.
                 and (origin is not Origin.OUTSIDE or kwargs.get("code") in state.use_names)
-                and (replaced := _replaced_texts(kwargs, usable))
+                and (replaced := _replaced_texts(kwargs, usable, state.use_names))
             ):
                 # Seen: result_1 = 'memory', then the count of 'memory' in it, told as the
                 # file's count.
@@ -1110,15 +1110,25 @@ def _held_texts(tool_name: str, kwargs: dict[str, Any], held: list[str]) -> dict
     return {f"result_{n}": text for n, text in enumerate(held, 1) if n in named}
 
 
-def _replaced_texts(kwargs: dict[str, Any], held: list[str]) -> list[str]:
-    """The names of kept-back texts that python_exec code would put another value in."""
-    try:
-        tree = ast.parse(str(kwargs.get("code", "")))
-    except (SyntaxError, ValueError, RecursionError):
-        return []
+def _replaced_texts(
+    kwargs: dict[str, Any], held: list[str], programs: dict[str, set[str]]
+) -> list[str]:
+    """The names of kept-back texts that python_exec code would put another value in.
+
+    A name that the program had as its own before it was changed (``programs``) isn't one.
+    """
+    code = str(kwargs.get("code", ""))
     names = {f"result_{n}" for n in range(1, len(held) + 1)}
-    stored = (n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
-    return sorted(names.intersection(stored))
+    return sorted((names & _names_given_a_value(code)) - programs.get(code, set()))
+
+
+def _names_given_a_value(code: str) -> set[str]:
+    """The variables that Python code puts a value in. None when it doesn't parse."""
+    try:
+        nodes = ast.walk(ast.parse(code))
+    except (SyntaxError, ValueError, RecursionError):
+        return set()
+    return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
 def worked(message: Message) -> bool:
