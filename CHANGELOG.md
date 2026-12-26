@@ -51,6 +51,8 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - "Update plan.txt" with a file of more than 6,000 characters could lose the end of it: the
   model is shown the first 6,000 and wrote the whole file anew. Such a file is left as it is
   now, and a line under the answer says so.
+- The name of a file no longer counts as a wish. "Create plan.md from update.md" let the model
+  replace a plan.md that was there, because of the word "update" in the name.
 - With `code_sandbox: container`, a container that couldn't be removed is named in the log. The
   failure used to be ignored.
 - A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and

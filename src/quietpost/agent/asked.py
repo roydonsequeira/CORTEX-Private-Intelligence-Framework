@@ -64,18 +64,28 @@ _RESULT = re.compile(r"\b(?:outputs?|results?|prints?|printed)\b", re.IGNORECASE
 _SENTENCE = re.compile(r"(?:(?![.!?]\s)[^\n]){0,300}")
 _OPENING = r"^\W*(?:(?:ok|okay|yes|great|good|thanks|now|then|and|please|can you|could you)\W+){0,4}"
 _THAT_CODE = r"(?:it|(?:this|that)(?:\s+(?:code|program|script))?|the\s+(?:code|program|script))"
-_RUN_IT = re.compile(
-    _OPENING + r"(?:run|execute)\s+" + _THAT_CODE +
-    # Not "run it with 5 and 3", which asks for other code.
-    r"(?:\s+(?:again|now|please|here|for me|and\s+(?:show|tell|give)\b[^.!?\n]{0,80}))*\W*$",
+# Nothing more is asked. Not "run it with 5 and 3", which asks for other code. "And show me"
+# comes once: repeated, each one would double the time that a long message takes.
+_AS_IT_IS = (
+    r"(?:[\s,]+(?:again|now|please|here|for me)){0,5}"
+    r"(?:[\s,]+and\s+(?:show|tell|give)\b[^.!?\n]{0,80})?\W*$"
+)
+_RUN_IT = re.compile(_OPENING + r"(?:run|execute)\s+" + _THAT_CODE + _AS_IT_IS, re.IGNORECASE)
+# "Save it as sum.py", about the answer before. Not when something else is asked before that:
+# "it" is that, then.
+_SAVE_IT = (
+    _OPENING + r"(?:save|store|put|export)\s+" + _THAT_CODE + r"\s+(?:to|into|as|in)\s+"
+    + _WORDS + _FILE
+)
+_SAVE_EARLIER = re.compile(_SAVE_IT, re.IGNORECASE)
+_SAVE_IT_AND_RUN = re.compile(
+    _SAVE_IT + r"\W+(?:(?:and|then|now|please)\W+){0,3}(?:run|execute)\s+"
+    rf"(?:{_THAT_CODE}|(?:the\s+)?(?:{_CODE}\s+)?{_FILE})" + _AS_IT_IS,
     re.IGNORECASE,
 )
-# "Save it as sum.py and run it". Not "save it as sum.py with a total added and run it", which
-# asks for other code, and not when something else is asked before: "it" is that, then.
-_SAVE_IT_AND_RUN = re.compile(
-    _OPENING + r"(?:save|store|put|export)\s+" + _THAT_CODE + r"\s+(?:to|into|as|in)\s+"
-    + _WORDS + _FILE + r"\W+(?:(?:and|then|now|please)\W+){0,3}(?:run|execute)\b",
-    re.IGNORECASE,
+# "Overwrite sum.py with ...": nothing of the old text is needed.
+_REPLACE_ALL = re.compile(
+    r"\b(?:overwrit|replac)(?:e|ing)\s+" + _WORDS + _FILE, re.IGNORECASE
 )
 
 
@@ -162,10 +172,14 @@ def is_program_to_run(state: AgentState, path: str) -> bool:
 
 
 def runs_another_program(user_input: str, answer: str) -> bool:
-    """Whether the user asks to run a file, and not the code in the answer before."""
+    """Whether the user asks to run a file, and not the code in the answer before.
+
+    An answer that names the file is taken to show it. Models name a program in many ways
+    ("Here is game.py:"), and a wrong guess only gives a wrong reason why nothing ran.
+    """
     words = request_text(user_input)
     program = _program_to_run(words)
-    if program is None or _SAVE_IT_AND_RUN.search(words):
+    if program is None or _SAVE_EARLIER.search(words):
         return False
     name = re.escape(re.split(r"[\\/]", program)[-1])
     return not re.search(rf"(?<![\w-]){name}(?!\w)", answer, re.IGNORECASE)
@@ -215,6 +229,25 @@ def wants_earlier_code(state: AgentState) -> bool:
     if _SAVE_IT_AND_RUN.search(words):
         return _program_to_run(words) is not None
     return bool(_RUN_IT.search(words))
+
+
+def changes_earlier_code(state: AgentState) -> bool:
+    """Whether the program to run is the code in the answer before, with a change."""
+    if state.typed is not None or wants_earlier_code(state):
+        return False
+    words = request_text(state.own_words)
+    return bool(_SAVE_EARLIER.search(words)) and _program_to_run(words) is not None
+
+
+def replaces_all_of(state: AgentState, path: str) -> bool:
+    """Whether the user asked for a new text in place of this file's old one."""
+    found = _REPLACE_ALL.finditer(request_text(state.own_words))
+    return any(same_file(match[1], path) for match in found)
+
+
+def without_names(words: str) -> str:
+    """The words without files and addresses: update.md is no wish to update something."""
+    return _TARGET.sub(" ", words)
 
 
 def steps_for_the_model(state: AgentState) -> list[str]:

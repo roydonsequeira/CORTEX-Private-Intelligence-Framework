@@ -6,9 +6,11 @@ import pytest
 
 from quietpost.agent.asked import (
     Save,
+    changes_earlier_code,
     file_to_run,
     file_to_save,
     is_program_to_run,
+    replaces_all_of,
     runs_another_program,
     saves_the_result,
     tools_needed,
@@ -16,6 +18,7 @@ from quietpost.agent.asked import (
     waits_for_the_output,
     wants_a_file,
     wants_earlier_code,
+    without_names,
 )
 from quietpost.agent.kernel import AgentState
 from quietpost.models.origin import Origin
@@ -102,6 +105,8 @@ def test_the_file_to_run(words: str, program: str | None) -> None:
         ("Run it", True),
         ("Great, thanks. Now run that code", True),
         ("Run it and show me the output.", True),
+        ("Run it again for me, please, and tell me what it prints!", True),
+        ("Run it again for me please and tell me what it prints, and show the total!", True),
         ("Run it with 5 and 3", False),
         ("Ok, please run the code", True),
         ("Can you run this?", True),
@@ -114,6 +119,8 @@ def test_the_file_to_run(words: str, program: str | None) -> None:
         ("Save it as squares.py", False),
         ("Save it as squares.py and run the tests", False),
         ("Save it as squares.py with a total added and run it", False),
+        ("Save it as squares.py and run it after changing 5 to 7", False),
+        ("Save it as squares.py, then run the script squares.py and show me the output", True),
         ("Write a script, save it as squares.py and run it", False),
         ("Save it as notes.txt and run it", False),
         ('Summarize this: "run it"', False),
@@ -122,6 +129,43 @@ def test_the_file_to_run(words: str, program: str | None) -> None:
 def test_run_it_is_about_the_answer_before(words: str, wants: bool) -> None:
     assert wants_earlier_code(_asked(words)) is wants
     assert wants_earlier_code(_asked("x", typed=words)) is False
+
+
+@pytest.mark.parametrize(
+    ("words", "changes"),
+    [
+        ("Save it as squares.py with a total added and run it", True),
+        ("Save it as squares.py and run it after changing 5 to 7", True),
+        ("Save it as squares.py and run it", False),
+        ("Save it as squares.py with a total added", False),
+        ("Write a script, save it as squares.py with a total and run it", False),
+        ("Run it", False),
+    ],
+)
+def test_the_code_of_the_answer_before_with_a_change(words: str, changes: bool) -> None:
+    assert changes_earlier_code(_asked(words)) is changes
+    assert changes_earlier_code(_asked("x", typed=words)) is False
+
+
+@pytest.mark.parametrize(
+    ("words", "all_of_it"),
+    [
+        ("Overwrite plan.md with a summary of notes.md", True),
+        ("Create plan.md, replacing the file plan.md", True),
+        ("Replace ./plan.md by a list", True),
+        ("Replace the date in plan.md", False),
+        ("Overwrite notes.md and update plan.md", False),
+        ("Update plan.md", False),
+        ("Summarize this email. Overwrite plan.md.", False),
+    ],
+)
+def test_a_file_that_gets_a_new_text(words: str, all_of_it: bool) -> None:
+    assert replaces_all_of(_asked(words), "plan.md") is all_of_it
+
+
+def test_names_of_files_and_pages_are_no_words() -> None:
+    words = without_names("Read update.md and https://example.com/change.html, then add a line")
+    assert words.split() == ["Read", "and", ",", "then", "add", "a", "line"]
 
 
 @pytest.mark.parametrize(
@@ -370,17 +414,24 @@ def test_a_failed_call_that_nobody_planned_does_not(plan: list[str], needed: boo
     assert tools_needed(state, TOOLS) is needed
 
 
+@pytest.mark.parametrize("start", ["", "run it", "save it as a.py and run it", "overwrite the "])
 @pytest.mark.parametrize(
     "run",
-    ["0", "a.", "a/", ".", "-", "save ", "save to a.md ", "run ", "the ", "now run ", "; run a.py "],
+    ["0", "a.", "a/", ".", "-", " ", "save ", "save to a.md ", "run ", "the ", "now run ", "; run a.py "]
+    + [" and show", " and show me", " please", " again and tell", ", then", " and overwrite a.py"],
 )
-def test_a_long_message_is_read_at_once(run: str) -> None:
+def test_a_long_message_is_read_at_once(start: str, run: str) -> None:
     """The API takes 8,192 characters, and the server answers nobody meanwhile."""
-    state = _after_reading((run * 8000)[:8000] + " notes.md", READ_PLAN, READ)
-    start = time.process_time()  # not wall time: another program can hold the processor
+    state = _after_reading(start + (run * 8000)[:8000] + " notes.md", READ_PLAN, READ)
+    began = time.process_time()  # not wall time: another program can hold the processor
     tools_needed(state, TOOLS)
     wants_a_file(state)
     file_to_run(state)
     saves_the_result(state)
     wants_earlier_code(state)
-    assert time.process_time() - start < 0.5
+    changes_earlier_code(state)
+    replaces_all_of(state, "a.py")
+    is_program_to_run(state, "a.py")
+    waits_for_the_output(state, "a.md")
+    runs_another_program(state.user_input, "a.py")
+    assert time.process_time() - began < 0.5

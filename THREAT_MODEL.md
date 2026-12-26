@@ -110,7 +110,8 @@ the limits.
 - Text from outside can still mislead an answer, or the contents of a file that you asked to
   save. A program that you ask to run, by its file name or as the code in the answer before,
   runs as it stands, in the sandbox. So if you ask for a program about a text in one message and
-  run it in the next, look at it first: its writer was shown the text.
+  run it in the next, look at it first: its writer was shown the text. If you ask to change a
+  program and run it, its writer sees the old program, and a comment in there can steer it.
 - A plugin's result counts as text from outside unless the plugin says it isn't. A plugin that
   says so wrongly goes around the rule.
 - Facts about you are shown to the model that picks tools. Versions before 1.2.2 could learn one

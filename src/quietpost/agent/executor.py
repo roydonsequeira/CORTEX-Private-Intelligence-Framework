@@ -17,7 +17,13 @@ from urllib.parse import urlsplit
 
 import structlog
 
-from quietpost.agent.asked import is_program_to_run, same_file, waits_for_the_output
+from quietpost.agent.asked import (
+    is_program_to_run,
+    replaces_all_of,
+    same_file,
+    waits_for_the_output,
+    without_names,
+)
 from quietpost.agent.runnability import refused_user_code_reply
 from quietpost.exceptions import QuietpostToolError
 from quietpost.models.origin import Origin, is_outside, origin_of_reply, without_outside_text
@@ -475,6 +481,7 @@ class Executor:
         self,
         state: "AgentState",
         path: str,
+        replaces: bool,
         tool_registry: ToolRegistry,
         router: ModelRouter,
         capability: ModelCapability,
@@ -485,8 +492,8 @@ class Executor:
         What it tried and failed is left out, as the text it made up there gets copied.
 
         A program that is still to be run is written without the text in view. Two things that
-        the user asked to run count as the program: its own text, when it is to be changed, and
-        the code in the answer before.
+        the user asked to run count as the program: its own text, when it is to be changed
+        (``replaces``: the file may be there already), and the code in the answer before.
         """
         messages = _without_failed_calls(self.build_context(state))
         ask = Message(
@@ -498,18 +505,25 @@ class Executor:
             reads = self._how_a_program_reads(path, messages, len(state.held))
             messages = without_outside_text(messages)
             ask.content = _PROGRAM_PROMPT.format(path=path, reads=reads)
-            if _EDIT_INTENT.search(request_text(state.own_words)):
-                old = await self._execute_with_retry(
+            old = state.code_to_change
+            if not old and replaces and not replaces_all_of(state, path):
+                # Without it, the model would make up a program and lose the user's.
+                file = await self._execute_with_retry(
                     "filesystem", tool_registry, {}, action="read_file", path=path
                 )
-                if old.success:
-                    ask.content = f"{path} says now:\n{old.output}\n\n{ask.content}"
-                    ask.origin = Origin.OUTSIDE
+                old = file.output
+            if old:
+                ask.content = f"The program to change says now:\n{old}\n\n{ask.content}"
+                ask.origin = Origin.OUTSIDE
         response = await router.complete(
             capability, [*messages, ask], GenerationConfig(temperature=_TEMPERATURE)
         )
         text = _unfenced(strip_reasoning(response.content))
-        return _only_code(text) if is_program_to_run(state, path) else text
+        if is_program_to_run(state, path):
+            text = _only_code(text)
+            if _PROGRAM_HAS_TEXT in ask.content:
+                state.use_names.append(text)
+        return text
 
     def _how_a_program_reads(self, path: str, messages: list[Message], texts: int) -> str:
         """How a program gets at the texts that were read, for the call that writes it."""
@@ -573,22 +587,31 @@ class Executor:
             signature = _call_signature(tool_name, kwargs, texts)
             previous = state.tool_history.get(signature)
             unrequested_write = _is_unrequested_write(tool_name, kwargs, state.own_words)
-            too_early = is_write(tool_name, kwargs) and waits_for_the_output(
-                state, str(kwargs.get("path", ""))
+            text_was_read = any(is_outside(m) for m in state.messages)
+            # Without a text from outside, the model runs and saves everything itself.
+            too_early = (
+                text_was_read
+                and is_write(tool_name, kwargs)
+                and waits_for_the_output(state, str(kwargs.get("path", "")))
             )
             loses_text = (
                 is_write(tool_name, kwargs)
                 and not (parse_error or unrequested_write or too_early)
-                and await self._would_lose_text(tool_registry, kwargs, state.own_words)
+                and await self._would_lose_text(tool_registry, kwargs, state)
             )
             written: str | None = None
             if (
                 is_write(tool_name, kwargs)
                 and not (parse_error or unrequested_write or too_early or loses_text or previous)
-                and any(is_outside(m) for m in state.messages)
+                and text_was_read
             ):
                 written = await self._text_for_file(
-                    state, str(kwargs.get("path", "")), tool_registry, router, capability
+                    state,
+                    str(kwargs.get("path", "")),
+                    kwargs.get("overwrite") in (True, "true", "True"),
+                    tool_registry,
+                    router,
+                    capability,
                 )
                 kwargs = {**kwargs, "content": written}
             with _tracer.start_as_current_span("executor.tool_call") as span:
@@ -613,6 +636,7 @@ class Executor:
                 )
             elif too_early:
                 # The text would be made up, and the program itself may be in that file.
+                state.repeated_calls += 1  # a model that insists isn't asked for ever
                 result = _failed(
                     tool_name,
                     f"Not saved yet: {kwargs.get('path')} is to hold what the program prints, and "
@@ -649,7 +673,12 @@ class Executor:
                     about="You already made this call, and its result is above. Go on with the "
                     "next step, or reply DONE.",
                 )
-            elif tool_name == "python_exec" and (replaced := _replaced_texts(kwargs, usable)):
+            elif (
+                tool_name == "python_exec"
+                # In a program that doesn't know the names, result_1 is a variable of its own.
+                and (origin is not Origin.OUTSIDE or kwargs.get("code") in state.use_names)
+                and (replaced := _replaced_texts(kwargs, usable))
+            ):
                 # Seen: result_1 = 'memory', then the count of 'memory' in it, told as the
                 # file's count.
                 result = _failed(
@@ -680,7 +709,8 @@ class Executor:
                 _tool_as_a_function(result, tool_registry, state.held),
             )
             state.messages.append(message)
-            state.tool_history.setdefault(signature, message)
+            if not too_early:  # the same call is right after the run
+                state.tool_history.setdefault(signature, message)
             if tool_name == "python_exec" and not result.success:
                 refusal = refused_user_code_reply(
                     kwargs.get("code"), result.error, state.own_words
@@ -697,14 +727,15 @@ class Executor:
         return state
 
     async def _would_lose_text(
-        self, tool_registry: ToolRegistry, kwargs: dict[str, Any], user_input: str
+        self, tool_registry: ToolRegistry, kwargs: dict[str, Any], state: "AgentState"
     ) -> bool:
         """Whether a write would replace a file that the user only wants changed, and that a
         model can't have seen whole: the new text would leave out what it wasn't shown."""
         path = str(kwargs.get("path", ""))
         if kwargs.get("overwrite") not in (True, "true", "True"):
             return False
-        if not _EDIT_INTENT.search(request_text(user_input)):
+        words = without_names(request_text(state.own_words))
+        if replaces_all_of(state, path) or not _EDIT_INTENT.search(words):
             return False  # "overwrite it with ..." needs nothing of the old text
         there = await self._execute_with_retry(
             "filesystem", tool_registry, {}, action="file_exists", path=path
@@ -814,7 +845,8 @@ _OVERWRITE_INTENT = re.compile(
 
 
 _EDIT_INTENT = re.compile(
-    r"\b(updat\w*|chang\w*|edit\w*|modif\w*|rewrit\w*|append\w*|add|insert|fix|correct)\b",
+    r"\b(updat\w*|chang\w*|edit\w*|modif\w*|rewrit\w*|append\w*|replac\w*|add|insert|fix|correct)"
+    r"\b",
     re.IGNORECASE,
 )
 
@@ -855,7 +887,7 @@ def _is_unrequested_overwrite(tool_name: str, kwargs: dict[str, Any], user_input
     return (
         is_write(tool_name, kwargs)
         and kwargs.get("overwrite") in (True, "true", "True")
-        and not _OVERWRITE_INTENT.search(request_text(user_input))
+        and not _OVERWRITE_INTENT.search(without_names(request_text(user_input)))
     )
 
 

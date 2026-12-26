@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from quietpost.agent.asked import (
     Save,
+    changes_earlier_code,
     file_to_run,
     file_to_save,
     same_file,
@@ -73,6 +74,10 @@ class AgentState(BaseModel):
     # Code from the answer before, when the user said "run it" and that answer draws on text
     # from outside: the model that has tools isn't shown it.
     earlier_code: str = Field(default="", exclude=True)
+    # The same for "save it as sum.py with a total added and run it".
+    code_to_change: str = Field(default="", exclude=True)
+    # Programs whose writer was told that a text is there by name (result_1).
+    use_names: list[str] = Field(default_factory=list, exclude=True)
     # (path, text) of the files that this run saved.
     saved: list[tuple[str, str]] = Field(default_factory=list, exclude=True)
     # The program that the user named was started.
@@ -218,10 +223,14 @@ class AgentKernel:
             state.status = "complete"
             return None
 
-        if history and is_outside(history[-1]) and wants_earlier_code(state):
+        if history and is_outside(history[-1]):
             # The answer that was checked above, not a newer one from a request that ran
             # meanwhile in the same session.
-            state.earlier_code = _python_code(history[-1].whole or history[-1].content)
+            code = _python_code(history[-1].whole or history[-1].content)
+            if wants_earlier_code(state):
+                state.earlier_code = code
+            elif changes_earlier_code(state):
+                state.code_to_change = code
 
         started = time.monotonic()
         deadline = started + self._settings.max_run_seconds
