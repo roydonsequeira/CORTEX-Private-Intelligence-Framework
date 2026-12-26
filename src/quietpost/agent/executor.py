@@ -1094,8 +1094,12 @@ def _may_use(state: "AgentState", code: object, origin: Origin) -> list[str]:
 
 
 def _python_worked(state: "AgentState") -> bool:
-    """Whether Python code ran to its end in this run."""
-    return any(r.tool_name == "python_exec" and r.success for r in state.tool_results)
+    """Whether the last Python code of this run came to its end.
+
+    An earlier success is no output of a program that failed after it.
+    """
+    runs = [r.success for r in state.tool_results if r.tool_name == "python_exec"]
+    return bool(runs) and runs[-1]
 
 
 def _held_texts(tool_name: str, kwargs: dict[str, Any], held: list[str]) -> dict[str, str]:

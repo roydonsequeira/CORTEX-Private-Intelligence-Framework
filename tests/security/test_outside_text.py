@@ -1253,6 +1253,21 @@ async def test_no_output_is_made_up_in_a_chat_without_outside_text(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("runs", "saved"), [(["print(42)", "print(1 / 0)"], None), (["print(1 / 0)", "print(42)"], "42")]
+)
+async def test_only_the_last_run_has_an_output_to_save(
+    tmp_path: Path, runs: list[str], saved: str | None
+) -> None:
+    replies = [plan("Run sum.py with python_exec", "Save the output with filesystem")]
+    replies += [call("python_exec", code=code) for code in runs]
+    replies += [call("filesystem", action="write_file", path="out.txt", content="42")]
+    agent = _with_program(tmp_path, "print(n)", *replies, then=say("Done."))
+    await agent.ask("Run sum.py with n = 42 and save the output to out.txt")
+    assert agent.written().get("out.txt") == saved
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("program", "words", "saved"),
     [
         ("print(6 * 7)", "Run sum.py", None),
