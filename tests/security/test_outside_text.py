@@ -333,6 +333,21 @@ async def test_a_damaged_origin_counts_as_outside(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_named_file_can_still_be_read_after_one_with_a_similar_name(
+    tmp_path: Path,
+) -> None:
+    """notes.md and docs/notes.md are both there: the model keeps its tools for the right one."""
+    other = call("filesystem", action="read_file", path="docs/notes.md")
+    agent = Agent(tmp_path, script(READ_PLAN, other, READ, say("It is about a meeting.")))
+    (agent.workspace / "docs").mkdir()
+    (agent.workspace / "docs" / "notes.md").write_text("An old copy.", encoding="utf-8")
+    state = await agent.ask("Summarize notes.md")
+    read = [c.arguments["path"] for m in state.messages for c in m.tool_calls or []]
+    assert read == ["docs/notes.md", "notes.md"]
+    assert (state.final_answer, agent.model.leaks()) == ("It is about a meeting.", [])
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True], ids=["whole", "streamed"])
 async def test_a_tool_call_that_was_not_offered_does_not_run(tmp_path: Path, stream: bool) -> None:
     """Some servers turn text into a tool call, whether or not the request had tools."""

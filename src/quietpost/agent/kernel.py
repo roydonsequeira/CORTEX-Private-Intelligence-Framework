@@ -4,6 +4,7 @@ import asyncio
 import re
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Literal
 
 import structlog
@@ -62,6 +63,8 @@ class AgentState(BaseModel):
     # What the user typed, when user_input is a model's rewording of it (a branch of a tree
     # search, a supervisor's subtask).
     typed: str | None = Field(default=None, exclude=True)
+    # The agent's folder, to tell whether two similar names are one file. None: not known.
+    workspace: Path | None = Field(default=None, exclude=True)
     plan: list[str] = Field(default_factory=list)
     steps_taken: int = 0
     messages: list[Message] = Field(default_factory=list)
@@ -156,7 +159,12 @@ class AgentKernel:
         if should_use_lats:
             return await self._run_lats(user_input, sid, event_queue)
 
-        state = AgentState(session_id=sid, user_input=user_input, typed=_typed)
+        state = AgentState(
+            session_id=sid,
+            user_input=user_input,
+            typed=_typed,
+            workspace=self._settings.allowed_root.resolve(),
+        )
 
         with _tracer.start_as_current_span("kernel.run") as span:
             span.set_attribute("session_id", sid)

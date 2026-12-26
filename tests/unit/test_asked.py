@@ -1,6 +1,7 @@
 """What the user's own words name: what to read, the file to run and the file to save."""
 
 import time
+from pathlib import Path
 
 import pytest
 
@@ -466,6 +467,41 @@ def test_what_is_still_to_be_read(
     words: str, calls: list[tuple[str, dict[str, str]]], left: list[str]
 ) -> None:
     assert unread(_after_reading(words, READ_PLAN, *calls)) == left
+
+
+def _files(folder: Path, *names: str) -> Path:
+    for name in names:
+        (folder / name).parent.mkdir(exist_ok=True)
+        (folder / name).write_text(name, encoding="utf-8")
+    return folder.resolve()
+
+
+@pytest.mark.parametrize(
+    ("words", "files", "used", "left"),
+    [
+        # Another file, and the one that the user named is there.
+        ("Summarize notes.md", ["notes.md", "docs/notes.md"], "docs/notes.md", ["notes.md"]),
+        ("Summarize notes.md", ["notes.md"], "docs/notes.md", ["notes.md"]),
+        ("Summarize notes.md", ["notes.md"], "C:/other/notes.md", ["notes.md"]),
+        # The named file isn't there as the user wrote it, so a similar one is what they mean.
+        ("Summarize notes.md", ["docs/notes.md"], "docs/notes.md", []),
+        ("Summarize Notes.md", ["notes.md"], "notes.md", []),
+        ("Summarize C:/other/notes.md", ["notes.md"], "notes.md", ["C:/other/notes.md"]),
+    ],
+)
+def test_a_similar_name_is_another_file_when_the_named_one_is_there(
+    tmp_path: Path, words: str, files: list[str], used: str, left: list[str]
+) -> None:
+    state = _after_reading(words, READ_PLAN, _read(used))
+    state.workspace = _files(tmp_path, *files)
+    assert unread(state) == left
+
+
+def test_names_that_differ_in_case_are_two_files_where_the_disk_says_so(tmp_path: Path) -> None:
+    state = _after_reading("Summarize Notes.md", READ_PLAN, _read("notes.md"))
+    state.workspace = _files(tmp_path, "notes.md", "Notes.md")
+    two = len(list(tmp_path.iterdir())) == 2  # Linux: yes. Windows and most Macs: no.
+    assert unread(state) == (["Notes.md"] if two else [])
 
 
 def test_the_tools_stay_when_a_similar_name_was_read() -> None:

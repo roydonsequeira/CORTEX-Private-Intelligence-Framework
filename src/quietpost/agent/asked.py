@@ -14,6 +14,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
 from quietpost.provenance import instruction_text, request_text
+from quietpost.tools.workspace import resolve_workspace_path
 
 if TYPE_CHECKING:
     from quietpost.agent.kernel import AgentState
@@ -498,10 +499,31 @@ def unread(state: AgentState) -> list[str]:
     # The user may write Notes.md for notes.md, or leave out the folder.
     for tells_apart in (_as_it_is, str.lower, _without_folder):
         for name in list(named):
-            match = next((u for u in used if tells_apart(u) == tells_apart(name)), None)
+            alike = [u for u in used if tells_apart(u) == tells_apart(name)]
+            match = next((u for u in alike if u == name or not _are_two_files(state, name, u)), None)
             if match is not None and (tells_apart is not _without_folder or "/" not in name):
                 del named[name], used[match]
     return list(named)
+
+
+def _are_two_files(state: AgentState, name: str, used: str) -> bool:
+    """Whether the workspace has the file that the user named, and ``used`` is another one.
+
+    Linux can hold Notes.md next to notes.md. The disk is asked, because Windows and most
+    Macs take both names for one file.
+    """
+    if state.workspace is None:
+        return False
+    try:
+        named = resolve_workspace_path(state.workspace, name)
+        if not named.is_file():
+            return False
+    except (OSError, ValueError):
+        return False
+    try:
+        return not named.samefile(resolve_workspace_path(state.workspace, used))
+    except (OSError, ValueError):
+        return True  # what was used isn't there, or is outside the workspace
 
 
 def _used_by(call: ToolCall) -> list[str]:
