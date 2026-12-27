@@ -1,9 +1,9 @@
 # Threat model
 
 This file says what Quietpost protects, against what, and which code and tests
-enforce each guard. It covers 2.0.0a2 and what the changelog lists as unreleased: a local
-agent with a chat UI, tools and memory, an audit of your mailbox that uses no model, and a record of outbound
-connections. Reading mail with a model isn't built yet. Its design, and the rules
+enforce each guard. It covers 2.0.0a3: a local agent with a chat UI, tools and memory,
+an audit of your mailbox that uses no model, and a record of outbound connections.
+Reading mail with a model isn't in use yet. Its design, and the rules
 it must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A rule moves
 into this file when the code and the test that enforce it are merged.
 

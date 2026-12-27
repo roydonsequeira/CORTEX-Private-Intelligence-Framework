@@ -6,7 +6,7 @@ The second is an AI agent designed around the limits of 7B models. A FastAPI ser
 
 With the default config, nothing you type, upload or store goes to a hosted service. Quietpost refuses a model server on a public internet address, and a model that Ollama would pass on to ollama.com. The agent's one tool with internet access, `web_fetch`, opens only URLs you typed yourself. `quietpost sync` signs in to your mail server and sends it nothing but requests to read.
 
-This is version 2.0.0a2, an alpha. It adds the mailbox audit, a record of every connection that leaves the computer, and a new interface to 2.0.0a1. Until 2.0 the project was called CORTEX. [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md) has the full list.
+This is version 2.0.0a3, an alpha and a security release. In earlier versions, code that the model wrote could leave the default sandbox, and an order hidden in a file or a web page could reach the agent's tools; both are closed. The mailbox audit, the record of every connection that leaves the computer and the new interface came with 2.0.0a2. Until 2.0 the project was called CORTEX. [CHANGELOG.md](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/CHANGELOG.md) has the full list.
 
 [![CI](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml/badge.svg)](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/LICENSE)
@@ -380,7 +380,7 @@ curl -X POST http://localhost:8000/chat/message \
 - With `model_server: openai-compatible`, Quietpost checks only the model's name, so it can't tell when that server passes a model on to another computer.
 - After reading a file, the model writes Python for its text without seeing it. Code that guesses the layout wrong can give a wrong result: in 1 of 39 runs of the live suite's tasks, the answer said that two amounts were equal when they weren't.
 - LATS and the supervisor mode haven't been evaluated against a live model.
-- CI runs on Linux. Installing a wheel was tested on Windows 11 and on Ubuntu 24.04 under WSL (14 Nov 2026). macOS is untested.
+- CI runs on Linux. Installing a wheel was tested on Windows 11 and on Ubuntu 24.04 under WSL (27 Dec 2026). macOS is untested.
 
 ## Open issues
 
