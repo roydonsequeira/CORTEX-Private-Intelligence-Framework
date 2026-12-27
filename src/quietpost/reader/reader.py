@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from quietpost.exceptions import QuietpostModelError
+from quietpost.models.origin import Origin
 from quietpost.models.provider import (
     GenerationConfig,
     Message,
@@ -163,8 +164,8 @@ def messages_for(email: Email, found: Found) -> list[Message]:
         if tokens(_INSTRUCTIONS + content) <= MAX_PROMPT_TOKENS:
             break
     return [
-        Message(role="system", content=_INSTRUCTIONS),
-        Message(role="user", content=content),
+        Message(role="system", content=_INSTRUCTIONS, origin=Origin.QUIETPOST),
+        Message(role="user", content=content, origin=Origin.OUTSIDE),
     ]
 
 

@@ -28,11 +28,12 @@ import operator
 import types
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import structlog
 from pydantic import BaseModel
 from RestrictedPython import compile_restricted
 from RestrictedPython.Eval import default_guarded_getitem
@@ -52,15 +53,22 @@ from quietpost.tools.workspace import (
     resolve_workspace_path,
 )
 
+logger = structlog.get_logger(__name__)
 _tracer = get_tracer(__name__)
 
 
 class SandboxResult(BaseModel):
-    """Outcome of running a code snippet in a sandbox."""
+    """Outcome of running a code snippet in a sandbox.
+
+    ``outside`` says that the output or the error can hold text that someone else wrote: the
+    code read a workspace file, or was given such a text to use. True unless the backend
+    says otherwise.
+    """
 
     success: bool
     output: str
     error: str | None = None
+    outside: bool = True
 
 
 class CodeSandbox(ABC):
@@ -71,8 +79,13 @@ class CodeSandbox(ABC):
     reads_workspace: bool = False
 
     @abstractmethod
-    async def run(self, code: str, timeout_seconds: float) -> SandboxResult:
-        """Execute code and return its collected stdout or an error."""
+    async def run(
+        self, code: str, timeout_seconds: float, variables: Mapping[str, str] | None = None
+    ) -> SandboxResult:
+        """Execute code and return its collected stdout or an error.
+
+        ``variables`` are texts that the code can use by name.
+        """
         raise NotImplementedError
 
 
@@ -87,16 +100,21 @@ class RestrictedSandbox(CodeSandbox):
         self._allowed_root = str(Path(allowed_root).resolve()) if allowed_root is not None else None
         self.reads_workspace = self._allowed_root is not None
 
-    async def run(self, code: str, timeout_seconds: float) -> SandboxResult:
+    async def run(
+        self, code: str, timeout_seconds: float, variables: Mapping[str, str] | None = None
+    ) -> SandboxResult:
         """Run RestrictedPython-compiled code in a spawned, time-limited process."""
         import asyncio
 
         with _tracer.start_as_current_span("sandbox.restricted.run") as span:
             span.set_attribute("sandbox.backend", "restricted")
-            success, output, error = await asyncio.to_thread(
-                _run_code_in_subprocess, code, timeout_seconds, self._allowed_root
+            return await asyncio.to_thread(
+                _run_code_in_subprocess, code, timeout_seconds, self._allowed_root, variables
             )
-        return SandboxResult(success=success, output=output, error=error)
+
+
+# The code goes to the container as one argument, and Linux allows 128 KB for one.
+_MAX_CONTAINER_CODE = 120_000
 
 
 class ContainerSandbox(CodeSandbox):
@@ -130,23 +148,47 @@ class ContainerSandbox(CodeSandbox):
         self._client = docker.from_env()
         return self._client
 
-    async def run(self, code: str, timeout_seconds: float) -> SandboxResult:
+    async def run(
+        self, code: str, timeout_seconds: float, variables: Mapping[str, str] | None = None
+    ) -> SandboxResult:
         """Run code in an ephemeral, network-disabled, read-only container."""
         import asyncio
 
+        given = dict(variables or {})
         with _tracer.start_as_current_span("sandbox.container.run") as span:
             span.set_attribute("sandbox.backend", "container")
             span.set_attribute("sandbox.image", self._image)
-            return await asyncio.to_thread(self._run_in_container, code, timeout_seconds)
+            return await asyncio.to_thread(
+                self._run_in_container, code, timeout_seconds, given
+            )
 
-    def _run_in_container(self, code: str, timeout_seconds: float) -> SandboxResult:
-        """Blocking Docker run with hard resource and capability limits."""
+    def _run_in_container(
+        self, code: str, timeout_seconds: float, texts: dict[str, str]
+    ) -> SandboxResult:
+        """Blocking Docker run with hard resource and capability limits.
+
+        The code can use ``texts`` by name. Someone else wrote them, so what comes back then
+        counts as text from outside. They are set before the code runs and aren't put in front
+        of it: ``from __future__ import ...`` has to come first in a program.
+        """
+        outside = bool(texts)
+        given = json.dumps({"code": code, "texts": texts}, ensure_ascii=False)
+        encoded = base64.b64encode(given.encode("utf-8", "surrogatepass")).decode("ascii")
+        if len(encoded) > _MAX_CONTAINER_CODE:
+            return SandboxResult(
+                success=False,
+                output="",
+                error="The code and the text it uses are too long for the container sandbox.",
+                outside=False,
+            )
         client = self._get_client()
-        encoded = base64.b64encode(code.encode("utf-8")).decode("ascii")
         command = [
             "python",
             "-c",
-            f"import base64;exec(base64.b64decode('{encoded}').decode('utf-8'))",
+            "import base64, json\n"
+            f"given = json.loads(base64.b64decode('{encoded}'))\n"
+            "globals().update(given['texts'])\n"
+            "exec(compile(given['code'], '<python_exec>', 'exec'))",
         ]
         container = client.containers.run(
             self._image,
@@ -169,17 +211,25 @@ class ContainerSandbox(CodeSandbox):
             except Exception:  # docker read-timeout on a snippet that ran too long
                 with contextlib.suppress(Exception):
                     container.kill()
-                return SandboxResult(success=False, output="", error="Execution timed out.")
+                return SandboxResult(
+                    success=False, output="", error="Execution timed out.", outside=False
+                )
             exit_code = int(result.get("StatusCode", 1))
             logs = container.logs(stdout=True, stderr=True).decode("utf-8", "replace")
             if exit_code == 0:
-                return SandboxResult(success=True, output=logs.strip())
+                return SandboxResult(success=True, output=logs.strip(), outside=outside)
             return SandboxResult(
-                success=False, output="", error=logs.strip() or "Code execution failed."
+                success=False,
+                output="",
+                error=logs.strip() or "Code execution failed.",
+                outside=outside,
             )
         finally:
-            with contextlib.suppress(Exception):
+            try:
                 container.remove(force=True)
+            except Exception as exc:
+                # Its record holds the code and the texts until someone removes it.
+                logger.warning("sandbox_container_left", container=container.id, error=str(exc))
 
 
 def create_sandbox(settings: Settings) -> CodeSandbox:
@@ -198,33 +248,47 @@ def create_sandbox(settings: Settings) -> CodeSandbox:
 
 
 def _run_code_in_subprocess(
-    code: str, timeout_seconds: float, allowed_root: str | None = None
-) -> tuple[bool, str, str | None]:
+    code: str,
+    timeout_seconds: float,
+    allowed_root: str | None = None,
+    variables: Mapping[str, str] | None = None,
+) -> SandboxResult:
     """Run code in a subprocess and terminate it on hard timeout."""
     ctx = multiprocessing.get_context("spawn")
     queue: Any = ctx.Queue()
-    process = ctx.Process(target=_sandbox_worker, args=(code, queue, allowed_root))
+    process = ctx.Process(
+        target=_sandbox_worker, args=(code, queue, allowed_root, dict(variables or {}))
+    )
     process.start()
     process.join(timeout_seconds)
     if process.is_alive():
         process.terminate()
         process.join(1)
-        return False, "", "Execution timed out."
-    if queue.empty():
-        return False, "", "Code execution produced no result."
-    success, output, error = queue.get()
-    return bool(success), str(output), None if error is None else str(error)
+        problem = "Execution timed out."
+    elif queue.empty():
+        problem = "Code execution produced no result."
+    else:
+        success, output, error, outside = queue.get()
+        return SandboxResult(success=success, output=output, error=error, outside=outside)
+    return SandboxResult(success=False, output="", error=problem, outside=False)
 
 
-def _sandbox_worker(code: str, queue: Any, allowed_root: str | None = None) -> None:
+def _sandbox_worker(
+    code: str,
+    queue: Any,
+    allowed_root: str | None = None,
+    variables: Mapping[str, str] | None = None,
+) -> None:
     """Execute restricted code in an isolated worker process."""
+    used: list[str] = []
     try:
-        queue.put((True, _run_code(code, allowed_root), None))
+        output = _run_code(code, allowed_root, variables, used)
+        queue.put((True, output, None, bool(used)))
     except Exception as exc:
         # All errors from untrusted code (including RestrictedPython guard
         # violations, which raise AttributeError) are reported as a failed
         # result rather than crashing the worker with a traceback.
-        queue.put((False, "", f"{type(exc).__name__}: {exc}"))
+        queue.put((False, "", f"{type(exc).__name__}: {exc}", bool(used)))
 
 
 _REPL_VALUE_NAME = "quietpost_repl_value"
@@ -235,8 +299,16 @@ _NO_OUTPUT_MESSAGE = (
 )
 
 
-def _run_code(code: str, allowed_root: str | None = None) -> str:
+def _run_code(
+    code: str,
+    allowed_root: str | None = None,
+    variables: Mapping[str, str] | None = None,
+    used: list[str] | None = None,
+) -> str:
     """Run RestrictedPython code and return collected output.
+
+    ``variables`` are texts that the code can use by name. ``used`` gets the names of the
+    texts that the output can hold: these, once the code starts, and each file it reads.
 
     A single namespace is used for globals and locals so that a top-level
     function definition is visible when the same snippet calls it (with separate
@@ -257,7 +329,9 @@ def _run_code(code: str, allowed_root: str | None = None) -> str:
             if isinstance(detail, tuple):
                 detail = "; ".join(str(item) for item in detail)
             raise SyntaxError(str(detail)) from None
-    namespace = _safe_globals(allowed_root)
+    if used is not None:
+        used.extend(variables or {})
+    namespace = dict(variables or {}) | _safe_globals(allowed_root, used)
     # One collector for every scope. RestrictedPython gives each function its
     # own by default and only the module's was read, so print() inside a
     # function or method was silently lost ("def main(): print(42)" printed
@@ -430,7 +504,7 @@ def _single_name_target(statement: ast.stmt) -> str | None:
 _SAFE_MODULES = frozenset(
     {
         "math", "cmath", "statistics", "random", "decimal", "fractions",
-        "json", "datetime", "itertools", "functools", "operator", "re",
+        "json", "csv", "datetime", "itertools", "functools", "operator", "re",
         "string", "textwrap", "collections", "heapq", "bisect", "calendar",
         "uuid", "hashlib", "base64", "unicodedata", "typing", "enum", "dataclasses",
         "time",
@@ -531,7 +605,9 @@ def _inplace_var(op: str, target: Any, value: Any) -> Any:
 _READ_MODES = frozenset({"r", "rt", "tr", "rb", "br"})
 
 
-def _workspace_open(root: Path) -> Callable[..., io.StringIO | io.BytesIO]:
+def _workspace_open(
+    root: Path, opened: list[str] | None = None
+) -> Callable[..., io.StringIO | io.BytesIO]:
     """Build the sandbox's ``open()``: read-only and confined to the workspace ``root``.
 
     Seen live: asked to "read README.md, then use Python to count" a word, the
@@ -541,7 +617,8 @@ def _workspace_open(root: Path) -> Callable[..., io.StringIO | io.BytesIO]:
     inside the root, 1 MB, text only) and also refuses hidden paths such as
     .env, .git and .quietpost. The file is read here, by trusted code, and handed to
     the snippet as an in-memory copy, so the snippet never holds a real file handle.
-    Extra arguments (encoding, newline, ...) are accepted and ignored.
+    Extra arguments (encoding, newline, ...) are accepted and ignored. Each file it
+    hands over is noted in ``opened``.
     """
 
     def sandbox_open(
@@ -561,6 +638,8 @@ def _workspace_open(root: Path) -> Callable[..., io.StringIO | io.BytesIO]:
         check_readable_file(path, display)
         raw = read_workspace_file(root, path, display)
         ensure_text(raw, display)
+        if opened is not None:
+            opened.append(display)
         if "b" in mode:
             return io.BytesIO(raw)
         # Text mode translates line endings, as open() does.
@@ -570,14 +649,16 @@ def _workspace_open(root: Path) -> Callable[..., io.StringIO | io.BytesIO]:
     return sandbox_open
 
 
-def _safe_globals(allowed_root: str | None = None) -> dict[str, Any]:
+def _safe_globals(
+    allowed_root: str | None = None, opened: list[str] | None = None
+) -> dict[str, Any]:
     """Return the restricted globals dict used for all code execution.
 
     ``open`` exists only when a workspace root is given, and only for reading.
     """
     builtins = dict(safe_builtins)
     if allowed_root is not None:
-        builtins["open"] = _workspace_open(Path(allowed_root).resolve())
+        builtins["open"] = _workspace_open(Path(allowed_root).resolve(), opened)
     builtins.update(
         {
             "__import__": _safe_import,

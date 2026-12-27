@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from quietpost.exceptions import QuietpostModelError
+from quietpost.models.origin import Origin
 from quietpost.models.provider import (
     GenerationConfig,
     Message,
@@ -18,6 +19,9 @@ from quietpost.models.provider import (
     ToolCall,
 )
 from tests.unit._fake_ollama import OLLAMA_COM, FakeOllama
+
+# A call with tools needs to know who wrote each message.
+_HI = Message(role="user", content="Hi", origin=Origin.USER)
 
 
 class _FakeStreamResponse:
@@ -261,8 +265,8 @@ async def test_model_without_tool_support_falls_back_to_no_tools(
     tools = [{"type": "function", "function": {"name": "calculator"}}]
 
     with patch.object(provider._client, "post", new=post_mock):
-        first = await provider.complete("gemma3:4b", [Message(role="user", content="Hi")], tools=tools)
-        await provider.complete("gemma3:4b", [Message(role="user", content="Hi")], tools=tools)
+        first = await provider.complete("gemma3:4b", [_HI], tools=tools)
+        await provider.complete("gemma3:4b", [_HI], tools=tools)
 
     assert first.content == "Hello without tools"
     payloads = [call.kwargs["json"] for call in post_mock.await_args_list]
@@ -298,7 +302,7 @@ async def test_streaming_model_without_tool_support_falls_back(
         chunks = [
             chunk
             async for chunk in provider.stream_complete(
-                "gemma3:4b", [Message(role="user", content="Hi")], tools=tools
+                "gemma3:4b", [_HI], tools=tools
             )
         ]
 

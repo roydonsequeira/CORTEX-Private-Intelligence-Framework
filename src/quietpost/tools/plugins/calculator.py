@@ -76,6 +76,7 @@ class CalculatorTool(BaseTool):
                 success=True,
                 output=_format(result),
                 execution_time_ms=(time.monotonic() - start) * 1000,
+                outside=False,
             )
         except (SyntaxError, ValueError, TypeError, ZeroDivisionError, OverflowError) as exc:
             return ToolResult(
@@ -84,6 +85,7 @@ class CalculatorTool(BaseTool):
                 output="",
                 error=str(exc) or type(exc).__name__,
                 execution_time_ms=(time.monotonic() - start) * 1000,
+                outside=False,
             )
 
 

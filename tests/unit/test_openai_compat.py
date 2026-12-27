@@ -10,6 +10,7 @@ import pytest
 from quietpost.agent.executor import _parse_tool_call
 from quietpost.exceptions import QuietpostModelError
 from quietpost.models.openai_compat import OpenAICompatibleProvider, openai_messages
+from quietpost.models.origin import Origin
 from quietpost.models.provider import GenerationConfig, Message, ToolCall
 
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -102,7 +103,8 @@ async def test_complete_returns_tool_calls_the_executor_can_parse() -> None:
     provider = _provider(_recording(httpx.Response(200, json=reply), seen))
     tools = [{"type": "function", "function": {"name": "calculator", "parameters": {"type": "object"}}}]
 
-    result = await provider.complete("m", [Message(role="user", content="2+2?")], tools=tools)
+    asked = Message(role="user", content="2+2?", origin=Origin.USER)
+    result = await provider.complete("m", [asked], tools=tools)
 
     assert result.content == ""
     assert result.tool_calls == [

@@ -12,6 +12,7 @@ import structlog
 from quietpost.memory.base import BaseMemory, MemoryEntry, MemoryQuery
 from quietpost.memory.chroma import get_chroma_client
 from quietpost.memory.episodic import EpisodicMemory
+from quietpost.models.origin import Origin
 from quietpost.models.parsing import extract_json
 from quietpost.models.provider import GenerationConfig, Message, ModelProvider
 from quietpost.observability.tracing import get_tracer
@@ -256,8 +257,8 @@ class SemanticMemory(BaseMemory):
 
         evidence = "\n".join(f"- {statement}" for statement in statements)
         messages = [
-            Message(role="system", content=_CONSOLIDATION_PROMPT),
-            Message(role="user", content=evidence),
+            Message(role="system", content=_CONSOLIDATION_PROMPT, origin=Origin.QUIETPOST),
+            Message(role="user", content=evidence, origin=Origin.USER),
         ]
         with _tracer.start_as_current_span("memory.semantic.consolidate") as span:
             span.set_attribute("session_id", session_id)
@@ -336,6 +337,9 @@ def self_statements(message: str) -> list[str]:
     for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
         sentence = _REMEMBER_PREFIX.sub("", sentence.strip())
         sentence = _DATA_START.split(sentence, maxsplit=1)[0]
+        # One space at a time: on a run of n spaces, _CLAUSE_BREAK takes n³ steps, and 800
+        # of them held the server for 8 seconds.
+        sentence = " ".join(sentence.split())
         for clause in _CLAUSE_BREAK.split(sentence):
             clause = clause.strip(" \t,;-–—")
             if (

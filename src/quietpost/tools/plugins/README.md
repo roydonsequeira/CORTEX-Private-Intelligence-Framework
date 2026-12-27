@@ -21,6 +21,12 @@ Each plugin must:
 - Implement `async execute(self, **kwargs) -> ToolResult`
 - Use a JSON Schema object in `schema.parameters`
 
+A result counts as text that someone else wrote, such as a page or a file. The model that
+picks tools isn't shown it: it learns only how long the text is, and a second call without
+tools writes the answer. When your tool's output and errors hold nothing but its own words
+and numbers, say so with `outside=False`, as the calculator does. The model can then use the
+result in its next step.
+
 Minimal example:
 
 ```python

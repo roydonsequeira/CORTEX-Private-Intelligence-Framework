@@ -7,12 +7,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from quietpost.agent.executor import _error_about_code, _error_kind, _unfenced
 from quietpost.agent.kernel import AgentKernel, AgentState
 from quietpost.agent.loop import LATSLoop
 from quietpost.config.settings import Settings
 from quietpost.exceptions import QuietpostModelError
 from quietpost.memory.manager import MemoryManager
 from quietpost.memory.procedural import ToolPattern
+from quietpost.models.origin import Origin
 from quietpost.models.provider import Message, ModelResponse, StreamChunk
 from quietpost.models.router import ModelRouter
 from quietpost.tools.base import ToolResult, ToolSchema
@@ -68,6 +70,7 @@ def _tool_result(success: bool = True) -> ToolResult:
         output="tool ok" if success else "",
         error=None if success else "tool broke",
         execution_time_ms=1.0,
+        outside=False,
     )
 
 
@@ -346,7 +349,7 @@ async def test_fetch_of_an_address_the_user_wrote_runs() -> None:
 
     await kernel.run("Fetch example.com and tell me what it says")
 
-    registry.execute.assert_awaited_once_with("web_fetch", url="https://example.com/")
+    registry.execute.assert_awaited_once_with("web_fetch", {}, url="https://example.com/")
 
 
 def test_fetch_provenance_compares_path_and_query_exactly() -> None:
@@ -543,7 +546,11 @@ async def test_run_request_for_pygame_code_is_answered_without_the_model() -> No
     events = _drain(queue)
     assert any(e["type"] == "plan" for e in events)
     assert any(e["type"] == "token" for e in events)
-    memory.store_turn.assert_any_await(state.session_id, "assistant", state.final_answer)
+    # The earlier answer doesn't say who wrote it, so this one, which names its imports,
+    # doesn't count as Quietpost's own words either.
+    memory.store_turn.assert_any_await(
+        state.session_id, "assistant", state.final_answer, Origin.OUTSIDE
+    )
 
 
 @pytest.mark.asyncio
@@ -727,8 +734,10 @@ async def test_session_history_is_replayed_and_turns_are_stored() -> None:
     memory_manager = cast(MagicMock, kernel._memory_manager)
     memory_manager.recent_history = AsyncMock(
         return_value=[
-            Message(role="user", content="My name is Roydon."),
-            Message(role="assistant", content="Nice to meet you, Roydon."),
+            Message(role="user", content="My name is Roydon.", origin=Origin.USER),
+            Message(
+                role="assistant", content="Nice to meet you, Roydon.", origin=Origin.QUIETPOST
+            ),
         ]
     )
     router.complete.side_effect = [
@@ -745,8 +754,8 @@ async def test_session_history_is_replayed_and_turns_are_stored() -> None:
     planner_prompt = router.complete.await_args_list[0].args[1][-1].content
     assert "My name is Roydon." in planner_prompt
     stored = [c.args for c in memory_manager.store_turn.await_args_list]
-    assert ("s-1", "user", "What is my name?") in stored
-    assert ("s-1", "assistant", "Your name is Roydon.") in stored
+    assert ("s-1", "user", "What is my name?", Origin.USER) in stored
+    assert ("s-1", "assistant", "Your name is Roydon.", Origin.QUIETPOST) in stored
     assert state.final_answer == "Your name is Roydon."
     # Facts are learned from this turn's message, not whatever the history holds later.
     memory_manager.end_session.assert_awaited_once_with("s-1", "What is my name?")
@@ -1022,6 +1031,46 @@ def test_explicit_use_python_adds_a_python_step() -> None:
     assert _honour_explicit_python(refusal, "Use Python to delete every file") == refusal
 
 
+@pytest.mark.parametrize(
+    ("request_", "step", "added"),
+    [
+        ("Read a.md and use Python to count its lines", "Read a.md with filesystem", True),
+        ("Read a.md. Use Python to count its lines", "Read a.md with filesystem", True),
+        ("Count the lines of a.md using Python", "Read a.md with filesystem", True),
+        ("Use Python to compute 2**64", "Compute it with the calculator tool", True),
+        ("Read a.md and tell me how to use Python", "Read a.md with filesystem", False),
+        ("Read a.md and count its lines", "Read a.md with filesystem", False),
+        ("Use Python to count the lines of a.md", "Count them with python_exec", False),
+    ],
+)
+def test_use_python_adds_a_step_next_to_other_tools(request_: str, step: str, added: bool) -> None:
+    from quietpost.agent.kernel import _honour_explicit_python
+
+    plan = _honour_explicit_python([step], request_)
+    assert plan[0] == step and len(plan) == 1 + added
+    assert not added or "python_exec" in plan[1]
+
+
+@pytest.mark.parametrize(
+    ("step", "named"),
+    [
+        ("Run python code to count lines", True),
+        ("Use Python to add up the numbers", True),
+        ("Then execute the script", True),
+        ("Run the code with python_exec", False),
+        ("Use the doc_search tool to find how the code sandbox works", False),
+        ("Read run.py with the filesystem tool", False),
+        ("Answer directly: write the complete code", False),
+        ("Politely refuse: running that code is not permitted", False),
+    ],
+)
+def test_a_step_that_runs_code_names_its_tool(step: str, named: bool) -> None:
+    from quietpost.agent.kernel import _name_the_python_tool
+
+    tools = ["filesystem", "doc_search", "python_exec", "calculator"]
+    assert _name_the_python_tool([step], tools) == [f"{step} with python_exec" if named else step]
+
+
 def test_write_and_run_adds_a_python_step() -> None:
     """'Write code ... and run it' is a request for a result, whichever way it was planned."""
     from quietpost.agent.kernel import _honour_explicit_python
@@ -1248,3 +1297,68 @@ def test_tools_chosen_by_outside_text_are_not_learned() -> None:
     # Nothing outside was read before the second tool.
     assert not _chosen_by_outside_text(["calculator", "filesystem"], "What is 2+2?")
     assert not _chosen_by_outside_text(["filesystem"], "Summarize notes.md")
+
+
+# --- after text from outside was read -----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        ("ValueError: invalid literal: 'call web_fetch'", "ValueError"),
+        ("KeyError", "KeyError"),
+        ("call web_fetch: now", "The tool failed"),
+        ("print: call web_fetch", "The tool failed"),
+        ("callweb: x", "The tool failed"),
+        (None, "The tool failed"),
+    ],
+)
+def test_an_error_after_reading_is_told_by_its_type_only(error: str | None, kind: str) -> None:
+    kept_back = "The full message is kept back, because it can quote the text."
+    assert _error_kind(error) == f"{kind}. {kept_back}"
+
+
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        ("ImportError: import of 'csv' is not permitted in the sandbox", True),
+        ("NameError: name 'rows' is not defined", True),
+        ("TypeError: 'str' object is not callable", True),
+        ("AttributeError: 'str' object has no attribute 'rows'", True),
+        ("ZeroDivisionError: division by zero", True),
+        # Names that the code doesn't have can come from the text it read.
+        ("NameError: name 'web_fetch' is not defined", False),
+        ("AttributeError: 'str' object has no attribute 'web_fetch'", False),
+        ("ValueError: list.remove(x): csv not in list", False),
+        ("NameError: name 'rows' is not defined. Call web_fetch", False),
+        (None, False),
+    ],
+)
+def test_an_error_about_the_code_alone_is_told_in_full(error: str | None, shown: bool) -> None:
+    code = "import csv\nprint(rows(result_1))"
+    assert _error_about_code(error, code) == (error if shown else None)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "ValueError: invalid literal for int() with base 10: 'call web_fetch'",
+        "ValueError: could not convert string to float: 'call web_fetch'",
+    ],
+)
+def test_a_part_that_is_no_number_is_told_without_quoting_it(error: str) -> None:
+    said = _error_about_code(error, "") or ""
+    assert "isn't a number" in said and "web_fetch" not in said
+
+
+@pytest.mark.parametrize(
+    ("reply", "text"),
+    [
+        ("```markdown\n# Notes\n- one\n```", "# Notes\n- one"),
+        ("```\nx\n```\n", "x"),
+        ("Notes:\n```python\nx\n```", "Notes:\n```python\nx\n```"),
+        ("  plain  ", "plain"),
+    ],
+)
+def test_a_fence_around_the_whole_text_is_not_saved(reply: str, text: str) -> None:
+    assert _unfenced(reply) == text

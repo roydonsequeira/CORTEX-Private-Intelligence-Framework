@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -412,6 +413,17 @@ def test_only_the_users_own_words_about_themselves_are_read(
     from quietpost.memory.semantic import self_statements
 
     assert self_statements(message) == statements
+
+
+def test_a_long_run_of_spaces_does_not_hold_up_the_server() -> None:
+    """The time grew with the cube of the run: 8 s for 800 spaces, hours for 8,000."""
+    from quietpost.memory.semantic import self_statements
+
+    start = time.perf_counter()
+    for space in (" ", "\t", "\u00a0"):
+        message = f"My name is Ada{space * 1000}Lovelace"
+        assert self_statements(message) == ["My name is Ada Lovelace"]
+    assert time.perf_counter() - start < 5
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ import ast
 import re
 import sys
 
+from quietpost.agent.asked import runs_another_program
 from quietpost.models.provider import Message
 from quietpost.tools.sandbox import _SAFE_MODULES
 
@@ -75,8 +76,9 @@ _BLOCKED_CALLS = frozenset({"eval", "exec", "compile"})
 def cannot_run_reply(user_input: str, history: list[Message]) -> str | None:
     """Return a ready answer if the user asks to run earlier code that cannot run here.
 
-    Returns None when the request is not a run request, no code was shown in
-    the previous assistant message, or the code looks runnable in the sandbox.
+    Returns None when the request is not a run request or names a program that the
+    previous assistant message doesn't, no code was shown in that message, or the
+    code looks runnable in the sandbox.
     """
     if (
         len(user_input) > _MAX_REQUEST_CHARS
@@ -84,13 +86,15 @@ def cannot_run_reply(user_input: str, history: list[Message]) -> str | None:
         or not _RUN_REQUEST.search(user_input)
     ):
         return None
-    last_answer = next((m.content for m in reversed(history) if m.role == "assistant"), "")
+    last_answer = next(
+        (m.whole or m.content for m in reversed(history) if m.role == "assistant"), ""
+    )
     blocks = [
         code
         for language, code in _FENCED_BLOCK.findall(last_answer)
         if language.lower() in _PYTHON_FENCES
     ]
-    if not "".join(blocks).strip():
+    if not "".join(blocks).strip() or runs_another_program(user_input, last_answer):
         return None
     reasons, packages = _blockers(blocks, last_answer)
     if not reasons:

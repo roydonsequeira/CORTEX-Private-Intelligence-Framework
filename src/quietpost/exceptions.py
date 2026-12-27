@@ -23,3 +23,7 @@ class QuietpostMemoryError(QuietpostError):
 
 class QuietpostConfigError(QuietpostError):
     """Raised when the configuration would break one of Quietpost's rules."""
+
+
+class QuietpostRuleError(QuietpostError):
+    """Raised when Quietpost's own code is about to break one of its rules, before it does."""

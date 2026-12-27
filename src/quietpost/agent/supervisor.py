@@ -9,6 +9,7 @@ import structlog
 from pydantic import BaseModel, Field
 
 from quietpost.agent.kernel import AgentKernel, AgentState
+from quietpost.models.origin import Origin
 from quietpost.models.parsing import extract_string_list
 from quietpost.models.provider import GenerationConfig, Message
 from quietpost.models.router import ModelCapability, ModelRouter
@@ -71,7 +72,7 @@ class SupervisorAgent:
 
             runnable = subtasks[: self._max_workers]
             sub_states = await asyncio.gather(
-                *(self._run_subtask(subtask, session_id) for subtask in runnable)
+                *(self._run_subtask(subtask, session_id, task) for subtask in runnable)
             )
             final_answer = await self._aggregate(sub_states, task)
             return SupervisorResult(
@@ -97,8 +98,9 @@ class SupervisorAgent:
                             "worked on in parallel. Each sub-task must be self-contained. "
                             "Output JSON array of sub-task descriptions. Maximum 4 sub-tasks."
                         ),
+                        origin=Origin.QUIETPOST,
                     ),
-                    Message(role="user", content=task),
+                    Message(role="user", content=task, origin=Origin.USER),
                 ],
                 GenerationConfig(temperature=0.2, max_tokens=1024),
             )
@@ -131,18 +133,25 @@ class SupervisorAgent:
                             "Combine the following results into a coherent, well-structured "
                             "answer to the original task."
                         ),
+                        origin=Origin.QUIETPOST,
                     ),
                     Message(
                         role="user",
                         content=f"Original task: {original_task}\n\nSub-results:\n{outputs}",
+                        # The workers may have read files or pages.
+                        origin=Origin.OUTSIDE,
                     ),
                 ],
                 GenerationConfig(temperature=0.2, max_tokens=2048),
             )
         return response.content.strip()
 
-    async def _run_subtask(self, subtask: SubTask, session_id: str) -> AgentState:
-        """Run one worker kernel and attach the result to the subtask."""
+    async def _run_subtask(self, subtask: SubTask, session_id: str, task: str) -> AgentState:
+        """Run one worker kernel and attach the result to the subtask.
+
+        A model wrote the subtask, so the worker's guards go by the user's own task: text
+        that the task quotes can come back here without its quotation marks.
+        """
         with _tracer.start_as_current_span("supervisor.worker") as span:
             span.set_attribute("session_id", session_id)
             span.set_attribute("worker_id", subtask.assigned_to)
@@ -153,6 +162,7 @@ class SupervisorAgent:
                     subtask.description,
                     session_id=f"{session_id}-{subtask.assigned_to}",
                     _allow_lats=False,
+                    _typed=task,
                 )
                 span.set_attribute("step_count", state.steps_taken)
                 subtask.result = state

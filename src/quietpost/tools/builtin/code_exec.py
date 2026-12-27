@@ -2,6 +2,7 @@
 
 import ast
 import time
+from typing import cast
 
 from quietpost.config.settings import Settings
 from quietpost.tools.base import BaseTool, ToolResult, ToolSchema
@@ -56,18 +57,25 @@ class CodeExecutionTool(BaseTool):
         return tool(settings.code_exec_timeout_seconds, sandbox=sandbox)
 
     async def execute(self, **kwargs: object) -> ToolResult:
-        """Run the submitted code in the configured sandbox backend."""
+        """Run the submitted code in the configured sandbox backend.
+
+        ``variables`` are texts that the code can use by name. They come from the agent
+        (see ToolRegistry.execute): the schema has no such argument, so a model can't
+        pass any. What the code prints then counts as text from outside, as it does when
+        the code read a file.
+        """
         start = time.monotonic()
         code = _repair_escaped_newlines(str(kwargs["code"]))
-        result = await self._sandbox.run(code, self._timeout_seconds)
-        if result.success:
-            return ToolResult(
-                tool_name=self.schema.name,
-                success=True,
-                output=_truncate(result.output),
-                execution_time_ms=(time.monotonic() - start) * 1000,
-            )
-        return _error(result.error or "Code execution failed.", start)
+        variables = cast(dict[str, str], kwargs.get("variables") or {})
+        result = await self._sandbox.run(code, self._timeout_seconds, variables)
+        return ToolResult(
+            tool_name=self.schema.name,
+            success=result.success,
+            output=_truncate(result.output) if result.success else "",
+            error=None if result.success else result.error or "Code execution failed.",
+            execution_time_ms=(time.monotonic() - start) * 1000,
+            outside=result.outside,
+        )
 
 
 class WorkspaceCodeExecutionTool(CodeExecutionTool):
@@ -113,14 +121,3 @@ def _truncate(output: str) -> str:
     if len(output) <= _MAX_OUTPUT_CHARS:
         return output
     return output[:_MAX_OUTPUT_CHARS] + "\n[output truncated]"
-
-
-def _error(message: str, start: float) -> ToolResult:
-    """Build an error ToolResult for code execution."""
-    return ToolResult(
-        tool_name="python_exec",
-        success=False,
-        output="",
-        error=message,
-        execution_time_ms=(time.monotonic() - start) * 1000,
-    )

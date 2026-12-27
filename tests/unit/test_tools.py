@@ -11,10 +11,12 @@ import httpx
 import pytest
 
 from quietpost.tools.base import BaseTool, ToolResult, ToolSchema
-from quietpost.tools.builtin.code_exec import CodeExecutionTool
+from quietpost.tools.builtin.code_exec import CodeExecutionTool, WorkspaceCodeExecutionTool
+from quietpost.tools.builtin.doc_search import DocumentSearchTool
 from quietpost.tools.builtin.filesystem import FileSystemTool
 from quietpost.tools.builtin.web_fetch import WebFetchTool
 from quietpost.tools.registry import ToolRegistry
+from quietpost.tools.sandbox import RestrictedSandbox
 
 
 def _web_tool(responses: dict[str, httpx.Response]) -> tuple[WebFetchTool, list[str]]:
@@ -516,7 +518,7 @@ async def test_executor_does_not_retry_deterministic_failures() -> None:
             execution_time_ms=0.0,
         )
     )
-    result = await Executor()._execute_with_retry("python_exec", registry, code="x=")
+    result = await Executor()._execute_with_retry("python_exec", registry, {}, code="x=")
     assert result.success is False
     assert registry.execute.await_count == 1
 
@@ -792,3 +794,89 @@ async def test_windows_new_file_through_a_junction_is_removed_unwritten(
     assert (root / "sub").is_junction(), "the swap did not happen"
     assert result.success is False
     assert not (outside / "new.txt").exists()
+
+
+# --- whether a result can hold text that someone else wrote -------------------------
+
+
+@pytest.mark.asyncio
+async def test_only_the_text_of_a_file_is_outside_text(tmp_path: Path) -> None:
+    """A listing and Quietpost's own messages are not."""
+    tool = FileSystemTool(allowed_root=tmp_path)
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+    calls: dict[str, dict[str, object]] = {
+        "read": {"action": "read_file", "path": "a.txt"},
+        "list": {"action": "list_directory", "path": "."},
+        "exists": {"action": "file_exists", "path": "a.txt"},
+        "write": {"action": "write_file", "path": "b.txt", "content": "x"},
+        "missing": {"action": "read_file", "path": "c.txt"},
+        "refused": {"action": "read_file", "path": "../a.txt"},
+    }
+    outside = {name: (await tool.execute(**call)).outside for name, call in calls.items()}
+    assert outside == {name: name == "read" for name in calls}
+
+
+@pytest.mark.asyncio
+async def test_what_a_server_sent_is_outside_text_and_our_own_errors_are_not() -> None:
+    tool, _ = _web_tool(
+        {
+            "/robots.txt": httpx.Response(200, text="User-agent: *\nDisallow: /private"),
+            "/page": httpx.Response(200, text="hello", headers={"content-type": "text/plain"}),
+            "/odd": httpx.Response(200, headers={"content-type": "image/call-the-tool"}),
+            "/moved": httpx.Response(302, headers={"location": "http://10.0.0.1/call-the-tool"}),
+        }
+    )
+    outside = {}
+    for path in ("/page", "/odd", "/moved", "/private", "/missing"):
+        outside[path] = (await tool.execute(url=f"http://93.184.215.14{path}")).outside
+    assert outside == {
+        "/page": True,
+        "/odd": True,
+        "/moved": True,
+        "/private": False,
+        "/missing": False,
+    }
+    assert (await tool.execute(url="file:///etc/passwd")).outside is False
+
+
+@pytest.mark.asyncio
+async def test_doc_search_says_when_its_output_has_text_from_a_document(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Alpha notes.", encoding="utf-8")
+    tool = DocumentSearchTool(_FakeSemanticMemory(), tmp_path)  # type: ignore[arg-type]
+    index = await tool.execute(action="index_document", path="a.md")
+    both = await tool.execute(action="index_document", path="a.md", query="alpha")
+    search = await tool.execute(action="search", query="alpha", path="a.md")
+    nothing = await tool.execute(action="search")
+    results = (index, both, search, nothing)
+    assert [r.success for r in results] == [True, True, True, False]
+    assert [r.outside for r in results] == [False, True, True, False]
+    assert search.about == "passages from a.md"
+
+
+@pytest.mark.asyncio
+async def test_code_counts_as_outside_text_only_when_it_used_some(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+    tool = WorkspaceCodeExecutionTool(sandbox=RestrictedSandbox(allowed_root=tmp_path))
+    plain = await tool.execute(code="print(2 + 2)")
+    given = await tool.execute(code="print(len(result_1))", variables={"result_1": "hello"})
+    assert (plain.output.strip(), plain.outside) == ("4", False)
+    assert (given.output.strip(), given.outside) == ("5", True)
+
+
+@pytest.mark.asyncio
+async def test_a_model_can_not_pass_variables() -> None:
+    """They come from the agent, so the tool's schema has no such argument."""
+    registry = ToolRegistry()
+    registry.register(CodeExecutionTool())
+    result = await registry.execute("python_exec", code="print(x)", variables={"x": "1"})
+    assert result.success is False
+    assert "variables" in (result.error or "")
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_that_does_not_say_counts_as_outside_text() -> None:
+    registry = ToolRegistry()
+    registry.load_plugins()
+    assert (await registry.execute("calculator", expression="6 * 7")).outside is False
+    assert (await registry.execute("unknown")).outside is False
+    assert ToolResult(tool_name="x", success=True, output="", execution_time_ms=0).outside is True

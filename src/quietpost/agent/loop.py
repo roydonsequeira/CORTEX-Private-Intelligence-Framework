@@ -7,6 +7,7 @@ from uuid import uuid4
 import structlog
 from pydantic import BaseModel, Field
 
+from quietpost.models.origin import Origin, refuse_outside_text
 from quietpost.models.parsing import extract_json, extract_string_list
 from quietpost.models.provider import GenerationConfig, Message
 from quietpost.models.router import ModelCapability, ModelRouter
@@ -161,8 +162,13 @@ class LATSLoop:
             response = await self._router.complete(
                 ModelCapability.REASONING,
                 [
-                    Message(role="system", content="You are a strict agent state evaluator."),
-                    Message(role="user", content=prompt),
+                    Message(
+                        role="system",
+                        content="You are a strict agent state evaluator.",
+                        origin=Origin.QUIETPOST,
+                    ),
+                    # Only numbers come back, so the answer's text can't get any further.
+                    Message(role="user", content=prompt, origin=state.answer_origin),
                 ],
                 GenerationConfig(temperature=0.0, max_tokens=128),
             )
@@ -207,31 +213,42 @@ class LATSLoop:
             return max(candidates, key=score)
 
     async def _expand(self, task: str, state: "AgentState") -> list[str]:
-        """Ask the LLM for alternative next branches."""
+        """Ask the LLM for alternative next branches.
+
+        A branch tells the next run what to do, so it is never written from an answer that
+        draws on text from outside.
+        """
+        answer = state.final_answer or ""
+        if answer and state.answer_origin is not Origin.QUIETPOST:
+            answer = "(kept back: it draws on a file, a page or a document)"
+        messages = [
+            Message(
+                role="system",
+                content=(
+                    "Generate alternative next steps for a Language Agent Tree Search. "
+                    "Return ONLY a JSON array of concise branch descriptions."
+                ),
+                origin=Origin.QUIETPOST,
+            ),
+            Message(
+                role="user",
+                content=(
+                    f"Original task: {task}\n"
+                    f"Current status: {state.status}\n"
+                    f"Current answer: {answer}\n"
+                    f"Return at most {self._n_branches} branches."
+                ),
+                origin=Origin.USER,
+            ),
+        ]
+        refuse_outside_text(messages, "a branch of a tree search")
         with _tracer.start_as_current_span("lats.expand") as span:
             span.set_attribute("session_id", state.session_id)
             span.set_attribute("model_name", self._router.route(ModelCapability.REASONING))
             span.set_attribute("lats.n_branches", self._n_branches)
             response = await self._router.complete(
                 ModelCapability.REASONING,
-                [
-                    Message(
-                        role="system",
-                        content=(
-                            "Generate alternative next steps for a Language Agent Tree Search. "
-                            "Return ONLY a JSON array of concise branch descriptions."
-                        ),
-                    ),
-                    Message(
-                        role="user",
-                        content=(
-                            f"Original task: {task}\n"
-                            f"Current status: {state.status}\n"
-                            f"Current answer: {state.final_answer or ''}\n"
-                            f"Return at most {self._n_branches} branches."
-                        ),
-                    ),
-                ],
+                messages,
                 GenerationConfig(temperature=0.7, max_tokens=512),
             )
         return extract_string_list(response.content, keys=("branches", "steps"))[
@@ -251,6 +268,8 @@ class LATSLoop:
                 session_id=f"{session_id}-lats-{depth}-{uuid4().hex[:8]}",
                 _allow_lats=False,
                 _persist=False,
+                # The branch is the model's idea, not something the user asked for.
+                _typed=task,
             )
 
     def _backpropagate(self, nodes: dict[str, SearchNode], node_id: str, value: float) -> None:
