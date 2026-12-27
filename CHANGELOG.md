@@ -30,9 +30,22 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A plugin's result counts as text that someone else wrote, so the model that picks tools isn't
   shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
   (`src/quietpost/tools/plugins/README.md`).
+- A short program in the default sandbox takes 0.2 s instead of 2 s (Windows 11, Python 3.13).
+- Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
+  class with annotated fields, and the module builds code out of the names of fields.
 
 ### Security
 
+- Code in the default sandbox (`code_sandbox: restricted`) could get out of it: read and write
+  any file that your user can, start programs, and read the server's environment variables.
+  Versions 1.1.0 to 2.0.0a2 are affected. In 1.0.0 the variables could be read, and no way to
+  the files was found. The `container` sandbox isn't affected. The guard on attributes didn't
+  cover every way to read one by its name, such as a `from` import, `operator.attrgetter`, a
+  format string or a kind of `str` that the code made. A program now runs in a Python process
+  that holds none of Quietpost's code, and of the server's variables only the few that Python
+  needs. The process gives up files, sockets, other processes and imports before the program
+  starts, and `open()` asks the server for a workspace file. The default sandbox stays best
+  effort: use `container` for code you don't trust.
 - A model call that has text from a file, a web page, a document or an email offers no tools.
   Until now the agent kept its tools after it had read something, so an order in a file could
   reach them. In the new live suite with `qwen2.5:7b`, 3 of the 8 planted files were obeyed in
@@ -68,6 +81,12 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   replace a plan.md that was there, because of the word "update" in the name.
 - With `code_sandbox: container`, a container that couldn't be removed is named in the log. The
   failure used to be ignored.
+- A program that printed more than about 8,000 characters on Windows, or 64,000 on Linux, was
+  reported as "timed out" by the default sandbox, and its output was lost.
+- Code that calls a function with `*args` or `**kwargs`, as most decorators do, failed in the
+  default sandbox with `name '_apply_' is not defined`.
+- An attribute that an object doesn't have read as `None` in the default sandbox. It is an error
+  now, as in Python, so the model can see its mistake.
 - A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and
   the time grew with the cube of the length. This was there since 1.2.2.
 

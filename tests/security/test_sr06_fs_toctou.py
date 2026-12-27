@@ -96,9 +96,8 @@ def test_sandbox_open_after_symlink_swap_stays_in_workspace(
 ) -> None:
     root, outside = layout
     _swap_after(sandbox_module, "check_readable_file", monkeypatch, root, outside)
-    opener = sandbox_module._workspace_open(root.resolve())
     with pytest.raises(OSError, match="changed after it was checked"):
-        opener("sub/notes.txt")
+        sandbox_module._read_for_code(root.resolve(), "sub/notes.txt")
     assert (root / "sub").is_symlink(), "the swap did not happen"
 
 

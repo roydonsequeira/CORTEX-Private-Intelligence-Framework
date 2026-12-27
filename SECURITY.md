@@ -2,13 +2,14 @@
 
 ## Supported versions
 
-Security fixes ship on the latest release. Please reproduce on the most recent
-tag (or `main`) before reporting an issue.
+Security fixes ship in the newest release, and the alphas of 2.0 are releases too. There are
+none for CORTEX 1.x. Please reproduce on the most recent tag (or `main`) before reporting an
+issue.
 
 | Version | Supported |
 |---|---|
-| latest release | ✅ |
-| older tags | ❌ |
+| newest release, alphas included | yes |
+| anything older, and 1.x | no |
 
 ## Reporting a vulnerability
 
@@ -44,7 +45,7 @@ and tests behind each one and the known gaps.
 
 In scope:
 
-- sandbox escapes from `python_exec` (see the RestrictedPython notes in the README),
+- sandbox escapes from `python_exec` (see *Code execution* in the README),
 - filesystem-guard bypasses (workspace-root escape through the filesystem tool,
   `doc_search` or `python_exec`'s read-only `open()`, writes through `open()`,
   extension bypass, reading hidden files such as `.env`, writing into Quietpost's
@@ -63,8 +64,7 @@ In scope:
 
 Out of scope:
 
-- attacks that assume untrusted code is safe to run in the best-effort
-  in-process RestrictedPython sandbox: run the executor inside the provided
-  Docker container for OS-level isolation of untrusted workloads,
+- attacks that assume untrusted code is safe to run in the best-effort `restricted`
+  sandbox: set `code_sandbox: container` for code you don't trust,
 - denial of service from unbounded local resource use on your own machine,
 - issues in third-party models or Ollama itself (report those upstream).

@@ -12,7 +12,7 @@ import sys
 
 from quietpost.agent.asked import runs_another_program
 from quietpost.models.provider import Message
-from quietpost.tools.sandbox import _SAFE_MODULES
+from quietpost.tools.sandbox_worker import SAFE_MODULES
 
 _RUN_REQUEST = re.compile(r"\b(run|execute|exec|output)\b", re.IGNORECASE)
 # A whole fenced block, both fences at the start of a line. Matching fences one
@@ -236,7 +236,7 @@ def _blockers(blocks: list[str], answer: str) -> tuple[list[str], list[str]]:
     blocked_stdlib: list[str] = []
     packages: list[str] = []
     for module in dict.fromkeys(_IMPORT.findall(code)):
-        if module in _SAFE_MODULES or module == "__future__":
+        if module in SAFE_MODULES or module == "__future__":
             continue
         if module == "pygame":
             reasons.append("it's a pygame game that opens a window and reads the keyboard")

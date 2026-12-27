@@ -1,6 +1,11 @@
 """Unit tests for the pluggable code sandboxes."""
 
 import ast
+import asyncio
+import contextlib
+import functools
+import io
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,8 +19,15 @@ from quietpost.config.settings import Settings
 from quietpost.tools.sandbox import (
     ContainerSandbox,
     RestrictedSandbox,
+    _read_for_code,
     create_sandbox,
 )
+from quietpost.tools.sandbox_worker import MAX_OUTPUT_CHARS, SAFE_MODULES, run_code
+
+
+def _run_code(code: str, root: Path | None = None) -> str:
+    """Run code in this process, which is quicker than in the sandbox's own."""
+    return run_code(code, read=functools.partial(_read_for_code, root) if root else None)
 
 
 @pytest.mark.asyncio
@@ -244,8 +256,6 @@ async def test_restricted_sandbox_blocks_module_writes_and_getattr_escape() -> N
 
 def test_trailing_assignment_is_reported_when_nothing_printed() -> None:
     """`result = 2**100 // 3` reports the value instead of 'no output'."""
-    from quietpost.tools.sandbox import _run_code
-
     assert _run_code("result = 2**100 // 3") == "result = 422550200076076467165567735125"
     assert _run_code("x = 5\nx += 2") == "x = 7"
     assert _run_code("print(1)\ny = 3") == "1"  # printed output wins
@@ -266,8 +276,6 @@ def test_trailing_assignment_is_reported_when_nothing_printed() -> None:
 )
 def test_print_inside_functions_is_collected_in_order(code: str, expected: str) -> None:
     """print() in a function or method used to be dropped: each scope had its own collector."""
-    from quietpost.tools.sandbox import _run_code
-
     assert _run_code(code) == expected
 
 
@@ -280,15 +288,11 @@ def test_print_inside_functions_is_collected_in_order(code: str, expected: str) 
 )
 def test_main_guard_programs_run(code: str) -> None:
     """Generated programs end with a main guard; the sandbox is the main program."""
-    from quietpost.tools.sandbox import _run_code
-
     assert _run_code(code) == "42"
 
 
 def test_other_uses_of_dunder_name_stay_refused() -> None:
     """Only the exact main guard is rewritten; __name__ itself is still off-limits."""
-    from quietpost.tools.sandbox import _run_code
-
     with pytest.raises(SyntaxError):
         _run_code("print(__name__)")
 
@@ -316,15 +320,11 @@ def test_other_uses_of_dunder_name_stay_refused() -> None:
 )
 def test_augmented_assignment_to_items_and_attributes(code: str, expected: str) -> None:
     """`d[k] += 1`, `xs[i] *= 3` and `obj.n += 1` work as in Python."""
-    from quietpost.tools.sandbox import _run_code
-
     assert _run_code(code) == expected
 
 
 def test_augmented_item_assignment_evaluates_the_key_once() -> None:
     """Like Python, the container and key expressions run once, not twice."""
-    from quietpost.tools.sandbox import _run_code
-
     code = (
         "calls = []\ndef key():\n    calls.append(1)\n    return 'k'\n"
         "d = {'k': 1}\nd[key()] += 1\nprint(d['k'], len(calls))"
@@ -334,8 +334,6 @@ def test_augmented_item_assignment_evaluates_the_key_once() -> None:
 
 def test_augmented_assignment_keeps_private_attributes_blocked() -> None:
     """The rewrite changes no policy: underscore attributes stay refused."""
-    from quietpost.tools.sandbox import _run_code
-
     with pytest.raises(SyntaxError):
         _run_code("class C:\n    pass\nc = C()\nc._n += 1")
 
@@ -385,8 +383,6 @@ async def test_restricted_sandbox_reads_workspace_files(tmp_path: Any) -> None:
 )
 def test_workspace_open_is_read_only_and_confined(tmp_path: Any, code: str, error: str) -> None:
     """Writes, traversal, hidden paths, binaries and oversized files are refused."""
-    from quietpost.tools.sandbox import _run_code
-
     root = _workspace(tmp_path)
     (root / "notes.txt").write_text("keep me", encoding="utf-8")
     (root / ".env").write_text("SECRET=1", encoding="utf-8")
@@ -397,26 +393,22 @@ def test_workspace_open_is_read_only_and_confined(tmp_path: Any, code: str, erro
     (tmp_path / "outside.txt").write_text("outside", encoding="utf-8")
 
     with pytest.raises((OSError, TypeError)) as exc_info:
-        _run_code(code, str(root))
+        _run_code(code, root)
     assert error in str(exc_info.value)
     assert (root / "notes.txt").read_text(encoding="utf-8") == "keep me"
 
 
 def test_workspace_open_refuses_absolute_paths_outside(tmp_path: Any) -> None:
     """An absolute path to a real file outside the workspace is denied."""
-    from quietpost.tools.sandbox import _run_code
-
     root = _workspace(tmp_path)
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
     with pytest.raises(OSError, match="Access denied"):
-        _run_code(f"open({str(outside)!r}).read()", str(root))
+        _run_code(f"open({str(outside)!r}).read()", root)
 
 
 def test_workspace_open_refuses_symlink_escape(tmp_path: Any) -> None:
     """A symlink inside the workspace that points outside it is denied."""
-    from quietpost.tools.sandbox import _run_code
-
     root = _workspace(tmp_path)
     outside = tmp_path / "outside.txt"
     outside.write_text("outside", encoding="utf-8")
@@ -425,24 +417,22 @@ def test_workspace_open_refuses_symlink_escape(tmp_path: Any) -> None:
     except OSError:
         pytest.skip("creating symlinks is not permitted here")
     with pytest.raises(OSError, match="Access denied"):
-        _run_code("open('link.txt').read()", str(root))
+        _run_code("open('link.txt').read()", root)
 
 
 def test_workspace_open_reads_like_open(tmp_path: Any) -> None:
     """Text mode translates CRLF line endings; 'rb' returns bytes; lines iterate."""
-    from quietpost.tools.sandbox import _run_code
-
     root = _workspace(tmp_path)
     (root / "data.csv").write_bytes(b"name,score\r\nada,3\r\nsam,4\r\n")
-    assert _run_code("print(len(open('data.csv').readlines()))", str(root)) == "3"
-    assert _run_code("print(open('data.csv', 'rb').read()[:4])", str(root)) == "b'name'"
+    assert _run_code("print(len(open('data.csv').readlines()))", root) == "3"
+    assert _run_code("print(open('data.csv', 'rb').read()[:4])", root) == "b'name'"
     code = (
         "total = 0\n"
         "for line in open('data.csv', encoding='utf-8').readlines()[1:]:\n"
         "    total += int(line.strip().split(',')[1])\n"
         "print(total)"
     )
-    assert _run_code(code, str(root)) == "7"
+    assert _run_code(code, root) == "7"
 
 
 @pytest.mark.asyncio
@@ -564,3 +554,255 @@ async def test_container_sandbox_refuses_a_text_too_long_for_one_argument() -> N
     result = await ContainerSandbox(client=client).run("print(1)", 5.0, {"result_1": "x" * 100_000})
     assert "too long" in (result.error or "")
     client.containers.run.assert_not_called()
+
+
+# --- programs run as they do in Python -----------------------------------------------------
+
+# One or more for each module that a program may import, and for what the guards replace.
+PROGRAMS = {
+    "math": "import math, cmath\nprint(math.sqrt(2), math.comb(5, 2), math.pi, cmath.sqrt(-1))",
+    "statistics": (
+        "import statistics\ndata = [2, 4, 4, 5, 9]\n"
+        "print(statistics.mean(data), statistics.stdev(data), statistics.quantiles(data))\n"
+        "print(statistics.NormalDist(5, 2).cdf(6), statistics.multimode('aabb'))"
+    ),
+    "random": (
+        "import random\nrandom.seed(7)\nxs = list(range(9))\nrandom.shuffle(xs)\n"
+        "print(xs, random.choice('abc'), random.gauss(0, 1), random.sample(xs, 3))\n"
+        "random.seed('seven')\nprint(random.random(), random.Random(b'x').randint(1, 99))"
+    ),
+    "decimal": (
+        "from decimal import Decimal, getcontext, localcontext, ROUND_HALF_UP\n"
+        "getcontext().prec = 40\nprint(Decimal(1) / 7)\n"
+        "with localcontext() as c:\n    c.prec = 5\n    print(Decimal(2).sqrt())\n"
+        "print(Decimal('2.675').quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))"
+    ),
+    "fractions": (
+        "from fractions import Fraction\nfrom decimal import Decimal\n"
+        "print(Fraction(3, 4) + Fraction('1/6'), Fraction(Decimal('0.125')), Fraction(1, 3) ** 2)"
+    ),
+    "json": (
+        "import json\nclass E(json.JSONEncoder):\n    def default(self, o):\n        return sorted(o)\n"
+        "print(json.dumps({'b': {3, 1}, 'a': None}, cls=E, sort_keys=True, indent=1))\n"
+        "try:\n    json.loads('{')\nexcept json.decoder.JSONDecodeError as error:\n    print(error, error.pos)\n"
+        "print(json.loads('[1, 2.5, {\"x\": true}]', parse_float=str))"
+    ),
+    "csv": (
+        "import csv\nclass Out:\n    def write(self, text):\n        print(repr(text))\n"
+        "writer = csv.writer(Out())\nwriter.writerow(['a, b', 1])\n"
+        "print(list(csv.DictReader(['x,y', '1,\"2,3\"'])), csv.Sniffer().sniff('a;b\\nc;d').delimiter)"
+    ),
+    "datetime": (
+        "from datetime import date, datetime, timedelta, timezone\n"
+        "day = datetime.strptime('25 Dec 2026 07:05', '%d %b %Y %H:%M')\n"
+        "print(day.isoformat(), day.strftime('%A %j'), (day - datetime(2026, 1, 1)).days)\n"
+        "print(day.replace(tzinfo=timezone(timedelta(hours=5.5))), date.fromisoformat('2026-02-28') + timedelta(1))"
+    ),
+    "itertools": (
+        "import itertools as it\nprint(list(it.accumulate([1, 2, 3])), list(it.combinations('abc', 2)))\n"
+        "print([(k, len(list(g))) for k, g in it.groupby('aabccc')], list(it.islice(it.count(5, 5), 3)))"
+    ),
+    "functools": (
+        "import functools\n@functools.lru_cache(maxsize=None)\ndef fib(n):\n"
+        "    return n if n < 2 else fib(n - 1) + fib(n - 2)\n"
+        "print(fib(80), fib.cache_info().hits, functools.reduce(lambda a, b: a * b, [1, 2, 3, 4]))\n"
+        "class C:\n    @functools.cached_property\n    def slow(self):\n        print('once')\n        return 5\n"
+        "    double = functools.partialmethod(lambda self, by: self.slow * by, 2)\n"
+        "c = C()\nprint(c.slow, c.slow, c.double(), functools.partial(pow, 2)(10))\n"
+        "print(sorted([3, 1, 2], key=functools.cmp_to_key(lambda a, b: b - a)))"
+    ),
+    "wraps": (
+        "import functools\ndef logged(f):\n    @functools.wraps(f)\n    def inner(*args, **kwargs):\n"
+        "        print('calling', args, kwargs)\n        return f(*args, **kwargs)\n    return inner\n"
+        "@logged\ndef add(a, b=1):\n    return a + b\nprint(add(2, b=3))"
+    ),
+    "total_ordering": (
+        "import functools\n@functools.total_ordering\nclass V:\n    def __init__(self, n):\n        self.n = n\n"
+        "    def __eq__(self, other):\n        return self.n == other.n\n"
+        "    def __lt__(self, other):\n        return self.n < other.n\nprint(V(1) <= V(2), V(3) > V(4))"
+    ),
+    "operator": (
+        "import operator\nfrom operator import attrgetter, itemgetter, methodcaller\n"
+        "class P:\n    def __init__(self, x, y):\n        self.x, self.y = x, y\n"
+        "    def far(self, times):\n        return (self.x + self.y) * times\n"
+        "ps = [P(3, 1), P(1, 2)]\nprint([p.x for p in sorted(ps, key=attrgetter('x'))])\n"
+        "print(attrgetter('x', 'y')(ps[0]), methodcaller('far', times=2)(ps[1]), itemgetter(1, 0)('ab'))\n"
+        "print(attrgetter('real.numerator')(7), operator.mul(6, 7))"
+    ),
+    "re": (
+        "import re\ntext = 'Order 12 on 2026-12-25, order 7'\n"
+        "print(re.findall(r'\\d+', text), re.sub(r'(?i)order (\\d+)', r'#\\1', text))\n"
+        "print(re.sub(r'\\d+', lambda m: str(int(m.group()) * 2), 'a1 b22'))\n"
+        "m = re.search(r'(?P<y>\\d{4})-(?P<m>\\d\\d)', text)\nprint(m.group('y'), m.groupdict(), m.span())"
+    ),
+    "string": (
+        "import string\nprint(string.ascii_lowercase[:3], string.capwords('a bc'), string.punctuation[:4])\n"
+        "print(string.Template('$who owes ${sum}').substitute(who='Sam', sum=5))\n"
+        "print(string.Formatter().format('{0:>5}|{name!r}|{0.real}', 7, name='x'))"
+    ),
+    "textwrap": (
+        "import textwrap\nprint(textwrap.fill('one two three four', width=9))\n"
+        "print(textwrap.dedent('  a\\n    b'), textwrap.shorten('one two three', 9))"
+    ),
+    "collections": (
+        "import collections\nfrom collections import Counter, OrderedDict, defaultdict, deque, namedtuple\n"
+        "print(Counter('abracadabra').most_common(2), deque([1, 2, 3], maxlen=2))\n"
+        "d = defaultdict(list)\nd['a'].append(1)\nP = namedtuple('P', 'x y', defaults=[0])\n"
+        "print(dict(d), P(1), P(5), collections.ChainMap({'a': 1}, {'b': 2})['b'])\n"
+        "print(isinstance({}, collections.abc.Mapping), OrderedDict(a=1), collections.UserDict(a=1).copy())"
+    ),
+    "collections.abc": (
+        "from collections.abc import Iterable, Mapping\nimport collections.abc\n"
+        "print(isinstance([], Iterable), issubclass(dict, collections.abc.Mapping), isinstance('', Mapping))"
+    ),
+    "heapq and bisect": (
+        "import heapq, bisect\nh = [5, 1, 4]\nheapq.heapify(h)\nheapq.heappush(h, 0)\n"
+        "print(heapq.heappop(h), heapq.nlargest(2, h), list(heapq.merge([1, 4], [2, 3])))\n"
+        "xs = [1, 3, 5]\nbisect.insort(xs, 4)\nprint(xs, bisect.bisect_left(xs, 3))"
+    ),
+    "calendar": (
+        "import calendar\nprint(calendar.month(2026, 12), calendar.monthrange(2028, 2), calendar.isleap(2100))\n"
+        "print(calendar.month_name[12], calendar.day_abbr[0], calendar.mdays[2])"
+    ),
+    "uuid": (
+        "import uuid\nprint(uuid.uuid5(uuid.NAMESPACE_DNS, 'a.example'), uuid.uuid3(uuid.NAMESPACE_URL, 'x'))\n"
+        "print(len(str(uuid.uuid4())), uuid.uuid1().version, uuid.UUID(int=5).hex)"
+    ),
+    "hashlib": (
+        "import hashlib\nfor name in ('md5', 'sha1', 'sha256', 'sha512', 'sha3_256', 'blake2b'):\n"
+        "    print(name, hashlib.new(name, b'x').hexdigest()[:12])\n"
+        "print(hashlib.sha256(b'x').hexdigest()[:8], hashlib.pbkdf2_hmac('sha256', b'p', b's', 2).hex()[:8])"
+    ),
+    "base64": "import base64\nprint(base64.b64encode(b'hi there'), base64.b32decode('MFRGG==='), base64.b85encode(b'x'))",
+    "unicodedata": (
+        "import unicodedata\nprint(unicodedata.name('A'), len(unicodedata.normalize('NFD', chr(233))))"
+    ),
+    "typing": (
+        "from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, TypeVar, Union, cast\n"
+        "T = TypeVar('T')\nPair = NamedTuple('Pair', [('left', int), ('right', str)])\n"
+        "def first(xs: List[T], default: Optional[T] = None, how: Callable[[int], Any] = str) -> Union[T, None]:\n"
+        "    return xs[0] if xs else default\nprint(first([3]), Pair(1, 'b'), cast(Dict[str, Tuple[int, ...]], 5))\n"
+        "def kind(cls: type[int]) -> list[int]:\n    return [cls(5)]\nprint(kind(int))"
+    ),
+    "enum": (
+        "from enum import Enum, Flag, IntEnum, auto, unique\n@unique\nclass Colour(Enum):\n    RED = auto()\n    BLUE = auto()\n"
+        "class Size(IntEnum):\n    S = 1\n    L = 3\nclass Right(Flag):\n    READ = auto()\n    WRITE = auto()\n"
+        "print(Colour.BLUE, Colour['RED'].value, Colour(2).name, [c.name for c in Colour], Size.L > Size.S)\n"
+        "print(Right.READ | Right.WRITE, Enum('Animal', 'CAT DOG').DOG.value)"
+    ),
+    "time": (
+        "import time\nstart = time.perf_counter()\ntime.sleep(0.01)\nprint(time.perf_counter() > start)\n"
+        "print(time.strftime('%Y-%m-%d', time.gmtime(0)), time.strptime('2026', '%Y').tm_year)\n"
+        "print(time.localtime(86400 * 200)[:5], time.timezone)"
+    ),
+    "format": (
+        "print('{} {} {}'.format(1, 'b', None), '{0:>8.2f}|{0:<8}|{1:^7}'.format(3.14159, 'mid'))\n"
+        "print('{:,} {:+d} {:%} {:#x} {:e}'.format(1234567, 5, 0.25, 255, 12345.678))\n"
+        "print('{name!r:>6} {0[1]} {1[key]}'.format([1, 2], {'key': 'v'}, name='x'))\n"
+        "print('{0.real} {0.imag} {{}}'.format(3 + 4j), '{:{w}.{p}}'.format(2 / 3, w=9, p=3))\n"
+        "print('{a}-{b}'.format_map({'a': 1, 'b': 2}), list(map('<{}>'.format, 'ab')), str.format('{:03d}', 7))"
+    ),
+    "format, a kind of str of its own": (
+        "class Shout(str):\n    def loud(self):\n        return self.upper()\n"
+        "    def format(self, *args):\n        return super().format(*args).upper()\n"
+        "print(Shout('{}!').format('x'), Shout('ab').loud(), Shout('{0.real}').format(5))"
+    ),
+    "type": (
+        "class A:\n    pass\nclass B(A):\n    pass\nb = B()\n"
+        "print(type(5) is int, type(b) == B, type(b) is A, type(None), type(type(5)) is type, type(b) in (A, B))\n"
+        "print(isinstance(int, type), isinstance(5, type), isinstance(B, (str, type)), issubclass(B, A), type)\n"
+        "print(type(ValueError('x')), type(lambda: 0) == type(kind := print), {type(1): 'int'}[int])"
+    ),
+    "a missing attribute": (
+        "try:\n    [].push(1)\nexcept AttributeError as error:\n    print(error)\n"
+        "print(getattr([], 'push', 'none'), hasattr([], 'append'), hasattr([], 'push'))\n"
+        "import math\ntry:\n    math.squareroot(4)\nexcept AttributeError as error:\n    print(error)"
+    ),
+    "classes": (
+        "class Shape:\n    sides = 0\n    def __init__(self, name):\n        self.name = name\n"
+        "    @property\n    def label(self):\n        return self.name + ' ' + str(self.sides)\n"
+        "    @staticmethod\n    def unit():\n        return 'cm'\n    @classmethod\n    def make(cls):\n        return cls('made')\n"
+        "class Square(Shape):\n    sides = 4\n    def grow(self):\n        self.sides += 1\n        return super().unit()\n"
+        "s = Square.make()\nprint(s.label, s.grow(), s.label, Shape.unit())"
+    ),
+    "errors": (
+        "class Mine(ValueError):\n    pass\ndef f():\n    try:\n        raise Mine('no')\n    except ValueError as error:\n"
+        "        return repr(error), error.args\n    finally:\n        print('always')\nprint(f())"
+    ),
+    "functions": (
+        "def outer(*args, sep='-', **more):\n    return sep.join(str(a) for a in args) + str(more)\n"
+        "numbers = [n * n for n in range(10) if n % 2]\nprint(outer(1, 2, sep='+', x=3), numbers, {n: n for n in 'ab'})\n"
+        "def count(n):\n    while n:\n        yield n\n        n -= 1\nprint(list(count(3)), sum(count(4)), max(numbers, key=lambda n: -n))\n"
+        "if (size := len(numbers)) > 3:\n    print(f'{size=} {size:>4} {2 / 3:.3f}', sep='', end='!\\n')"
+    ),
+    "encodings": (
+        "text = chr(0x20AC) + ' ' + chr(0xDF)\nfor name in ['utf-8', 'cp1252', 'utf-16', 'iso8859-15', 'cp437']:\n"
+        "    print(name, text.encode(name, errors='replace'))\nprint(b'\\x80'.decode('cp1252') == chr(0x20AC))\n"
+        "print('b\\xfccher.example'.encode('idna'), 'a\\n'.encode('unicode_escape'))"
+    ),
+    "a workspace file": (
+        "with open('sales.csv', encoding='utf-8') as file:\n    rows = [line.split(',') for line in file.read().splitlines()]\n"
+        "print(sum(int(row[1]) for row in rows[1:]), open('sales.csv').readline().strip())"
+    ),
+}
+
+
+def _in_plain_python(code: str) -> str:
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        exec(compile(code, "<plain>", "exec"), {"__name__": "program"})  # noqa: S102
+    return printed.getvalue().strip()
+
+
+@pytest.mark.asyncio
+async def test_programs_run_as_in_python(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "sales.csv").write_text("item,amount\nlamp,1250\ndesk,3480\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    box, places = RestrictedSandbox(allowed_root=tmp_path), asyncio.Semaphore(6)
+
+    async def run(code: str) -> str:
+        async with places:
+            result = await box.run(code, 30)
+        return result.output if result.success else f"FAILED {result.error}"
+
+    outputs = await asyncio.gather(*(run(code) for code in PROGRAMS.values()))
+    in_python = [_in_plain_python(code) for code in PROGRAMS.values()]
+    assert dict(zip(PROGRAMS, outputs, strict=True)) == dict(zip(PROGRAMS, in_python, strict=True))
+
+
+def test_every_module_has_a_program() -> None:
+    code = "\n".join(PROGRAMS.values())
+    missing = {name for name in SAFE_MODULES if not re.search(rf"(import|from) [\w, ]*\b{name}\b", code)}
+    assert missing == set()
+
+
+@pytest.mark.asyncio
+async def test_long_output_arrives() -> None:
+    """More than a pipe holds used to be reported as "timed out"."""
+    result = await RestrictedSandbox().run("print('x' * 150_000)", timeout_seconds=20.0)
+    assert (result.success, len(result.output), result.error) == (True, 150_000, None)
+
+
+@pytest.mark.asyncio
+async def test_output_and_errors_have_a_limit() -> None:
+    codes = ["print('x' * 5_000_000)", "raise ValueError('x' * 5_000_000)"]
+    printed, raised = await asyncio.gather(*(RestrictedSandbox().run(code, 20.0) for code in codes))
+    assert (printed.success, len(printed.output)) == (True, MAX_OUTPUT_CHARS)
+    assert (raised.success, len(raised.error or "")) == (False, MAX_OUTPUT_CHARS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("raise SystemExit(3)", "SystemExit: 3"),
+        ("raise KeyboardInterrupt", "KeyboardInterrupt"),
+        ("1 / 0", "ZeroDivisionError: division by zero"),
+        ("def f():\n    return f()\nf()", "RecursionError"),
+        ("def f(:", "SyntaxError"),
+    ],
+)
+async def test_how_a_program_ends_is_reported(code: str, error: str) -> None:
+    result = await RestrictedSandbox().run(code, timeout_seconds=20.0)
+    assert result.success is False
+    assert (result.error or "").startswith(error)
