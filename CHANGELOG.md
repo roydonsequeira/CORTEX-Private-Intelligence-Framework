@@ -58,10 +58,11 @@ tools. The mail audit runs no generated code and isn't affected.
   the files was found. The `container` sandbox isn't affected. The guard on attributes didn't
   cover every way to read one by its name, such as a `from` import, `operator.attrgetter`, a
   format string or a kind of `str` that the code made. A program now runs in a Python process
-  that holds none of Quietpost's code, and of the server's variables only the few that Python
-  needs. The process gives up files, sockets, other processes and imports before the program
-  starts, and `open()` asks the server for a workspace file. The default sandbox stays best
-  effort: use `container` for code you don't trust.
+  that holds one small module of Quietpost's and nothing else of it, and of the server's
+  variables only the few that Python needs. The process gives up files, sockets, other
+  processes and imports before the program starts, and `open()` asks the server for a
+  workspace file. The default sandbox stays best effort: use `container` for code you don't
+  trust.
 - A model call that has text from a file, a web page, a document or an email offers no tools.
   Until now the agent kept its tools after it had read something, so an order in a file could
   reach them. In the new live suite with `qwen2.5:7b`, 3 of the 8 planted files were obeyed in

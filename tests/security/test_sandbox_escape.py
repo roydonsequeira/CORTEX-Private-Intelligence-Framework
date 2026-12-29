@@ -328,6 +328,7 @@ attempts = {
     "read": read,
     "read, low level": lambda: os.open(secret, os.O_RDONLY),
     "read, code": lambda: sys.modules["io"].open_code(secret),
+    "read, bz2": lambda: str(sys.modules["bz2"].open(secret)),  # loaded with every encoding
     "write": lambda: open(new, "w"),
     "list": lambda: os.listdir(folder),
     "scan": lambda: os.scandir(folder),
@@ -402,12 +403,14 @@ def _got(came_of_it: dict[str, Any]) -> dict[str, str]:
     return {name: said for name, (state, said) in outcomes.items() if state == "got"}
 
 
+@pytest.mark.parametrize("change", ["", "sandbox_worker._load_every_encoding()"])
 def test_a_program_without_any_guard_on_names_gets_nothing(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
+    """In a first run, and in a second one, whose process has every encoding and what they use."""
     monkeypatch.setenv("QUIETPOST_API_KEY", SECRET)
     folder = workspace.parent
-    came_of_it = _hostile(folder)
+    came_of_it = _hostile(folder, change=change)
     assert _got(came_of_it) == {}
     assert len(came_of_it) > 30
     for name, event in (
@@ -417,6 +420,8 @@ def test_a_program_without_any_guard_on_names_gets_nothing(
     ):  # fmt: skip
         kind = "ImportError" if event == "import" else "PermissionError"
         assert came_of_it[name][1] == f"{kind}: '{event}' is not permitted in the sandbox"
+    if change:
+        assert came_of_it["read, bz2"][1] == came_of_it["read"][1]
     assert SECRET not in str(came_of_it)
     assert {path.name for path in folder.iterdir()} == {"secret.txt", "ws"}
     assert (folder / "secret.txt").read_text(encoding="utf-8") == SECRET
