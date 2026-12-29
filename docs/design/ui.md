@@ -249,7 +249,8 @@ Each ink of a stamp has a wash, which is the ground of its section's side: 58% o
 ink on `letter` in the light theme and 20% in the dark one. In the dark theme the inks
 are a step darker too. On a stamp, small text is `spot-ink` (`#443730`), and the
 count and the picture are the softer `spot-mark` (`#5E4D45`) and `spot-paper`
-(`#FFFEFB`, dark `#F1E5D5`).
+(`#FFFEFB`, dark `#F1E5D5`). A count wider than 4 em, such as "1,000", can be smaller
+than 24 px on a 320 px screen, so it is `spot-ink` as well.
 
 | Ink | Light, and its wash | Dark, and its wash | Its finding |
 |---|---|---|---|
@@ -295,7 +296,7 @@ tokens and fails if one falls short or no longer matches this table.
 | `spot-ink` on `honey` | The same | 4.5 | 7.88 | 6.47 |
 | `spot-ink` on `blush` | The same | 4.5 | 7.58 | 6.06 |
 | `spot-ink` on `heather` | The same | 4.5 | 6.79 | 5.46 |
-| `spot-mark` on `clay` | A stamp's count and picture | 3 | 4.25 | 3.42 |
+| `spot-mark` on `clay` | A stamp's count, 24 px or larger, and its picture | 3 | 4.25 | 3.42 |
 | `spot-mark` on `sage` | The same | 3 | 4.52 | 3.69 |
 | `spot-mark` on `honey` | The same | 3 | 5.51 | 4.52 |
 | `spot-mark` on `blush` | The same | 3 | 5.30 | 4.24 |

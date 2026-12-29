@@ -25,12 +25,16 @@ function emsOf(number: string): number {
   return [...number].reduce((sum, sign) => sum + each(sign), 0);
 }
 
+/** A count wider than this, in em, can be smaller than 24 px on a screen of 320 px. */
+const LONG = 4;
+
 /**
  * A count on a postage stamp: the number is its face value, and the picture is drawn
  * from what was counted. It leads to the section with the details.
  */
 export function Stamp({ spot, href, value, wide, caption, children }: StampProps) {
   const number = value === null ? "" : formatNumber(value);
+  const ems = emsOf(number);
   return (
     <a
       className="stamp"
@@ -47,7 +51,8 @@ export function Stamp({ spot, href, value, wide, caption, children }: StampProps
               <span
                 className="stamp-value"
                 data-comma={number.includes(",") || undefined}
-                style={{ "--ems": emsOf(number) } as CSSProperties}
+                data-long={ems > LONG || undefined}
+                style={{ "--ems": ems } as CSSProperties}
               >
                 {number}
               </span>

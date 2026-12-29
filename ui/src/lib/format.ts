@@ -20,13 +20,16 @@ function yearOf(date: Date): string {
   return justYear.formatToParts(date).find(({ type }) => type === "year")?.value ?? justYear.format(date);
 }
 
-/** "14 Nov", with the year when it isn't this one. */
+/**
+ * "14 Nov", with the year when it isn't this one. The years are compared as they are
+ * written, with their era: in Japan's calendar 1996 and 2026 are both the 8th of theirs.
+ */
 export function formatDay(iso: string, now = new Date()): string {
   const date = read(iso);
   if (!date) {
     return "No date";
   }
-  return (yearOf(date) === yearOf(now) ? day : dayAndYear).format(date);
+  return (justYear.format(date) === justYear.format(now) ? day : dayAndYear).format(date);
 }
 
 /** "14 Nov 2026" */

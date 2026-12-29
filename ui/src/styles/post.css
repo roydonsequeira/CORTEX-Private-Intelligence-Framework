@@ -263,6 +263,10 @@
     letter-spacing: -0.02em;
     white-space: nowrap;
   }
+  /* It can be small, and small text needs the stronger ink. */
+  .stamp-value[data-long] {
+    color: var(--spot-ink);
+  }
   /* A comma hangs below the line, into the words. */
   .stamp-value[data-comma] {
     padding-bottom: 0.17em;
