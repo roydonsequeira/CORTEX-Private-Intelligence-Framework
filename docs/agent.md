@@ -31,7 +31,7 @@ Each fix has a regression test, and [CHANGELOG.md](../CHANGELOG.md) records the 
 1. The session's last 6 turns are loaded from SQLite, and facts related to the message from ChromaDB.
 2. If you ask to run a pygame, tkinter or `input()` program, or one that needs a blocked package, you get an explanation and the local run command. The model isn't called.
 3. The planner sees the tool list and, for near-duplicate past tasks, the tool sequence that worked before. Guards then adjust the plan using only your own words, never quoted or pasted text: a plan to delete data becomes a refusal, web steps you didn't ask for are dropped, a file save you asked for is added if the plan missed it, and "and run it" always gets a Python step.
-4. A direct-answer or refusal plan runs with no tool schemas. Otherwise the executor runs ReAct steps of up to 3 tool calls each, and every call is validated against the tool's JSON schema and time-limited (30 s, or 10 s for Python). Steps that fail, repeat a call or make no progress go to a reflector. Once a step has read a file, a page or a document, the model that picks tools is told only that it was read, and a call without tools writes the answer (see [Untrusted text](#untrusted-text)).
+4. A direct-answer or refusal plan runs with no tool schemas. Otherwise the executor runs ReAct steps of up to 3 tool calls each, and every call is validated against the tool's JSON schema and time-limited (by default 30 s, and 10 s for Python). Steps that fail, repeat a call or make no progress go to a reflector. Once a step has read a file, a page or a document, the model that picks tools is told only that it was read, and a call without tools writes the answer (see [Untrusted text](#untrusted-text)).
 5. A tool that the plan and your request both needed, but the model skipped, is run or requested once. "Let me try running it again" after an error gets one real retry.
 6. After 10 steps or 120 seconds, Quietpost writes a best-effort answer from what it has. A run that stalls with more than 15 s left is first handed to LATS (tree search) for up to 60 s.
 7. The plan, steps, tool calls, results and answer tokens stream over Server-Sent Events. After the answer, a background job stores facts you stated about yourself (see [Memory](#memory)).
@@ -44,7 +44,7 @@ The older guards still apply: text that you quote, or paste after a request such
 
 ## Code execution
 
-The default `restricted` backend compiles each program with RestrictedPython and runs it in a process of its own, for at most 10 s. Two things hold the program, and neither relies on the other.
+The default `restricted` backend compiles each program with RestrictedPython and runs it in a process of its own. By default a program may take 10 s (`code_exec_timeout_seconds`) and the whole tool call 30 s (`tool_timeout_seconds`), so raise both to allow more than 30 s. Two things hold the program, and neither relies on the other.
 
 The first is what it can name. It can import a fixed list of standard library modules that only compute, and it gets their public names, never the module, because from a real module it is two steps to all of Python (`json.codecs.open`). A name that starts with an underscore is refused wherever the program reads it: in the code, in `getattr`, in a format string or through `operator.attrgetter`.
 

@@ -126,7 +126,7 @@ To turn off cloud models in Ollama itself as well, set `OLLAMA_NO_CLOUD=1` for O
 | `allowed_write_extensions` | `.txt`, `.md`, `.json`, `.csv`, `.py` | File types the agent may write |
 | `plugins_dir` | `null` | A folder of your own tool plugins, loaded at startup after the ones that ship with Quietpost |
 | `tool_timeout_seconds` | `30` | Time limit per tool call |
-| `code_exec_timeout_seconds` | `10` | Time limit per Python snippet |
+| `code_exec_timeout_seconds` | `10` | Time limit per Python snippet. The limit per tool call ends it too, so raise both to allow more than 30 s. |
 | `code_sandbox` | `restricted` | Code execution backend: `restricted` (a Python process of its own) or `container` (Docker) |
 | `code_sandbox_image` | `python:3.12-slim` | Image for the `container` backend |
 | `code_sandbox_mem_limit` / `code_sandbox_cpus` / `code_sandbox_pids_limit` | `256m` / `0.5` / `128` | Resource limits for the `container` backend |
