@@ -3,12 +3,12 @@
 Two backends implement the same ``CodeSandbox`` contract:
 
 - ``restricted`` — the default. RestrictedPython compiled code run in a process of its
-  own with a hard timeout. The process starts with no environment variables and none of
-  Quietpost's code, and gives up files, the network and other processes before the code
-  runs (``sandbox_worker.py``). Best effort, for trusted/local use: nothing outside of
-  Python holds it on Windows. Given the workspace root, its ``open()`` can read (never
-  write) workspace files: the server reads them for it, under the filesystem tool's path
-  rules.
+  own with a hard timeout. The process starts with the few environment variables that
+  Python needs and one module of Quietpost's, ``sandbox_worker.py``, which gives up files,
+  the network and other processes before the code runs. Best effort, for trusted/local
+  use: nothing outside of Python holds it on Windows. Given the workspace root, its
+  ``open()`` can read (never write) workspace files: the server reads them for it, under
+  the filesystem tool's path rules.
 - ``container`` — each snippet runs real CPython in an ephemeral Docker container
   with the network disabled, a read-only root filesystem, all Linux capabilities
   dropped, ``no-new-privileges``, a tmpfs workdir, and CPU/memory/pid limits. The
