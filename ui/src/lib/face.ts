@@ -29,10 +29,15 @@ export function hasModel(models: ModelStatus): boolean {
   );
 }
 
-/** The same in words, for the line beside it. */
+/** What each face shows, in words. */
 export const FACE_WORDS: Record<Face, string> = {
   ready: "Ready",
   working: "Working on it",
   stopped: "Stopped with an error",
   asleep: "Asleep: no model is running"
 };
+
+/** The words for a face, but not that it is asleep before the model server has been asked. */
+export function wordsFor(face: Face, models: ModelStatus): string | null {
+  return face === "asleep" && models.state !== "known" ? null : FACE_WORDS[face];
+}

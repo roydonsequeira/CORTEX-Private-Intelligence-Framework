@@ -8,6 +8,8 @@ const W = 246;
 const H = 206;
 const CX = W / 2;
 const CY = H / 2;
+/** As far from the middle as a mark can lie on every side. */
+const EDGE = Math.min(CX, CY) - 4;
 /** The turn between two seeds of a sunflower, which keeps the dots apart. */
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
@@ -38,7 +40,8 @@ export function Rays({ days }: { days: number[] }) {
     <Picture>
       {shown.map((wait, index) => {
         const angle = index * step - Math.PI / 2;
-        const reach = 44 + Math.sqrt(wait / longest) * 150;
+        // The longest one ends at the edge: cut off there, all the long ones would look the same.
+        const reach = 36 + Math.sqrt(wait / longest) * (EDGE - 36);
         return (
           <path
             key={index}

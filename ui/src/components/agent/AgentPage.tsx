@@ -3,10 +3,9 @@
 import { Suspense, useEffect, useRef } from "react";
 
 import { useAgentSession } from "@/lib/agentSession";
-import { recheckConnections } from "@/lib/connections";
-import { FACE_WORDS, faceOf, hasModel } from "@/lib/face";
-import { recheckModels, useModelStatus } from "@/lib/health";
-import { count, groupTurns, isFinished, phaseOf, summarize, type Turn } from "@/lib/turns";
+import { faceOf, hasModel, wordsFor } from "@/lib/face";
+import { useModelStatus } from "@/lib/health";
+import { groupTurns, type Turn } from "@/lib/turns";
 
 import { Hero } from "../Hero";
 import { Qutie } from "../Qutie";
@@ -29,6 +28,7 @@ export function AgentPage() {
   const turns = groupTurns(session.events);
   const last = turns[turns.length - 1];
   const face = faceOf(models, last, session.isStreaming);
+  const words = wordsFor(face, models);
 
   // Follow new output only while the reader is at the newest turn: scrolling
   // up to read an earlier answer must not be undone by every streamed token.
@@ -51,22 +51,6 @@ export function AgentPage() {
     }
   }, [session.events]);
 
-  // A failed message may mean the model server stopped: the rail asks again.
-  const failed = Boolean(session.error);
-  useEffect(() => {
-    if (failed) {
-      recheckModels();
-    }
-  }, [failed]);
-
-  // An answer can have fetched a web page: the count in the rail asks again.
-  const answering = session.isStreaming;
-  useEffect(() => {
-    if (!answering) {
-      recheckConnections();
-    }
-  }, [answering]);
-
   function send(message: string, capability: Turn["capability"]) {
     void session.sendMessage(message, capability);
   }
@@ -78,8 +62,7 @@ export function AgentPage() {
         aside={
           <div className="qutie-stage">
             <Qutie face={face} />
-            {/* Not asleep until the model server has been asked. */}
-            {models.state === "known" ? <p className="qutie-says">{FACE_WORDS[face]}</p> : null}
+            {words ? <p className="qutie-says">{words}</p> : null}
           </div>
         }
       >
@@ -148,11 +131,6 @@ export function AgentPage() {
         />
       </div>
 
-      {/* Read out once per change: what the agent is doing, then that it finished. */}
-      <p className="sr-only" aria-live="polite">
-        {last ? (isFinished(last) ? finishedText(last) : phaseOf(last)) : ""}
-      </p>
-
       <Suspense fallback={null}>
         <StepsSheet turns={turns} />
       </Suspense>
@@ -168,12 +146,4 @@ function newestTurn(): HTMLElement | null {
 function visibleBottom(): number {
   const padding = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
   return window.innerHeight - (Number.isNaN(padding) ? 0 : padding);
-}
-
-function finishedText(turn: Turn): string {
-  if (turn.events.some((event) => event.type === "error")) {
-    return "The agent stopped with an error.";
-  }
-  const summary = summarize(turn);
-  return `Answer finished: ${count(summary.steps, "step", "steps")}, ${count(summary.toolCalls, "tool call", "tool calls")}.`;
 }

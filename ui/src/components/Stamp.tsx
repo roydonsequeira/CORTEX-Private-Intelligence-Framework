@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { formatNumber } from "@/lib/format";
 
@@ -19,6 +19,12 @@ type StampProps = {
   children?: ReactNode;
 };
 
+/** How wide a count is in the display face, in em. Its 0 is a full circle, and its 1 a stroke. */
+function emsOf(number: string): number {
+  const each = (sign: string) => (sign === "0" ? 1.09 : sign === "1" ? 0.46 : /\p{Nd}/u.test(sign) ? 0.71 : 0.36);
+  return [...number].reduce((sum, sign) => sum + each(sign), 0);
+}
+
 /**
  * A count on a postage stamp: the number is its face value, and the picture is drawn
  * from what was counted. It leads to the section with the details.
@@ -38,7 +44,7 @@ export function Stamp({ spot, href, value, wide, caption, children }: StampProps
           {value === null ? null : <span className="stamp-art">{children}</span>}
           <span className="stamp-words">
             {number ? (
-              <span className="stamp-value" data-long={number.length > 3 || undefined}>
+              <span className="stamp-value" style={{ "--ems": emsOf(number) } as CSSProperties}>
                 {number}
               </span>
             ) : null}{" "}

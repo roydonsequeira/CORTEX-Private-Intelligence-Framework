@@ -20,7 +20,7 @@ type QutieProps = {
 
 /**
  * Qutie, the agent in Quietpost: the letter Q, with a face. It is hidden from screen
- * readers, because the words beside it always say what the face shows.
+ * readers: the shell and the agent's page say in words what the face shows (lib/face.ts).
  */
 export function Qutie({ face, small = false, className }: QutieProps) {
   return (

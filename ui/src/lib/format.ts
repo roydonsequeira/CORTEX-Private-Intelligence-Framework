@@ -3,6 +3,7 @@
 const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const dayAndYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const monthAndYear = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
+const justYear = new Intl.DateTimeFormat(undefined, { year: "numeric" });
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const whole = new Intl.NumberFormat(undefined);
@@ -14,13 +15,18 @@ function read(iso: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** "2026", in the reader's calendar as the day beside it is, and without its era. */
+function yearOf(date: Date): string {
+  return justYear.formatToParts(date).find(({ type }) => type === "year")?.value ?? justYear.format(date);
+}
+
 /** "14 Nov", with the year when it isn't this one. */
 export function formatDay(iso: string, now = new Date()): string {
   const date = read(iso);
   if (!date) {
     return "No date";
   }
-  return (date.getFullYear() === now.getFullYear() ? day : dayAndYear).format(date);
+  return (yearOf(date) === yearOf(now) ? day : dayAndYear).format(date);
 }
 
 /** "14 Nov 2026" */
@@ -32,7 +38,7 @@ export function formatDate(iso: string): string {
 /** The two lines of a postmark: "29 Dec" and "2026". */
 export function formatPostmark(iso: string): { day: string; year: string } {
   const date = read(iso);
-  return date ? { day: day.format(date), year: String(date.getFullYear()) } : { day: "", year: "" };
+  return date ? { day: day.format(date), year: yearOf(date) } : { day: "", year: "" };
 }
 
 /** A date with no time of day, such as "2025-03-01", as "Mar 2025". */

@@ -18,12 +18,15 @@ export interface Loaded<T> {
   change: (update: (data: T) => T) => void;
 }
 
+const LOADING = { state: "loading" } as const;
+
 /**
- * Loads a part of a page, and again whenever `stamp` changes. With no stamp there is
- * nothing to ask for yet. `load` has to be the same function on every render.
+ * Loads a part of a page, and again whenever `stamp` changes: what was loaded for one
+ * stamp is never shown for another. With no stamp there is nothing to ask for yet.
+ * `load` has to be the same function on every render.
  */
 export function useSection<T>(load: () => Promise<T>, stamp: string | null): Loaded<T> {
-  const [section, setSection] = useState<Section<T>>({ state: "loading" });
+  const [held, setHeld] = useState<{ stamp: string | null; section: Section<T> }>({ stamp: null, section: LOADING });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -33,7 +36,7 @@ export function useSection<T>(load: () => Promise<T>, stamp: string | null): Loa
     let current = true;
     load()
       .then((data) => {
-        if (current) setSection({ state: "ready", data });
+        if (current) setHeld({ stamp, section: { state: "ready", data } });
       })
       .catch((error: Error) => {
         // fetch throws a TypeError when nothing answers.
@@ -41,7 +44,7 @@ export function useSection<T>(load: () => Promise<T>, stamp: string | null): Loa
           error instanceof TypeError
             ? "Quietpost isn't answering. Check that `quietpost serve` is still running."
             : error.message;
-        if (current) setSection({ state: "failed", message });
+        if (current) setHeld({ stamp, section: { state: "failed", message } });
       });
     return () => {
       current = false;
@@ -50,11 +53,13 @@ export function useSection<T>(load: () => Promise<T>, stamp: string | null): Loa
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
   const retry = useCallback(() => {
-    setSection({ state: "loading" });
+    setHeld((now) => ({ ...now, section: LOADING }));
     setAttempt((n) => n + 1);
   }, []);
   const change = useCallback((update: (data: T) => T) => {
-    setSection((now) => (now.state === "ready" ? { state: "ready", data: update(now.data) } : now));
+    setHeld((now) =>
+      now.section.state === "ready" ? { ...now, section: { state: "ready", data: update(now.section.data) } } : now
+    );
   }, []);
-  return { section, retry, refresh, change };
+  return { section: held.stamp === stamp ? held.section : LOADING, retry, refresh, change };
 }

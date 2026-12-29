@@ -83,8 +83,9 @@ name in the rail, its icon in the navigation, and large on its own page.
 
 `ui/src/lib/face.ts` works the face out from events. What a model, an email or a
 file says never reaches it, so none of them can make Qutie look content. Its tail
-is always on the right, because on the left the Q is a g. The words beside it say
-the same, so it is hidden from screen readers.
+is always on the right, because on the left the Q is a g. The drawing is hidden from
+screen readers. The link to Qutie says the same in words on every page, and so does the
+top bar on a phone. How an answer ended is read out on whichever page is open by then.
 
 ## Three voices
 
@@ -295,7 +296,7 @@ tokens and fails if one falls short or no longer matches this table.
 | Role | Size and line height | Face and weight |
 |---|---|---|
 | Page title | 84/112 px; 52/72 below 640 px | Boldonse |
-| A stamp's count | 30% of the stamp's width; 23% from four digits on | Boldonse |
+| A stamp's count | 30% of the stamp's width, or as large as a longer number fits | Boldonse |
 | Section heading | 30/44 px; 24/36 below 640 px | Boldonse |
 | Heading inside a section, dialog title | 20/30 px | Boldonse |
 | A row's figure | 28/36 px, with its unit below in small text | Boldonse; the unit Next 600 |

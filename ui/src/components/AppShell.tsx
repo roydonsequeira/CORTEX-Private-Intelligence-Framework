@@ -6,12 +6,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAgentSession } from "@/lib/agentSession";
 import { recheckConnections, useConnectionTotals } from "@/lib/connections";
-import { faceOf } from "@/lib/face";
+import { faceOf, wordsFor } from "@/lib/face";
 import { formatNumber, formatPercent, formatWhen } from "@/lib/format";
-import { modelFor, useModelStatus } from "@/lib/health";
+import { modelFor, recheckModels, useModelStatus } from "@/lib/health";
 import { useMailbox } from "@/lib/mailbox";
 import { isCurrent, PAGES, type NavPage } from "@/lib/pages";
-import { groupTurns } from "@/lib/turns";
+import { groupTurns, isFinished, outcomeOf, phaseOf } from "@/lib/turns";
 
 import { IconButton } from "./Button";
 import { MenuIcon, WarningIcon } from "./icons";
@@ -22,6 +22,7 @@ import { Wordmark } from "./Wordmark";
 
 const MAIN = PAGES.filter((page) => page.group === "main");
 const FOOT = PAGES.filter((page) => page.group === "foot");
+const QUTIE = PAGES.find((page) => page.qutie);
 
 /**
  * The frame around every page: a rail at 1024 px and wider; below that, a top
@@ -31,7 +32,8 @@ const FOOT = PAGES.filter((page) => page.group === "foot");
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const face = useFace();
+  const { face, words, news } = useQutie(QUTIE !== undefined && isCurrent(QUTIE, pathname));
+  const pages = { pathname, face, words };
 
   // After a page change, focus moves to the new page's heading, so a screen
   // reader starts there and the next Tab continues from it. Not on first load.
@@ -56,6 +58,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link href="/" className="wordmark">
           <Wordmark face={face} />
         </Link>
+        {/* The rail says it in its link to Qutie. */}
+        {words ? <p className="sr-only">Qutie: {words}</p> : null}
         <IconButton
           icon={MenuIcon}
           label="Menu"
@@ -69,9 +73,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Link href="/" className="wordmark">
           <Wordmark face={face} />
         </Link>
-        <NavList pages={MAIN} pathname={pathname} face={face} />
+        <NavList pages={MAIN} {...pages} />
         <div className="rail-foot">
-          <NavList pages={FOOT} pathname={pathname} face={face} />
+          <NavList pages={FOOT} {...pages} />
           <Status />
         </div>
       </nav>
@@ -99,32 +103,57 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <Sheet open={menuOpen} label="Menu" title="Quietpost" onClose={() => setMenuOpen(false)}>
         <nav className="menu-nav" aria-label="Pages">
-          <NavList pages={MAIN} pathname={pathname} face={face} onNavigate={() => setMenuOpen(false)} />
-          <NavList pages={FOOT} pathname={pathname} face={face} onNavigate={() => setMenuOpen(false)} />
+          <NavList pages={MAIN} {...pages} onNavigate={() => setMenuOpen(false)} />
+          <NavList pages={FOOT} {...pages} onNavigate={() => setMenuOpen(false)} />
         </nav>
         <Status onNavigate={() => setMenuOpen(false)} />
       </Sheet>
       <Toaster />
+      {/* Read out once per change, also when the answer ends behind another page. */}
+      <p className="sr-only" aria-live="polite">
+        {news}
+      </p>
     </div>
   );
 }
 
-/** What Qutie's face shows, on every page: a message can still be answered behind this one. */
-function useFace(): Face {
+/**
+ * What Qutie is up to, on every page: a message can still be answered behind this one.
+ * `news` is for screen readers: how the last message ended, and on Qutie's own page also
+ * each thing it does until then.
+ */
+function useQutie(own: boolean): { face: Face; words: string | null; news: string } {
   const models = useModelStatus();
   const { events, isStreaming } = useAgentSession();
-  return faceOf(models, groupTurns(events).at(-1), isStreaming);
+  const last = groupTurns(events).at(-1);
+
+  // An answer that has ended shows whether a model runs, and it can have fetched a web page.
+  const wasStreaming = useRef(false);
+  useEffect(() => {
+    if (wasStreaming.current && !isStreaming) {
+      recheckModels();
+      recheckConnections();
+    }
+    wasStreaming.current = isStreaming;
+  }, [isStreaming]);
+
+  const face = faceOf(models, last, isStreaming);
+  const news = !last ? "" : isFinished(last) ? outcomeOf(last) : own ? phaseOf(last) : "";
+  return { face, words: wordsFor(face, models), news };
 }
 
 function NavList({
   pages,
   pathname,
   face,
+  words,
   onNavigate
 }: {
   pages: NavPage[];
   pathname: string;
   face: Face;
+  /** What the face shows. */
+  words: string | null;
   onNavigate?: () => void;
 }) {
   if (pages.length === 0) {
@@ -142,6 +171,7 @@ function NavList({
           >
             {page.qutie ? <Qutie face={face} small /> : <page.icon />}
             <span>{page.label}</span>
+            {page.qutie && words ? <span className="sr-only">: {words}</span> : null}
           </Link>
         </li>
       ))}

@@ -247,17 +247,19 @@
     flex-direction: column;
     padding: 0 6cqi 6cqi;
   }
+  /* As large as fits: Stamp.tsx says how many em wide the count is. The rest is what the
+     paper and the padding leave free. It takes up the same height at every size. */
   .stamp-value {
+    --size: min(30cqi, (88cqi - 24px) / var(--ems));
+    display: flex;
+    align-items: flex-end;
+    height: 36cqi;
     margin-top: 2cqi;
     font-family: var(--ui-display);
-    font-size: 30cqi;
+    font-size: var(--size);
     line-height: 1.2;
     letter-spacing: -0.02em;
-  }
-  /* 1,204 and up. */
-  .stamp-value[data-long] {
-    font-size: 23cqi;
-    line-height: 1.55;
+    white-space: nowrap;
   }
   .stamp-caption {
     font-size: clamp(0.875rem, 6.3cqi, 1.125rem);
@@ -331,11 +333,9 @@
     padding: 3cqi 3cqi 3cqi 2cqi;
   }
   .stamp[data-wide] .stamp-value {
+    --size: min(21cqi, (43cqi - 12px) / var(--ems));
+    height: auto;
     margin: 0;
-    font-size: 21cqi;
-  }
-  .stamp[data-wide] .stamp-value[data-long] {
-    font-size: 13cqi;
   }
   .stamp[data-wide] .stamp-caption {
     font-size: clamp(0.875rem, 3.3cqi, 1.25rem);
