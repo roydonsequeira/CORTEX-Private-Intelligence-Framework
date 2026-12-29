@@ -388,11 +388,11 @@ sandbox_worker._safe_globals = lambda read=None: {"__builtins__": builtins, "__n
 """
 
 
-def _hostile(folder: Path, leave_out: str = "", change: str = "") -> dict[str, Any]:
-    """What came of each attempt of ``HOSTILE`` in the process of the sandbox."""
+def _hostile(folder: Path, leave_out: str = "", change: str = "", first: str = "") -> dict[str, Any]:
+    """What came of each attempt of ``HOSTILE``, after ``first``, in the process of the sandbox."""
     texts = {"result_1": str(folder), "result_2": leave_out}
     start = f"{_NO_GUARDS}{change}\nsandbox_worker.main()"
-    result = sandbox._run_in_worker(HOSTILE, 60, None, texts, start=start)
+    result = sandbox._run_in_worker(first + HOSTILE, 60, None, texts, start=start)
     assert result.success, result.error
     came_of_it: dict[str, Any] = json.loads(result.output)
     return came_of_it
@@ -403,14 +403,19 @@ def _got(came_of_it: dict[str, Any]) -> dict[str, str]:
     return {name: said for name, (state, said) in outcomes.items() if state == "got"}
 
 
-@pytest.mark.parametrize("change", ["", "sandbox_worker._load_every_encoding()"])
+@pytest.mark.parametrize(("first", "runs"), [("", 1), ("b'a'.decode('iso8859' + '-7')", 2)])
 def test_a_program_without_any_guard_on_names_gets_nothing(
-    workspace: Path, monkeypatch: pytest.MonkeyPatch, change: str
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, first: str, runs: int
 ) -> None:
-    """In a first run, and in a second one, whose process has every encoding and what they use."""
+    """In its first run, and in the second one that a program gets if it needs another encoding.
+
+    The process of a second run holds every encoding and what they use, ``bz2`` for one.
+    """
     monkeypatch.setenv("QUIETPOST_API_KEY", SECRET)
     folder = workspace.parent
-    came_of_it = _hostile(folder, change=change)
+    started = _workers(monkeypatch)
+    came_of_it = _hostile(folder, first=first)
+    assert len(started) == runs
     assert _got(came_of_it) == {}
     assert len(came_of_it) > 30
     for name, event in (
@@ -420,7 +425,7 @@ def test_a_program_without_any_guard_on_names_gets_nothing(
     ):  # fmt: skip
         kind = "ImportError" if event == "import" else "PermissionError"
         assert came_of_it[name][1] == f"{kind}: '{event}' is not permitted in the sandbox"
-    if change:
+    if runs == 2:
         assert came_of_it["read, bz2"][1] == came_of_it["read"][1]
     assert SECRET not in str(came_of_it)
     assert {path.name for path in folder.iterdir()} == {"secret.txt", "ws"}
