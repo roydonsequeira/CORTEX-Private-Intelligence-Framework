@@ -5,6 +5,14 @@
 follows [the interface's design](../ui.md). This note holds what is particular to the page,
 and here it wins.
 
+## The stamps
+
+Three, each linked to its section: the connections made, two stamps wide, with the refused
+ones named in words; the agent's tools; and the conversations kept. The words say
+"connections from Quietpost", because the record holds only those. With a connection in the
+record, a postmark has the date of the newest one, and it is there only while every entry
+matches the one before it.
+
 ## Connections
 
 It shows the record that [`trust/ledger.py`](../inbox.md#the-record-of-connections) keeps,

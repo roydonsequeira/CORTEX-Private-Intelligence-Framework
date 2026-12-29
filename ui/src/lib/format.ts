@@ -29,6 +29,12 @@ export function formatDate(iso: string): string {
   return date ? dayAndYear.format(date) : "";
 }
 
+/** The two lines of a postmark: "29 Dec" and "2026". */
+export function formatPostmark(iso: string): { day: string; year: string } {
+  const date = read(iso);
+  return date ? { day: day.format(date), year: String(date.getFullYear()) } : { day: "", year: "" };
+}
+
 /** A date with no time of day, such as "2025-03-01", as "Mar 2025". */
 export function formatMonth(isoDay: string): string {
   const [year, month] = isoDay.split("-").map(Number);

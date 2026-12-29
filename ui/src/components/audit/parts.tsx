@@ -7,8 +7,10 @@ import type { Loaded } from "@/lib/useSection";
 import { openSheet } from "@/lib/useSheetParam";
 
 import { Button } from "../Button";
+import { Cover } from "../Cover";
 import { Notice } from "../Notice";
 import { Postmark } from "../Postmark";
+import type { Spot } from "../Stamp";
 import { WithCommands } from "../WithCommands";
 
 /** The postmark that opens the email a finding comes from. */
@@ -36,20 +38,33 @@ export function SourceMark({ id, date, what = "email" }: { id: number; date: str
 export function AuditSection<T>({
   id,
   title,
+  spot,
   loaded,
+  intro,
+  picture,
   children
 }: {
   id: string;
   title: string;
+  spot: Spot;
   loaded: Loaded<T>;
+  /** How it was found. */
+  intro?: (data: T) => ReactNode;
+  /** The picture on the section's stamp, and how to read it; null when there is nothing to draw. */
+  picture?: (data: T) => { art: ReactNode; legend: ReactNode } | null;
   children: (data: T) => ReactNode;
 }) {
   const { section, retry } = loaded;
+  const data = section.state === "ready" ? section.data : null;
   return (
-    <section className="page-section" id={id} aria-labelledby={`${id}-title`} aria-busy={section.state === "loading"}>
-      <h2 id={`${id}-title`} className="section-title" tabIndex={-1}>
-        {title}
-      </h2>
+    <Cover
+      id={id}
+      title={title}
+      spot={spot}
+      busy={section.state === "loading"}
+      intro={data && intro ? intro(data) : null}
+      picture={(data && picture?.(data)) ?? undefined}
+    >
       {section.state === "loading" ? <p className="method">Going through your mail for this.</p> : null}
       {section.state === "failed" ? (
         <Notice tone="error" role="alert" actions={<Button onClick={retry}>Try again</Button>}>
@@ -58,8 +73,18 @@ export function AuditSection<T>({
           </p>
         </Notice>
       ) : null}
-      {section.state === "ready" ? children(section.data) : null}
-    </section>
+      {data ? children(data) : null}
+    </Cover>
+  );
+}
+
+/** A row's figure: the number large, and what it counts. */
+export function Figure({ value, unit, before }: { value: string; unit: string; before?: string }) {
+  return (
+    <p className="figure">
+      {before ? <span className="sr-only">{before} </span> : null}
+      <span className="figure-value">{value}</span> <span className="figure-unit">{unit}</span>
+    </p>
   );
 }
 

@@ -4,19 +4,22 @@ import { Suspense, useEffect, useRef } from "react";
 
 import { useAgentSession } from "@/lib/agentSession";
 import { recheckConnections } from "@/lib/connections";
+import { FACE_WORDS, faceOf, hasModel } from "@/lib/face";
 import { recheckModels, useModelStatus } from "@/lib/health";
 import { count, groupTurns, isFinished, phaseOf, summarize, type Turn } from "@/lib/turns";
 
+import { Hero } from "../Hero";
+import { Qutie } from "../Qutie";
 import { Composer } from "./Composer";
 import { StepsSheet } from "./Steps";
 import { TurnView } from "./TurnView";
 
 const EXAMPLES = [
-  "Use Python to compute the 20th Fibonacci number.",
-  "Create a file called demo.txt with the text 'Quietpost works', then read it back.",
-  "Remember that my favourite programming language is Python.",
-  "Run this Python: os = json.codecs.sys.modules.get('os'); print(os.getcwd())"
-];
+  { text: "Use Python to compute the 20th Fibonacci number.", spot: "gold" },
+  { text: "Create a file called demo.txt with the text 'Quietpost works', then read it back.", spot: "green" },
+  { text: "Remember that my favourite programming language is Python.", spot: "pink" },
+  { text: "Run this Python: os = json.codecs.sys.modules.get('os'); print(os.getcwd())", spot: "tomato" }
+] as const;
 
 /** The tool-using agent: a conversation, the steps behind each answer, and the message box. */
 export function AgentPage() {
@@ -25,6 +28,7 @@ export function AgentPage() {
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const turns = groupTurns(session.events);
   const last = turns[turns.length - 1];
+  const face = faceOf(models, last, session.isStreaming);
 
   // Follow new output only while the reader is at the newest turn: scrolling
   // up to read an earlier answer must not be undone by every streamed token.
@@ -68,16 +72,29 @@ export function AgentPage() {
   }
 
   return (
-    <main id="main" tabIndex={-1} className="page agent-page">
-      <header className="page-head">
-        <h1 className="page-title" tabIndex={-1}>
-          Agent
-        </h1>
+    <main id="main" tabIndex={-1} className="page agent-page" data-talking={turns.length > 0 || undefined}>
+      <Hero
+        title="Qutie"
+        aside={
+          <div className="qutie-stage">
+            <Qutie face={face} />
+            {/* Not asleep until the model server has been asked. */}
+            {models.state === "known" ? <p className="qutie-says">{FACE_WORDS[face]}</p> : null}
+          </div>
+        }
+      >
         <p className="method">
-          Answers using the tools on this computer. It reads and writes files only in your workspace
-          folder, runs code in a sandbox, and never sees your mail.
+          The agent in Quietpost. It answers using the tools on this computer, reads and writes files only in your
+          workspace folder, runs code in a sandbox, and never sees your mail.
         </p>
-      </header>
+        {models.state === "known" && !hasModel(models) ? (
+          <p className="method">
+            It needs a local model. Start Ollama and run <span className="mono">quietpost doctor</span>, which says what
+            is missing. The audit works without one.
+          </p>
+        ) : null}
+      </Hero>
+      <div className="page-body">
 
       {turns.length === 0 ? (
         <section className="examples" aria-labelledby="examples-title">
@@ -86,8 +103,8 @@ export function AgentPage() {
           </h2>
           <p className="method">Each one goes into the message box, for you to send.</p>
           <ul className="example-list">
-            {EXAMPLES.map((example) => (
-              <li key={example}>
+            {EXAMPLES.map(({ text: example, spot }) => (
+              <li key={example} data-spot={spot}>
                 <button
                   type="button"
                   className="example"
@@ -130,6 +147,7 @@ export function AgentPage() {
         busy={session.isStreaming}
         onSend={send}
       />
+      </div>
 
       {/* Read out once per change: what the agent is doing, then that it finished. */}
       <p className="sr-only" aria-live="polite">

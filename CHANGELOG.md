@@ -4,6 +4,19 @@ All notable changes to Quietpost, called CORTEX before 2.0, are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The interface has a new look. Each page opens with a sheet of postage stamps: the number on
+  a stamp is what was counted, its picture is drawn from the same list, and it leads to the
+  section with the details. The pages do what they did before, and nothing in them loads from
+  another host. `docs/design/ui.md` has the design and its contrast table.
+- The agent has a name in the interface, Qutie, and a face that shows whether it is ready, at
+  work, stopped by an error, or without a model. Events from the code set the face. What a
+  model or an email says doesn't reach it.
+- The Trust page counts the agent's tools and the conversations that are kept.
+
 ## [2.0.0a3] - 2026-12-29
 
 A security release for the agent. In 2.0.0a2 and before, code that the model wrote could leave

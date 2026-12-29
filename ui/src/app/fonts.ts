@@ -3,9 +3,10 @@ import localFont from "next/font/local";
 // The three voices (docs/design/ui.md): Atkinson Hyperlegible Next for
 // Quietpost's words, Source Serif 4 for an email's words, and Atkinson
 // Hyperlegible Mono for addresses, domains and URLs. All three are variable
-// fonts under the SIL Open Font License; the licences ship in public/licenses/.
+// fonts. Boldonse, in one weight, sets Quietpost's titles and counts. All four
+// are under the SIL Open Font License; the licences ship in public/licenses/.
 //
-// Each font comes as two files, Latin and Latin Extended, and each file is its
+// Each of the three comes as two files, Latin and Latin Extended, and each file is its
 // own family with the unicode-range of its subset, so a page downloads only the
 // files its text needs (₹ is in Latin Extended). The stacks in
 // src/styles/tokens.css list the Latin Extended family first: the Latin family
@@ -113,7 +114,17 @@ const serifExt = localFont({
   ]
 });
 
+// Titles are Quietpost's own words, so Latin is all it needs.
+const display = localFont({
+  src: "./fonts/boldonse-latin-400-normal.woff2",
+  weight: "400",
+  display: "swap",
+  variable: "--font-display",
+  adjustFontFallback: "Arial",
+  preload: true
+});
+
 /** Class names that define the font variables; set on <html>. */
-export const fontVariables = [nextLatin, nextExt, monoLatin, monoExt, serifLatin, serifExt]
+export const fontVariables = [display, nextLatin, nextExt, monoLatin, monoExt, serifLatin, serifExt]
   .map((font) => font.variable)
   .join(" ");

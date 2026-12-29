@@ -4,6 +4,9 @@
     /* The scrollbar's room stays reserved, so the page doesn't shift sideways
        when a sheet or dialog stops it scrolling. */
     scrollbar-gutter: stable;
+    scrollbar-color: var(--edge) var(--paper);
+    /* Behind the scrollbar's room, and past the ends of the page. */
+    background: var(--post);
     scroll-padding-top: var(--s-4);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -20,6 +23,7 @@
     font-size: 1rem;
     line-height: 1.5rem;
     font-kerning: normal;
+    caret-color: var(--blue);
   }
 
   :where(h1, h2, h3) {
@@ -27,21 +31,21 @@
   }
 
   a {
-    color: var(--violet);
+    color: var(--blue);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
   }
 
-  /* 2 px of violet, 2 px outside the control. */
+  /* 3 px, 2 px outside the control: blue on paper, white on the blue field. */
   :focus-visible {
-    outline: 2px solid var(--violet);
+    outline: 3px solid var(--focus, var(--blue));
     outline-offset: 2px;
   }
 
   ::selection {
-    background: var(--violet-wash);
-    color: var(--ink);
+    background: var(--gold);
+    color: var(--spot-ink);
   }
 
   *,

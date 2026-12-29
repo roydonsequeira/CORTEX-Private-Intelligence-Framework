@@ -1,0 +1,60 @@
+import type { ReactNode } from "react";
+
+import { formatNumber } from "@/lib/format";
+
+/** The ink a finding is printed in, on its stamp and on its section. */
+export type Spot = "tomato" | "green" | "gold" | "pink" | "lilac";
+
+type StampProps = {
+  spot: Spot;
+  /** The section that has the details. */
+  href: string;
+  /** null while it is being counted, and when it couldn't be. */
+  value: number | null;
+  /** Two stamps wide, with the picture beside the count. */
+  wide?: boolean;
+  /** Goes on from the count: "people are waiting on you". Or why there is no count. */
+  caption: string;
+  /** What is counted, drawn: see art.tsx. */
+  children?: ReactNode;
+};
+
+/**
+ * A count on a postage stamp: the number is its face value, and the picture is drawn
+ * from what was counted. It leads to the section with the details.
+ */
+export function Stamp({ spot, href, value, wide, caption, children }: StampProps) {
+  const number = value === null ? "" : formatNumber(value);
+  return (
+    <a
+      className="stamp"
+      data-spot={spot}
+      data-wide={wide || undefined}
+      data-blank={value === null || undefined}
+      href={href}
+    >
+      <span className="stamp-paper">
+        <span className="stamp-print">
+          {value === null ? null : <span className="stamp-art">{children}</span>}
+          <span className="stamp-words">
+            {number ? (
+              <span className="stamp-value" data-long={number.length > 3 || undefined}>
+                {number}
+              </span>
+            ) : null}{" "}
+            <span className="stamp-caption">{caption}</span>
+          </span>
+        </span>
+      </span>
+    </a>
+  );
+}
+
+/** Stamps in one sheet, joined at their perforations. */
+export function StampSheet({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="stamp-sheet" role="group" aria-label={label}>
+      {children}
+    </div>
+  );
+}

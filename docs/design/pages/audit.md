@@ -9,8 +9,10 @@ the places where it departs from that design. Here this note wins.
 
 1. What was read: how many emails, their dates, when and from which file. The demo says
    that its emails are made up.
-2. One paragraph of counts, each linked to its section. A count appears when its section
-   has finished; the others don't wait for it.
+2. Four stamps: the people waiting, the organisations with your address, the newsletters
+   you never open and the risky senders, each linked to its section. A stamp is printed
+   when its section has finished; the others don't wait for it. When nothing in the mailbox
+   says which emails were opened, the third stamp counts the mailing lists instead.
 3. People waiting on you, each with the sentence that asks, and Dismiss. People you never
    wrote to come after, apart.
 4. Who has your data: the organisations with a known breach first, then the others.
@@ -18,6 +20,9 @@ the places where it departs from that design. Here this note wins.
 6. Senders that look risky, then the new addresses for names you know, apart.
 
 Every row has a postmark that opens the email it came from.
+
+Each section repeats the picture of its stamp and says what a mark in it stands for. The
+pictures are drawn from the same lists as the rows, so a dismissed email loses its ray.
 
 Subscriptions and bills, which the design's sketch shows, need the Reader and come with it.
 Until then the page doesn't mention them.
@@ -72,6 +77,7 @@ A very long email shows its first 80 paragraphs, and a button shows the rest.
 | No mail read | `quietpost sync` with where to make Gmail's app password, then how to get the file from Google and the `quietpost import` command, then `quietpost demo`, each with a Copy button |
 | An import is running | A bar with the emails read and the share of the file, updated every two seconds. The audit appears by itself when the import ends |
 | An import that saved nothing for a minute | The same, and that the same command goes on from there |
-| A section failed | The API's sentence and Try again; the other sections stay |
+| A section failed | The API's sentence and Try again; its stamp stays blank and says that it didn't finish, and no postmark is struck; the other sections stay |
+| A section is still counted | Its stamp is blank and says what is being counted |
 | Quietpost doesn't answer | What to check, and Try again |
 | A section is empty | Why, in one sentence |

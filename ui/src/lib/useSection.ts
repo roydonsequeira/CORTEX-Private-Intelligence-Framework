@@ -19,14 +19,17 @@ export interface Loaded<T> {
 }
 
 /**
- * Loads a part of a page, and again whenever `stamp` changes. `load` has to be
- * the same function on every render.
+ * Loads a part of a page, and again whenever `stamp` changes. With no stamp there is
+ * nothing to ask for yet. `load` has to be the same function on every render.
  */
-export function useSection<T>(load: () => Promise<T>, stamp: string): Loaded<T> {
+export function useSection<T>(load: () => Promise<T>, stamp: string | null): Loaded<T> {
   const [section, setSection] = useState<Section<T>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (stamp === null) {
+      return;
+    }
     let current = true;
     load()
       .then((data) => {

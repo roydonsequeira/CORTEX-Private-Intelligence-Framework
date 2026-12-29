@@ -3,15 +3,16 @@
 import { useRef, useState } from "react";
 
 import { api } from "@/lib/api";
-import { formatDay } from "@/lib/format";
+import { formatDay, formatNumber } from "@/lib/format";
 import type { Waiting, WaitingEntry } from "@/lib/mail";
 import { count } from "@/lib/turns";
 import type { Loaded } from "@/lib/useSection";
 
+import { MOST, Rays } from "../art";
 import { Button } from "../Button";
 import { OutsideText } from "../OutsideText";
 import { dismissToast, toast } from "../Toast";
-import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
+import { AuditSection, Figure, Nothing, Shown, SourceMark } from "./parts";
 
 export function waitingOnYou(data: Waiting): WaitingEntry[] {
   return data.entries.filter((entry) => entry.known && !entry.dismissed);
@@ -57,21 +58,45 @@ export function WaitingSection({ loaded }: { loaded: Loaded<Waiting> }) {
   }
 
   return (
-    <AuditSection id="waiting" title="People waiting on you" loaded={loaded}>
+    <AuditSection
+      id="waiting"
+      title="People waiting on you"
+      spot="tomato"
+      loaded={loaded}
+      intro={(data) => {
+        const known = waitingOnYou(data);
+        return (
+          <p className="method">
+            {known.length > peopleIn(known)
+              ? `${count(known.length, "email", "emails")} from ${count(peopleIn(known), "person", "people")}. `
+              : null}
+            Each one is the last email in its conversation, asks you for something, and has no answer from you in this
+            mailbox. Rules find these, not a model, and an answer by phone doesn&rsquo;t show here, so dismiss the ones
+            that need nothing.
+          </p>
+        );
+      }}
+      picture={(data) => {
+        const known = waitingOnYou(data);
+        return known.length > 0
+          ? {
+              art: <Rays days={known.map((entry) => entry.days)} />,
+              legend: (
+                <>
+                  Each ray is one email{known.length > MOST.rays ? `, for the ${MOST.rays} that have waited longest` : ""}.
+                  The longer it has waited, the longer the ray.
+                </>
+              )
+            }
+          : null;
+      }}
+    >
       {(data) => {
         const known = waitingOnYou(data);
         const strangers = data.entries.filter((entry) => !entry.known && !entry.dismissed);
         const dismissed = data.entries.filter((entry) => entry.dismissed);
         return (
           <>
-            <p className="method">
-              {known.length > peopleIn(known)
-                ? `${count(known.length, "email", "emails")} from ${count(peopleIn(known), "person", "people")}. `
-                : null}
-              Each one is the last email in its conversation, asks you for something, and has no answer from you in this
-              mailbox. Rules find these, not a model, and an answer by phone doesn&rsquo;t show here, so dismiss the ones
-              that need nothing.
-            </p>
             {known.length === 0 ? (
               <Nothing>Nobody you write to is waiting for an answer.</Nothing>
             ) : (
@@ -133,10 +158,11 @@ function Rows({
             quote={entry.ask}
           />
           <div className="cell">
-            <p>
-              <span className="sr-only">Waiting </span>
-              {entry.days > 0 ? count(entry.days, "day", "days") : "Less than a day"}
-            </p>
+            {entry.days > 0 ? (
+              <Figure before="Waiting" value={formatNumber(entry.days)} unit={entry.days === 1 ? "day" : "days"} />
+            ) : (
+              <p>Less than a day</p>
+            )}
             {entry.wrote_since ? (
               <p className="cell-note">You wrote to them on {formatDay(entry.wrote_since)}, not in this thread</p>
             ) : null}

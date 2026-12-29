@@ -1,0 +1,509 @@
+/* The blue field, the stamps and what is printed with them:
+   docs/design/ui.md, "The stamp sheet". */
+@layer components {
+  /* ---------- The field: the inside of an envelope ---------- */
+  .on-post {
+    --focus: var(--on-post);
+    background-color: var(--post);
+    background-image: var(--post-print);
+    color: var(--on-post);
+  }
+  .on-post .method {
+    color: var(--on-post-2);
+  }
+  .on-post a {
+    color: var(--on-post);
+  }
+  .on-post .btn {
+    --btn-fg: var(--on-post);
+    --btn-border: transparent;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .on-post .btn:hover:not(:disabled) {
+      --btn-bg: rgb(255 255 255 / 0.16);
+    }
+  }
+
+  /* ---------- Qutie ---------- */
+  .qutie {
+    display: block;
+    flex: none;
+    overflow: visible;
+  }
+  .qutie-body {
+    fill: none;
+    stroke: var(--on-post);
+    stroke-linecap: round;
+  }
+  .qutie-head {
+    fill: var(--lilac);
+  }
+  .qutie-eye {
+    fill: var(--spot-ink);
+  }
+  .qutie-glint {
+    fill: var(--spot-paper);
+  }
+  .qutie-lid {
+    fill: none;
+    stroke: var(--spot-ink);
+    stroke-linecap: round;
+  }
+
+  /* The name, with Qutie as its Q. */
+  .wordmark {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--r-control);
+    text-decoration: none;
+  }
+  .wordmark-drawn {
+    display: inline-flex;
+    align-items: flex-end;
+    font-family: var(--ui-display);
+    font-size: 1.375rem;
+    line-height: 2.5rem;
+    letter-spacing: -0.01em;
+  }
+  .wordmark-drawn .qutie {
+    width: 2.3rem;
+    height: 2.3rem;
+    margin: 0 -0.2rem 0.02rem 0;
+  }
+
+  /* ---------- The top of a page ---------- */
+  .hero {
+    padding: var(--s-4) var(--s-4) var(--s-6);
+  }
+  .hero-in {
+    max-width: 74rem;
+  }
+  .hero-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-5);
+  }
+  .hero-words {
+    display: grid;
+    gap: var(--s-2);
+    min-width: 0;
+  }
+  .hero-words > .method {
+    max-width: 58ch;
+  }
+  /* Room for the tail of a Q. */
+  .hero-words > .page-title {
+    margin-bottom: 0.35rem;
+  }
+  .hero-aside {
+    flex: none;
+  }
+  @media (width < 80rem) {
+    .hero-aside:has(> .cancel) {
+      display: none;
+    }
+  }
+  @media (width >= 40rem) {
+    .hero {
+      padding: var(--s-5) var(--s-6) var(--s-7);
+    }
+  }
+  @media (width >= 64rem) {
+    .hero {
+      padding: var(--s-6) 3.5rem 3.5rem;
+    }
+  }
+
+  /* ---------- Postmark struck across a page's top ---------- */
+  .cancel {
+    width: 26rem;
+    margin: -0.5rem -0.75rem 0 0;
+    overflow: visible;
+    transform: rotate(-7deg);
+    transition:
+      opacity 90ms linear,
+      transform 180ms var(--ease-ui);
+    transition-delay: 620ms;
+  }
+  @starting-style {
+    .cancel {
+      opacity: 0;
+      transform: rotate(-10deg) scale(1.3);
+    }
+  }
+  .cancel-line {
+    fill: none;
+    stroke: var(--on-post);
+    stroke-width: 3;
+  }
+  .cancel-text {
+    fill: var(--on-post);
+    font-family: var(--ui-sans);
+    font-size: 14.5px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
+  .cancel-day,
+  .cancel-year {
+    fill: var(--on-post);
+    font-family: var(--ui-display);
+    font-size: 21px;
+    text-anchor: middle;
+  }
+  .cancel-year {
+    font-size: 17px;
+  }
+
+  /* ---------- Stamps ---------- */
+  .stamp-sheet {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: var(--s-5);
+    /* On the sheet, because a stamp's own edge is cut out with a mask. */
+    filter: drop-shadow(0 1px 1px rgb(8 12 60 / 0.35)) drop-shadow(0 14px 22px rgb(8 12 60 / 0.35));
+  }
+  .stamp {
+    position: relative;
+    display: block;
+    container-type: inline-size;
+    border-radius: 2px;
+    text-decoration: none;
+    touch-action: manipulation;
+    transition: transform 200ms var(--ease-ui);
+  }
+  .on-post .stamp {
+    color: var(--spot-ink);
+  }
+  .stamp:focus-visible {
+    z-index: 2;
+    outline-offset: 3px;
+  }
+  /* White paper with a row of holes on every side. A stamp has half of each hole, and
+     its neighbour the other half. */
+  .stamp-paper {
+    --hole: 5px;
+    --pitch: 17px;
+    display: block;
+    height: 100%;
+    padding: 12px;
+    background: var(--spot-paper);
+    mask:
+      linear-gradient(#000 0 0) center / calc(100% - 2 * var(--hole)) calc(100% - 2 * var(--hole)) no-repeat,
+      radial-gradient(circle var(--hole), #0000 94%, #000) calc(var(--pitch) / -2) calc(var(--pitch) / -2) /
+        var(--pitch) var(--pitch) round;
+  }
+  /* Where stamps lie in two rows, the holes are counted and not measured, so that those
+     of a stamp two wide meet those of the two below it. The position is half a hole's
+     pitch to the left: a percentage there is of what the pattern leaves free. */
+  @media (width < 40rem) {
+    .stamp-paper {
+      --across: 10%;
+      --shift: -5.5556%;
+      mask-size:
+        calc(100% - 2 * var(--hole)) calc(100% - 2 * var(--hole)),
+        var(--across) var(--pitch);
+      mask-position:
+        center,
+        var(--shift) calc(var(--pitch) / -2);
+      mask-repeat: no-repeat, repeat round;
+    }
+    .stamp[data-wide] .stamp-paper {
+      --across: 5%;
+      --shift: -2.6316%;
+    }
+  }
+  .stamp-print {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--spot);
+    overflow: hidden;
+  }
+  .stamp-art {
+    display: block;
+  }
+  .art {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .art-ink {
+    fill: var(--spot-ink);
+  }
+  .art-paper {
+    fill: var(--spot-paper);
+  }
+  .art-line {
+    fill: none;
+    stroke: var(--spot-ink);
+  }
+  .art-line-paper {
+    stroke: var(--spot-paper);
+  }
+  .stamp-words {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 0 6cqi 6cqi;
+  }
+  .stamp-value {
+    margin-top: 2cqi;
+    font-family: var(--ui-display);
+    font-size: 30cqi;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  /* 1,204 and up. */
+  .stamp-value[data-long] {
+    font-size: 23cqi;
+    line-height: 1.55;
+  }
+  .stamp-caption {
+    font-size: clamp(0.875rem, 6.3cqi, 1.125rem);
+    font-weight: 650;
+    line-height: 1.24;
+    text-wrap: pretty;
+  }
+  [data-spot="tomato"] {
+    --spot: var(--tomato);
+  }
+  [data-spot="green"] {
+    --spot: var(--green);
+  }
+  [data-spot="gold"] {
+    --spot: var(--gold);
+  }
+  [data-spot="pink"] {
+    --spot: var(--pink);
+  }
+  [data-spot="lilac"] {
+    --spot: var(--lilac);
+  }
+  /* Not counted yet: paper with no print on it, at the size it will have. */
+  .stamp[data-blank] .stamp-print {
+    min-height: 150cqi;
+    background: none;
+  }
+  .stamp[data-blank] .stamp-words {
+    justify-content: flex-end;
+    padding-inline: 2cqi;
+  }
+  /* The print comes off the top of the stamp once, when its count is known. */
+  .stamp:not([data-blank]) .stamp-print {
+    clip-path: inset(0);
+    transition: clip-path var(--t-print) var(--ease-in-out);
+  }
+  @starting-style {
+    .stamp:not([data-blank]) .stamp-print {
+      clip-path: inset(0 0 100%);
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .stamp:hover {
+      z-index: 1;
+      transform: translateY(-8px) rotate(-1.2deg);
+    }
+  }
+  .stamp:active {
+    transform: translateY(-2px) scale(0.985);
+  }
+  @media (width >= 40rem) {
+    .stamp-sheet {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  /* Two stamps wide: the picture and the words side by side. */
+  .stamp[data-wide] {
+    grid-column: span 2;
+  }
+  .stamp[data-wide] .stamp-print {
+    flex-direction: row;
+    align-items: stretch;
+    min-height: 0;
+  }
+  .stamp[data-wide] .stamp-art {
+    flex: 0 0 52%;
+    align-self: center;
+  }
+  .stamp[data-wide] .stamp-words {
+    justify-content: flex-end;
+    padding: 3cqi 3cqi 3cqi 2cqi;
+  }
+  .stamp[data-wide] .stamp-value {
+    margin: 0;
+    font-size: 21cqi;
+  }
+  .stamp[data-wide] .stamp-value[data-long] {
+    font-size: 13cqi;
+  }
+  .stamp[data-wide] .stamp-caption {
+    font-size: clamp(0.875rem, 3.3cqi, 1.25rem);
+  }
+  .stamp[data-wide][data-blank] .stamp-print {
+    min-height: 44cqi;
+  }
+
+  /* ---------- What lies on the field: the page's paper ---------- */
+  .page-body {
+    position: relative;
+    padding: var(--s-5) var(--s-4) var(--s-8);
+    background: var(--paper);
+  }
+  /* Torn off along its perforation. */
+  .page-body::before {
+    content: "";
+    position: absolute;
+    inset: -7px 0 auto;
+    height: 8px;
+    background: radial-gradient(circle at 50% 0, #0000 4.5px, var(--paper) 5px) center / 17px 100% repeat-x;
+  }
+  @media (width >= 40rem) {
+    .page-body {
+      padding: var(--s-6) var(--s-6) var(--s-8);
+    }
+  }
+  @media (width >= 64rem) {
+    .page-body {
+      padding: 3.5rem 3.5rem var(--s-9);
+    }
+  }
+
+  /* ---------- A section: its title in its ink, and what was found ---------- */
+  .cover {
+    max-width: 74rem;
+    scroll-margin-top: var(--s-5);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+  }
+  .cover + .cover {
+    margin-top: var(--s-6);
+  }
+  .cover-side {
+    --focus: var(--spot-ink);
+    border-radius: var(--r-paper) var(--r-paper) 0 0;
+    background: var(--spot);
+    color: var(--spot-ink);
+  }
+  .cover-side-in {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-5);
+    padding: var(--s-4);
+  }
+  .cover-words {
+    display: grid;
+    gap: var(--s-2);
+    min-width: 0;
+  }
+  .cover-side .method {
+    color: inherit;
+  }
+  .cover-side a {
+    color: inherit;
+  }
+  .cover-picture {
+    flex: 0 0 11rem;
+    margin: 0;
+  }
+  .cover-picture figcaption {
+    margin-top: var(--s-3);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .cover-body {
+    min-width: 0;
+    padding: var(--s-4) var(--s-4) var(--s-5);
+  }
+  @media (width < 40rem) {
+    .cover-picture {
+      display: none;
+    }
+  }
+  @media (width >= 40rem) {
+    .cover-side-in {
+      padding: var(--s-5);
+    }
+    .cover-body {
+      padding: var(--s-4) var(--s-5) var(--s-5);
+    }
+  }
+  @media (width >= 80rem) {
+    .cover {
+      display: grid;
+      grid-template-columns: 19rem minmax(0, 1fr);
+    }
+    .cover + .cover {
+      margin-top: 3.5rem;
+    }
+    .cover-side {
+      border-radius: var(--r-paper) 0 0 var(--r-paper);
+    }
+    /* Stays beside a long list. */
+    .cover-side-in {
+      position: sticky;
+      top: 0;
+      display: grid;
+      gap: var(--s-5);
+      padding: var(--s-5);
+    }
+    .cover-body {
+      padding: var(--s-4) var(--s-6) var(--s-6);
+    }
+  }
+
+  /* A count in a row, as large as it is worth. */
+  .figure {
+    display: grid;
+    font-variant-numeric: tabular-nums;
+  }
+  .figure-value {
+    font-family: var(--ui-display);
+    font-size: 1.75rem;
+    line-height: 2.25rem;
+    letter-spacing: -0.01em;
+  }
+  .figure-unit {
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+    font-weight: 600;
+  }
+
+  /* ---------- Reduced motion ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    .stamp:hover,
+    .stamp:active {
+      transform: none;
+    }
+    .cancel,
+    .stamp:not([data-blank]) .stamp-print {
+      transition: none;
+    }
+  }
+
+  /* ---------- Forced colours: edges in place of the inks ---------- */
+  @media (forced-colors: active) {
+    .stamp-print,
+    .cover {
+      border: 1px solid CanvasText;
+    }
+    .page-body::before {
+      display: none;
+    }
+    .art-ink,
+    .qutie-eye {
+      fill: CanvasText;
+    }
+    .art-paper,
+    .qutie-head {
+      fill: Canvas;
+    }
+    .art-line,
+    .cancel-line,
+    .qutie-body,
+    .qutie-lid {
+      stroke: CanvasText;
+    }
+  }
+}

@@ -7,7 +7,9 @@
 
 import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
+import { Guarded, Key, Piles, Rays, Rings, Seeds, Years } from "@/components/art";
 import { Button, IconButton } from "@/components/Button";
+import { Cancel } from "@/components/Cancel";
 import { ApprovalRequest, ConfirmDialog } from "@/components/ConfirmDialog";
 import { Envelope, RawHeaders, type EmailView } from "@/components/Envelope";
 import { TextArea, TextField } from "@/components/Field";
@@ -16,9 +18,13 @@ import { Notice } from "@/components/Notice";
 import { Address, OutsideText, Reasons } from "@/components/OutsideText";
 import { Postmark } from "@/components/Postmark";
 import { Progress } from "@/components/Progress";
+import { Qutie, type Face } from "@/components/Qutie";
 import { Finding, Findings, Sheet, ShownAsText } from "@/components/Sheet";
+import { Stamp, StampSheet } from "@/components/Stamp";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "@/components/Table";
 import { Toaster, toast } from "@/components/Toast";
+import { Wordmark } from "@/components/Wordmark";
+import { FACE_WORDS } from "@/lib/face";
 import { useSourceParam } from "@/lib/useSheetParam";
 
 type Source = { title: string; findings: ReactNode; email: EmailView; after?: ReactNode };
@@ -235,11 +241,20 @@ const TOKENS = [
   ["tint-line", "The band's crosshatch. Never text."],
   ["red", "Needs you, and destructive actions"],
   ["red-wash", "Behind revealed hidden text and confusable characters"],
-  ["violet", "Links, postmarks and the focus ring"],
-  ["violet-wash", "Behind values marked in their source"],
-  ["on-ink", "Text on ink"],
-  ["on-red", "Text on red"]
+  ["blue", "Links, postmarks, the focus ring and the primary button"],
+  ["blue-wash", "Behind values marked in their source"],
+  ["on-red", "Text on red"],
+  ["on-blue", "Text on blue"],
+  ["post", "The field: the rail and the top of every page"],
+  ["tomato", "Stamps and sections: people waiting"],
+  ["green", "Stamps and sections: who has your data, memory"],
+  ["gold", "Stamps and sections: newsletters, the agent's tools"],
+  ["pink", "Stamps and sections: risky senders"],
+  ["lilac", "Stamps and sections: connections; Qutie's face"],
+  ["spot-ink", "Text and drawing on all five"]
 ] as const;
+
+const FACES: Face[] = ["ready", "working", "stopped", "asleep"];
 
 export default function DesignPage() {
   return (
@@ -308,9 +323,9 @@ function Gallery() {
   }
 
   return (
-    <main id="main" className="mx-auto max-w-[62rem] px-4 pt-12 pb-24 sm:px-8 lg:px-16">
+    <main id="main" className="mx-auto min-h-dvh max-w-[70rem] bg-letter px-4 pt-12 pb-24 sm:px-8 lg:px-16">
       <h1 className="page-title">Design system</h1>
-      <p className="method mt-2">
+      <p className="method mt-4">
         The components in <span className="mono">docs/design/ui.md</span>, with made-up sample data. Only{" "}
         <span className="mono">next dev</span> builds this page; the package leaves it out.
       </p>
@@ -326,11 +341,6 @@ function Gallery() {
         <div className="grid gap-6">
           <p className="page-title">Audit</p>
           <p className="section-title">People waiting on you</p>
-          <p className="lead">
-            <a href="#rows">7 people are waiting on you</a>, the longest for 12 days.{" "}
-            <a href="#table">84 services have your address</a>, and 3 of them had a public breach after you
-            signed up.
-          </p>
           <p className="method">
             These are people, not companies or mailing lists, whose last email to you has no reply in your Sent
             folder after 3 days.
@@ -374,6 +384,58 @@ function Gallery() {
             ))}
           </TableBody>
         </Table>
+      </Section>
+
+      <Section id="stamps" title="Stamps">
+        <p className="method">
+          A count, with a picture drawn from what was counted. A blank one is still being counted, or couldn&apos;t be.
+        </p>
+        <div className="hero on-post mt-6">
+          <Cancel date="2026-11-26T09:14:00" above="Read on this computer" below="with no model" />
+          <StampSheet label="Four findings">
+            <Stamp spot="tomato" href="#rows" value={7} caption="people are waiting on you, the longest for 12 days">
+              <Rays days={[12, 11, 8, 6, 5, 4, 3]} />
+            </Stamp>
+            <Stamp spot="green" href="#table" value={1204} caption="organisations have your address, 3 had a known breach">
+              <Seeds items={Array.from({ length: 1204 }, (_, i) => ({ messages: (i * 37) % 53, breached: i % 401 === 7 }))} />
+            </Stamp>
+            <Stamp spot="gold" href="#rows" value={41} caption="newsletters you never open">
+              <Piles sizes={Array.from({ length: 41 }, (_, i) => 180 - i * 4)} />
+            </Stamp>
+            <Stamp spot="pink" href="#rows" value={null} caption="Checking who really sent it" />
+          </StampSheet>
+          <StampSheet label="More pictures">
+            <Stamp wide spot="lilac" href="#rows" value={23} caption="connections from Quietpost to other computers, and 2 were refused">
+              <Guarded made={23} refused={2} />
+            </Stamp>
+            <Stamp spot="gold" href="#rows" value={5} caption="tools the agent can use, and no others">
+              <Key teeth={5} />
+            </Stamp>
+            <Stamp spot="green" href="#rows" value={14} caption="conversations kept, on this computer">
+              <Years count={14} />
+            </Stamp>
+            <Stamp spot="pink" href="#rows" value={1} caption="sender looks risky">
+              <Rings count={1} />
+            </Stamp>
+          </StampSheet>
+        </div>
+      </Section>
+
+      <Section id="qutie" title="Qutie">
+        <p className="method">
+          The face shows what the agent is doing. Events from the code set it, and what a model or an email says never does.
+        </p>
+        <div className="on-post mt-6 flex flex-wrap items-end gap-8 p-6">
+          {FACES.map((face) => (
+            <div key={face} className="qutie-stage">
+              <Qutie face={face} />
+              <p className="qutie-says">{FACE_WORDS[face]}</p>
+              <span className="wordmark">
+                <Wordmark face={face} />
+              </span>
+            </div>
+          ))}
+        </div>
       </Section>
 
       <Section id="buttons" title="Buttons">

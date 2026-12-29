@@ -18,29 +18,16 @@
 
   /* ---------- Type roles ---------- */
   .page-title {
-    font-size: 1.75rem;
-    line-height: 2.25rem;
-    font-weight: 650;
+    font-family: var(--ui-display);
+    font-size: 3.25rem;
+    line-height: 4.5rem;
     letter-spacing: -0.012em;
   }
   .section-title {
-    font-size: var(--fs-lead);
-    line-height: var(--lh-lead);
-    font-weight: 650;
+    font-family: var(--ui-display);
+    font-size: 1.5rem;
+    line-height: 2.25rem;
     letter-spacing: -0.006em;
-  }
-  /* The opening paragraph: counts in Quietpost's voice, each linked to its section. */
-  .lead {
-    max-width: 36em;
-    font-size: var(--fs-letter);
-    line-height: var(--lh-letter);
-  }
-  .lead a {
-    color: var(--ink);
-    font-weight: 550;
-    text-decoration-color: var(--violet);
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 0.24em;
   }
   /* How a result was found, under a section's heading. */
   .method {
@@ -60,10 +47,6 @@
       font-size: var(--fs-section);
       line-height: var(--lh-section);
     }
-    .lead {
-      font-size: var(--fs-lead);
-      line-height: var(--lh-lead);
-    }
   }
 
   /* ---------- Buttons ---------- */
@@ -77,7 +60,7 @@
     gap: var(--s-2);
     min-height: 2.5rem;
     padding: 0 var(--s-4);
-    border: 1px solid var(--btn-border);
+    border: 1.5px solid var(--btn-border);
     border-radius: var(--r-control);
     background: var(--btn-bg);
     color: var(--btn-fg);
@@ -103,9 +86,9 @@
   }
   /* One per view at most. */
   .btn-primary {
-    --btn-bg: var(--ink);
-    --btn-fg: var(--on-ink);
-    --btn-border: var(--ink);
+    --btn-bg: var(--blue);
+    --btn-fg: var(--on-blue);
+    --btn-border: var(--blue);
   }
   /* Always behind a confirmation. */
   .btn-destructive {
@@ -118,7 +101,7 @@
     --btn-border: transparent;
     padding: 0 var(--s-2);
     margin-inline-start: calc(-1 * var(--s-2));
-    color: var(--violet);
+    color: var(--blue);
     text-decoration: underline;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.2em;
@@ -138,7 +121,7 @@
       --btn-bg: var(--hover);
     }
     .btn-primary:hover:not(:disabled) {
-      --btn-bg: color-mix(in oklab, var(--ink) 86%, var(--paper));
+      --btn-bg: color-mix(in oklab, var(--blue) 86%, var(--ink));
     }
     .btn-destructive:hover:not(:disabled) {
       --btn-bg: color-mix(in oklab, var(--red) 88%, var(--ink));
@@ -191,7 +174,7 @@
     box-shadow: none;
   }
   .input:focus-visible {
-    outline: 2px solid var(--violet);
+    outline: 3px solid var(--focus, var(--blue));
     outline-offset: 2px;
   }
   .input[aria-invalid="true"] {
@@ -226,12 +209,12 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: 1.75rem;
-    padding: 0 0.7rem 0 0.5rem;
-    border: 1.5px solid var(--violet);
+    gap: 7px;
+    min-height: 2rem;
+    padding: 0 0.8rem 0 0.55rem;
+    border: 2px solid var(--blue);
     border-radius: var(--r-mark);
-    color: var(--violet);
+    color: var(--blue);
     text-decoration: none;
     white-space: nowrap;
     font-size: var(--fs-small);
@@ -243,11 +226,13 @@
       background-color var(--t-hover) ease,
       transform var(--t-press) var(--ease-ui);
   }
-  .postmark .icon {
-    width: 16px;
-    height: 16px;
+  .postmark-waves {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
   }
-  /* A 44 px tall hit area around the 28 px chip. */
+  /* A 44 px tall hit area around the 32 px chip. */
   .postmark::after {
     content: "";
     position: absolute;
@@ -258,7 +243,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .postmark:hover {
-      background-color: var(--violet-wash);
+      background-color: var(--blue-wash);
     }
   }
   .postmarks {
@@ -272,7 +257,9 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--rule);
+  }
+  .rows > .row:last-child {
+    border-bottom: 0;
   }
   .row {
     display: grid;
@@ -293,7 +280,7 @@
   }
   @media (width >= 40rem) {
     .row {
-      grid-template-columns: minmax(0, 1fr) 6.5rem 6.5rem;
+      grid-template-columns: minmax(0, 1fr) 7.5rem 7rem;
       align-items: start;
     }
     .row > .from,
@@ -311,13 +298,13 @@
       justify-items: end;
     }
     .rows-waiting .row {
-      grid-template-columns: minmax(0, 1fr) 9rem 6.5rem;
+      grid-template-columns: minmax(0, 1fr) 6.5rem 7rem;
     }
     .rows-waiting .row-end {
       gap: var(--s-2);
     }
     .rows-risky .row {
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 6.5rem;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 7rem;
     }
   }
   @media (width < 40rem) {
@@ -578,20 +565,22 @@
   }
   .progress-track {
     position: relative;
-    height: 0.375rem;
+    height: 1rem;
     overflow: hidden;
-    border-radius: var(--r-mark);
+    border-radius: var(--r-paper);
     background: var(--rule);
   }
   .progress-fill {
     position: absolute;
     inset: 0;
-    background: var(--ink);
+    background: var(--blue);
     transform: scaleX(var(--progress, 0));
     transform-origin: 0 50%;
     transition: transform 200ms linear;
   }
   .progress-label {
+    font-size: 1.125rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
 
@@ -697,9 +686,9 @@
   .grounded {
     padding: 0 2px;
     border-radius: 2px 2px 0 0;
-    background: var(--violet-wash);
+    background: var(--blue-wash);
     color: inherit;
-    box-shadow: inset 0 -2px 0 var(--violet);
+    box-shadow: inset 0 -2px 0 var(--blue);
   }
   /* Marks Quietpost adds have a dashed outline: a link's real domain, a removed
      image, hidden text. */
@@ -851,6 +840,7 @@
     box-shadow: var(--float-shadow);
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-color: var(--edge) var(--paper);
     /* A focused control never ends up under the sticky top bar. */
     scroll-padding-top: 4.5rem;
     transform: translateY(100%);
@@ -917,20 +907,29 @@
     gap: var(--s-4);
     min-height: 3.5rem;
     padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
-    border-bottom: 1px solid var(--rule);
-    background: var(--paper);
   }
   .sheet-label {
     font-weight: 650;
   }
+  /* The flap of the envelope the sheet came out of, folded down. */
+  .sheet-flap {
+    height: 4.5rem;
+    background: var(--post) var(--post-print);
+    clip-path: polygon(0 0, 100% 0, 53% 92%, 50% 100%, 47% 92%);
+  }
   .sheet-body {
-    padding: var(--s-5) var(--s-4) var(--s-7);
+    padding: var(--s-4) var(--s-4) var(--s-7);
   }
   .sheet-title {
-    font-size: var(--fs-section);
-    line-height: var(--lh-section);
-    font-weight: 650;
+    font-family: var(--ui-display);
+    font-size: 1.5rem;
+    line-height: 2.25rem;
     letter-spacing: -0.006em;
+  }
+  /* An address stays in the typeface that shows its letters apart. */
+  .sheet-title .mono {
+    font-size: 0.8em;
+    font-weight: 700;
   }
   .sheet-title:focus {
     outline: none;
@@ -944,7 +943,11 @@
       padding-inline-start: var(--s-6);
     }
     .sheet-body {
-      padding: var(--s-6) var(--s-6) var(--s-8);
+      padding: var(--s-4) var(--s-6) var(--s-8);
+    }
+    .sheet-title {
+      font-size: var(--fs-section);
+      line-height: var(--lh-section);
     }
   }
   .findings {
@@ -965,7 +968,7 @@
     color: var(--red);
   }
   .finding[data-ok] > .icon {
-    color: var(--violet);
+    color: var(--blue);
   }
   .finding strong {
     display: block;
@@ -1000,7 +1003,7 @@
     align-items: center;
     width: fit-content;
     min-height: 2.75rem;
-    color: var(--violet);
+    color: var(--blue);
     cursor: pointer;
   }
 
@@ -1037,9 +1040,13 @@
     padding: var(--s-5) var(--s-5) var(--s-2);
   }
   .modal-title {
-    font-size: var(--fs-lead);
-    line-height: var(--lh-lead);
-    font-weight: 650;
+    font-family: var(--ui-display);
+    font-size: var(--fs-sub);
+    line-height: var(--lh-sub);
+  }
+  .modal-title .mono {
+    font-size: 0.85em;
+    font-weight: 700;
   }
   .modal-body > * + *,
   .modal-text > * + * {
@@ -1143,6 +1150,7 @@
   .shell {
     position: relative;
     min-height: 100dvh;
+    background: var(--post) var(--post-print);
   }
   /* Off screen until it has focus. It never animates: it answers a key. */
   .skip-link {
@@ -1152,22 +1160,14 @@
     z-index: 30;
     padding: var(--s-2) var(--s-4);
     border-radius: var(--r-control);
-    background: var(--ink);
-    color: var(--on-ink);
+    background: var(--letter);
+    color: var(--ink);
     font-weight: 600;
     text-decoration: none;
     transform: translateY(-200%);
   }
   .skip-link:focus {
     transform: none;
-  }
-  .wordmark {
-    color: var(--ink);
-    font-size: 1.125rem;
-    line-height: 1.75rem;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-    text-decoration: none;
   }
   .topbar {
     position: sticky;
@@ -1177,9 +1177,7 @@
     align-items: center;
     justify-content: space-between;
     height: var(--topbar-h);
-    padding: 0 var(--s-2) 0 var(--s-4);
-    border-bottom: 1px solid var(--rule);
-    background: var(--paper);
+    padding: 0 var(--s-2) 0 var(--s-3);
   }
   .rail {
     display: none;
@@ -1191,32 +1189,54 @@
     padding: 0;
     list-style: none;
   }
-  /* The current page: heavier, on a raised surface, and aria-current. Not colour alone. */
+  /* The current page: heavier, on a white label, and aria-current. Not colour alone. */
   .nav-link {
     display: flex;
     align-items: center;
     gap: var(--s-3);
-    min-height: 2.5rem;
+    min-height: 3rem;
     padding: 0 var(--s-3);
-    border: 1px solid transparent;
     border-radius: var(--r-control);
-    color: var(--ink-2);
-    font-weight: 500;
+    font-size: 1.0625rem;
+    font-weight: 600;
     text-decoration: none;
-    transition:
-      background-color var(--t-hover) ease,
-      color var(--t-hover) ease;
+    transition: background-color var(--t-hover) ease;
   }
-  .nav-link[aria-current="page"] {
-    border-color: var(--rule);
-    background: var(--letter);
+  .nav-link .icon {
+    width: 22px;
+    height: 22px;
+  }
+  .nav-link .qutie {
+    width: 26px;
+    height: 26px;
+    margin: 0 -2px;
+  }
+  .on-post .nav-link[aria-current="page"] {
+    background: var(--spot-paper);
+    color: var(--spot-ink);
+    font-weight: 700;
+  }
+  /* On white, Qutie is drawn in ink around a white face. */
+  .on-post .nav-link[aria-current="page"] .qutie-body,
+  .sheet .nav-link .qutie-body {
+    stroke: var(--spot-ink);
+  }
+  .sheet .nav-link {
     color: var(--ink);
-    font-weight: 650;
+  }
+  .sheet .nav-link[aria-current="page"] {
+    background: var(--post);
+    color: var(--on-post);
+  }
+  .sheet .nav-link[aria-current="page"] .qutie-body {
+    stroke: var(--on-post);
   }
   @media (hover: hover) and (pointer: fine) {
-    .nav-link:hover:not([aria-current="page"]) {
+    .on-post .nav-link:hover:not([aria-current="page"]) {
+      background: rgb(255 255 255 / 0.14);
+    }
+    .sheet .nav-link:hover:not([aria-current="page"]) {
       background: var(--hover);
-      color: var(--ink);
     }
   }
   @media (pointer: coarse) {
@@ -1251,6 +1271,12 @@
     display: grid;
     gap: var(--s-4);
   }
+  .on-post .model-line {
+    color: var(--on-post-2);
+  }
+  .on-post :is(.model-line-value, .model-line-value .icon) {
+    color: var(--on-post);
+  }
   .model-line {
     display: grid;
     gap: var(--s-1);
@@ -1282,6 +1308,9 @@
     margin-top: 1px;
     color: var(--red);
   }
+  .menu-nav {
+    margin-top: var(--s-4);
+  }
   .menu-nav .nav-list + .nav-list {
     margin-top: var(--s-4);
     padding-top: var(--s-4);
@@ -1297,9 +1326,7 @@
     bottom: 0;
     left: 0;
     z-index: 20;
-    padding-bottom: env(safe-area-inset-bottom);
-    border-top: 1px solid var(--rule);
-    background: var(--paper);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
   }
   .bottombar ul {
     display: grid;
@@ -1311,19 +1338,20 @@
   }
   .tab {
     display: grid;
+    align-content: center;
     justify-items: center;
     gap: 2px;
-    min-height: var(--bottombar-h);
-    padding: var(--s-2) var(--s-1) var(--s-1);
-    color: var(--ink-2);
+    min-height: calc(var(--bottombar-h) - 12px);
+    border-radius: var(--r-control);
     font-size: var(--fs-small);
+    font-weight: 600;
     line-height: var(--lh-small);
     text-decoration: none;
   }
-  .tab[aria-current="page"] {
-    color: var(--ink);
-    font-weight: 650;
-    box-shadow: inset 0 2px 0 var(--ink);
+  .on-post .tab[aria-current="page"] {
+    background: var(--spot-paper);
+    color: var(--spot-ink);
+    font-weight: 700;
   }
   .shell:has(> .bottombar) {
     --toast-offset: var(--bottombar-h);
@@ -1349,12 +1377,13 @@
       flex-direction: column;
       gap: var(--s-6);
       height: 100dvh;
-      padding: var(--s-5) var(--s-3) var(--s-5);
-      border-right: 1px solid var(--rule);
+      padding: var(--s-6) var(--s-4) var(--s-5);
       overflow-y: auto;
+      scrollbar-color: var(--on-post-2) var(--post);
     }
     .rail > .wordmark {
-      padding: 0 var(--s-3);
+      width: fit-content;
+      padding: 0 var(--s-1);
     }
     .rail-foot {
       display: grid;
@@ -1365,73 +1394,58 @@
 
   /* ---------- Pages ---------- */
   .page {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
-    padding: var(--s-6) var(--s-4) var(--s-8);
+  }
+  .page > .page-body {
+    flex: 1;
   }
   /* Focus lands on these only by script: the skip link and a page change. */
   .page:focus,
   .page :is(h1, h2):focus {
     outline: none;
   }
-  .page-head {
-    display: grid;
-    gap: var(--s-3);
-    max-width: 44rem;
+  .page-body > .notice,
+  .cover-body > .notice {
+    margin-top: var(--s-3);
   }
-  .page-section {
-    max-width: 52rem;
-    margin-top: var(--s-7);
-  }
-  .page-section > .method {
-    margin-top: var(--s-2);
-  }
-  .page-section > .notice,
-  .page-section > .data-table {
+  .cover-body > .notice + .data-table {
     margin-top: var(--s-5);
   }
-  @media (width >= 40rem) {
-    .page {
-      padding: var(--s-7) var(--s-6) var(--s-8);
-    }
-    .page-section {
-      margin-top: var(--s-8);
-    }
+  /* A page with one thing to do or to wait for. */
+  .panel {
+    max-width: 48rem;
+    padding: var(--s-5);
+    border-radius: var(--r-paper);
+    background: var(--letter);
   }
-  @media (width >= 64rem) {
-    .page {
-      padding: var(--s-8) var(--s-7) var(--s-8);
+  @media (width >= 40rem) {
+    .panel {
+      padding: var(--s-6);
     }
   }
   /* ---------- Audit ---------- */
-  .audit-page > .lead {
-    /* Its last lines arrive with the last parts, so their room is there from the start. */
-    min-height: calc(3 * var(--lh-lead));
-    margin-top: var(--s-6);
-  }
-  .audit-page > .notice {
-    margin-top: var(--s-6);
-  }
-  .page-section > .rows,
   .subsection > .rows {
-    margin-top: var(--s-5);
+    margin-top: var(--s-2);
   }
-  .page-section .show-all {
+  .cover-body .show-all {
     margin-top: var(--s-3);
   }
   .subsection {
-    margin-top: var(--s-6);
+    margin-top: var(--s-7);
   }
   .subsection > .data-table {
     margin-top: var(--s-4);
   }
   .sub-title {
-    font-size: 1.125rem;
-    line-height: 1.75rem;
-    font-weight: 650;
+    font-family: var(--ui-display);
+    font-size: var(--fs-sub);
+    line-height: var(--lh-sub);
   }
   .nothing {
     max-width: 68ch;
-    margin-top: var(--s-4);
+    margin-top: var(--s-2);
   }
   /* Set as a string to check, not as a name: the domain is what was matched. */
   .organisation {
@@ -1467,10 +1481,10 @@
   }
   @media (width >= 40rem) {
     .breach-table :is(th, td):first-child {
-      width: 30%;
+      width: 32%;
     }
     .breach-table :is(th, td):nth-child(2) {
-      width: 21%;
+      width: 19%;
     }
     .organisation-table :is(th, td):first-child {
       width: 40%;
@@ -1480,7 +1494,6 @@
   .start {
     display: grid;
     gap: var(--s-4);
-    max-width: 44rem;
   }
   .start > .subsection {
     display: grid;
@@ -1539,55 +1552,129 @@
 
   .not-found {
     display: grid;
+    align-content: center;
     gap: var(--s-3);
-    max-width: 44rem;
-    margin: 0 auto;
-    padding-top: var(--s-9);
+    min-height: 100dvh;
+    padding: var(--s-6);
+  }
+  .not-found > .page-title {
+    margin-bottom: var(--s-3);
   }
 
   /* ---------- Agent ---------- */
   /* The message box sits at the foot of the screen, even before anything is said. */
   .agent-page {
+    min-height: calc(100dvh - var(--topbar-h));
+  }
+  .agent-page > .page-body {
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - var(--topbar-h));
+    padding-top: var(--s-5);
     padding-bottom: 0;
+  }
+  .agent-page > .hero {
+    padding-bottom: var(--s-6);
+  }
+  .qutie-stage {
+    display: grid;
+    justify-items: center;
+    gap: var(--s-2);
+  }
+  .qutie-stage .qutie {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+  .qutie-says {
+    font-weight: 650;
+    text-align: center;
+  }
+  @media (width < 40rem) {
+    .qutie-stage .qutie {
+      width: 4.5rem;
+      height: 4.5rem;
+    }
+    .agent-page .hero-top {
+      flex-direction: column-reverse;
+      gap: 0;
+    }
+    .qutie-stage {
+      grid-auto-flow: column;
+      align-items: center;
+      gap: var(--s-3);
+    }
+  }
+  @media (width >= 64rem) {
+    .qutie-stage {
+      margin-inline-end: 3rem;
+    }
+    .qutie-stage .qutie {
+      width: 11.5rem;
+      height: 11.5rem;
+    }
+  }
+  /* Once you talk, the conversation gets the room. */
+  .agent-page[data-talking] .qutie-stage .qutie {
+    width: 5.5rem;
+    height: 5.5rem;
+  }
+  .agent-page[data-talking] .page-title {
+    font-size: 3.25rem;
+    line-height: 4.5rem;
+  }
+  .agent-page[data-talking] .hero {
+    padding-bottom: var(--s-5);
   }
   @media (width >= 64rem) {
     .agent-page {
       min-height: 100dvh;
     }
   }
-  .examples,
+  .examples {
+    max-width: 62rem;
+    margin-bottom: var(--s-4);
+  }
   .transcript {
-    max-width: 44rem;
-    margin-top: var(--s-7);
+    max-width: 62rem;
   }
   .example-list {
+    display: grid;
+    gap: var(--s-3);
     margin: var(--s-4) 0 0;
     padding: 0;
     list-style: none;
-    border-top: 1px solid var(--rule);
+  }
+  @media (width >= 40rem) {
+    .example-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-4);
+    }
   }
   .example-list > li {
-    border-bottom: 1px solid var(--rule);
+    display: grid;
   }
-  /* A row, not a card. Pressing darkens it; a 0.97 scale would shift a full-width row. */
+  /* A label to tear off: a hole at each end, and the message as it will be sent. */
   .example {
-    display: block;
-    width: 100%;
-    min-height: 2.75rem;
-    padding: var(--s-3) var(--s-2);
+    min-height: 5rem;
+    padding: var(--s-3) 1.75rem;
+    background:
+      radial-gradient(circle at 0 50%, var(--paper) 9px, #0000 9.5px),
+      radial-gradient(circle at 100% 50%, var(--paper) 9px, #0000 9.5px),
+      var(--spot);
+    color: var(--spot-ink);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.5rem;
     text-align: start;
-    transition: background-color var(--t-hover) ease;
+    overflow-wrap: anywhere;
+    transition: transform 160ms var(--ease-ui);
   }
   @media (hover: hover) and (pointer: fine) {
     .example:hover {
-      background: var(--hover);
+      transform: translateY(-3px);
     }
   }
   .example:active {
-    background: var(--hover);
+    transform: scale(0.985);
   }
   .transcript {
     margin-bottom: var(--s-6);
@@ -1597,8 +1684,26 @@
   .turn {
     display: grid;
     gap: var(--s-4);
-    padding: var(--s-5) 0 var(--s-6);
-    border-top: 1px solid var(--rule);
+  }
+  .turn + .turn {
+    margin-top: var(--s-7);
+  }
+  .said-you {
+    justify-self: end;
+    max-width: 42rem;
+    padding: var(--s-4) var(--s-5);
+    border-radius: var(--r-paper);
+    background: var(--post);
+    color: var(--on-post);
+  }
+  .said-you .said-by {
+    color: var(--on-post-2);
+  }
+  .said-model {
+    max-width: 52rem;
+    padding: var(--s-5);
+    border-radius: var(--r-paper);
+    background: var(--letter);
   }
   .said {
     display: grid;
@@ -1644,15 +1749,16 @@
     bottom: 0;
     z-index: 10;
     width: 100%;
-    max-width: 44rem;
+    max-width: 62rem;
     margin-top: auto;
     padding: var(--s-4) 0 calc(var(--s-4) + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--rule);
     background: var(--paper);
   }
-  .shell:has(> .bottombar) .composer {
-    bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
-    padding-bottom: var(--s-4);
+  @media (width < 64rem) {
+    .shell:has(> .bottombar) .composer {
+      bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
+      padding-bottom: var(--s-4);
+    }
   }
   .composer .field {
     max-width: none;
@@ -1660,6 +1766,8 @@
   .composer textarea.input {
     min-height: 4.5rem;
     max-height: 40vh;
+    border: 2px solid var(--blue);
+    font-size: 1.0625rem;
   }
   /* On a short screen a box that stays in view would cover most of the
      conversation, so it stays at the end of the page instead. */
@@ -1723,7 +1831,7 @@
     outline: none;
   }
   .choice input[type="radio"]:focus-visible {
-    outline: 2px solid var(--violet);
+    outline: 3px solid var(--focus, var(--blue));
     outline-offset: 2px;
   }
   @media (pointer: coarse) {
@@ -1821,9 +1929,9 @@
     color: var(--ink-2);
     font-weight: 600;
   }
-  /* Syntax colours stay within the palette: keywords in violet, comments in ink-2. */
+  /* Syntax colours stay within the palette: keywords in blue, comments in ink-2. */
   .answer :where(.hljs-keyword, .hljs-built_in, .hljs-type, .hljs-literal, .hljs-selector-tag) {
-    color: var(--violet);
+    color: var(--blue);
   }
   .answer :where(.hljs-comment, .hljs-meta) {
     color: var(--ink-2);
@@ -1942,7 +2050,7 @@
   /* ---------- Trust ---------- */
   .record-counts {
     max-width: 68ch;
-    margin-top: var(--s-4);
+    margin: var(--s-2) 0 var(--s-5);
   }
   .record-counts strong {
     font-weight: 650;
@@ -2002,7 +2110,7 @@
     white-space: nowrap;
   }
   .memory-search {
-    margin-top: var(--s-5);
+    margin-top: var(--s-2);
   }
   .memory-empty {
     margin-top: var(--s-4);
@@ -2039,7 +2147,9 @@
   /* ---------- Reduced motion: nothing moves; fades of 150 ms stay ---------- */
   @media (prefers-reduced-motion: reduce) {
     .btn:active:not(:disabled),
-    .postmark:active {
+    .postmark:active,
+    .example:hover,
+    .example:active {
       transform: none;
     }
     .sheet,

@@ -91,13 +91,14 @@ export function Sheet({
 
   return (
     <dialog ref={dialogRef} className="sheet" aria-labelledby={titleId} data-instant={instant || undefined}>
-      <div className="sheet-head">
+      <div className="sheet-head on-post">
         <span className="sheet-label">{label}</span>
         {/* Closes at once, as Escape does; the close event then tells the parent. */}
         <Button variant="quiet" icon={CloseIcon} onClick={() => dialogRef.current?.close()}>
           Close
         </Button>
       </div>
+      <div className="sheet-flap" aria-hidden="true" />
       <div className="sheet-body">
         <h2 id={titleId} ref={titleRef} tabIndex={-1} className="sheet-title">
           {title}

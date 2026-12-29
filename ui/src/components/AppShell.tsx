@@ -4,16 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useAgentSession } from "@/lib/agentSession";
 import { recheckConnections, useConnectionTotals } from "@/lib/connections";
+import { faceOf } from "@/lib/face";
 import { formatNumber, formatPercent, formatWhen } from "@/lib/format";
 import { modelFor, useModelStatus } from "@/lib/health";
 import { useMailbox } from "@/lib/mailbox";
 import { isCurrent, PAGES, type NavPage } from "@/lib/pages";
+import { groupTurns } from "@/lib/turns";
 
 import { IconButton } from "./Button";
 import { MenuIcon, WarningIcon } from "./icons";
+import { Qutie, type Face } from "./Qutie";
 import { Sheet } from "./Sheet";
 import { Toaster } from "./Toast";
+import { Wordmark } from "./Wordmark";
 
 const MAIN = PAGES.filter((page) => page.group === "main");
 const FOOT = PAGES.filter((page) => page.group === "foot");
@@ -26,6 +31,7 @@ const FOOT = PAGES.filter((page) => page.group === "foot");
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const face = useFace();
 
   // After a page change, focus moves to the new page's heading, so a screen
   // reader starts there and the next Tab continues from it. Not on first load.
@@ -46,9 +52,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
 
-      <header className="topbar">
+      <header className="topbar on-post">
         <Link href="/" className="wordmark">
-          Quietpost
+          <Wordmark face={face} />
         </Link>
         <IconButton
           icon={MenuIcon}
@@ -59,13 +65,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
       </header>
 
-      <nav className="rail" aria-label="Pages">
+      <nav className="rail on-post" aria-label="Pages">
         <Link href="/" className="wordmark">
-          Quietpost
+          <Wordmark face={face} />
         </Link>
-        <NavList pages={MAIN} pathname={pathname} />
+        <NavList pages={MAIN} pathname={pathname} face={face} />
         <div className="rail-foot">
-          <NavList pages={FOOT} pathname={pathname} />
+          <NavList pages={FOOT} pathname={pathname} face={face} />
           <Status />
         </div>
       </nav>
@@ -73,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {children}
 
       {MAIN.length >= 2 ? (
-        <nav className="bottombar" aria-label="Inbox pages">
+        <nav className="bottombar on-post" aria-label="Inbox pages">
           <ul>
             {MAIN.map((page) => (
               <li key={page.href}>
@@ -93,8 +99,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <Sheet open={menuOpen} label="Menu" title="Quietpost" onClose={() => setMenuOpen(false)}>
         <nav className="menu-nav" aria-label="Pages">
-          <NavList pages={MAIN} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
-          <NavList pages={FOOT} pathname={pathname} onNavigate={() => setMenuOpen(false)} />
+          <NavList pages={MAIN} pathname={pathname} face={face} onNavigate={() => setMenuOpen(false)} />
+          <NavList pages={FOOT} pathname={pathname} face={face} onNavigate={() => setMenuOpen(false)} />
         </nav>
         <Status onNavigate={() => setMenuOpen(false)} />
       </Sheet>
@@ -103,13 +109,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** What Qutie's face shows, on every page: a message can still be answered behind this one. */
+function useFace(): Face {
+  const models = useModelStatus();
+  const { events, isStreaming } = useAgentSession();
+  return faceOf(models, groupTurns(events).at(-1), isStreaming);
+}
+
 function NavList({
   pages,
   pathname,
+  face,
   onNavigate
 }: {
   pages: NavPage[];
   pathname: string;
+  face: Face;
   onNavigate?: () => void;
 }) {
   if (pages.length === 0) {
@@ -125,7 +140,7 @@ function NavList({
             aria-current={isCurrent(page, pathname) ? "page" : undefined}
             onClick={onNavigate}
           >
-            <page.icon />
+            {page.qutie ? <Qutie face={face} small /> : <page.icon />}
             <span>{page.label}</span>
           </Link>
         </li>

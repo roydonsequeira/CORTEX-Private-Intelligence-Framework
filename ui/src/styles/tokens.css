@@ -7,48 +7,50 @@
 :root {
   color-scheme: light;
 
-  --paper: #F6F7F4;
+  --paper: #ECEFFC;
   --letter: #FFFFFF;
-  --ink: #1C2220;
-  --ink-2: #4E5954;
-  --rule: #C8D0CB;
-  --edge: #7A857F;
-  --tint: #DDE3EA;
-  --tint-line: #8E9DB2;
-  --red: #B3261E;
-  --red-wash: #FAE8E6;
-  --violet: #4F468F;
-  --violet-wash: #EEECF8;
-  --on-ink: #F6F7F4;
+  --ink: #10143A;
+  --ink-2: #4A5080;
+  --rule: #C6CCEC;
+  --edge: #6A73A6;
+  --tint: #DDE3FF;
+  --tint-line: #6B7DF0;
+  --red: #C2220C;
+  --red-wash: #FFE3DC;
+  --blue: #1F35D6;
+  --blue-wash: #DEE4FF;
   --on-red: #FFFFFF;
+  --on-blue: #FFFFFF;
+  --post: #1F35D6;
 
-  --hover: rgb(28 34 32 / 0.05);
-  --scrim: rgb(28 34 32 / 0.36);
-  --float-shadow: 0 1px 2px rgb(28 34 32 / 0.08), 0 18px 48px rgb(28 34 32 / 0.18);
+  --hover: rgb(16 20 58 / 0.06);
+  --scrim: rgb(10 13 48 / 0.55);
+  --float-shadow: 0 2px 4px rgb(10 13 48 / 0.12), 0 24px 56px rgb(10 13 48 / 0.32);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --paper: #1C2321;
-    --letter: #252D2A;
-    --ink: #E6EBE8;
-    --ink-2: #ABB6B0;
-    --rule: #38423E;
-    --edge: #7F8A85;
-    --tint: #2E3744;
-    --tint-line: #5E7089;
-    --red: #F4A69D;
-    --red-wash: #3D2725;
-    --violet: #BCB4F2;
-    --violet-wash: #2F2C47;
-    --on-ink: #1C2321;
-    --on-red: #1C2321;
+    --paper: #0D1134;
+    --letter: #181D49;
+    --ink: #EEF0FF;
+    --ink-2: #B0B8EA;
+    --rule: #2F3673;
+    --edge: #7B86CC;
+    --tint: #232B70;
+    --tint-line: #6576F0;
+    --red: #FF9D86;
+    --red-wash: #4A2230;
+    --blue: #AAB8FF;
+    --blue-wash: #28327E;
+    --on-red: #0D1134;
+    --on-blue: #0D1134;
+    --post: #1C2DB9;
 
-    --hover: rgb(230 235 232 / 0.06);
-    --scrim: rgb(0 0 0 / 0.55);
-    --float-shadow: 0 0 0 1px #38423E, 0 18px 48px rgb(0 0 0 / 0.45);
+    --hover: rgb(238 240 255 / 0.08);
+    --scrim: rgb(3 5 24 / 0.68);
+    --float-shadow: 0 0 0 1px #2F3673, 0 24px 56px rgb(3 5 24 / 0.6);
   }
 }
 
@@ -56,31 +58,51 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --paper: #1C2321;
-  --letter: #252D2A;
-  --ink: #E6EBE8;
-  --ink-2: #ABB6B0;
-  --rule: #38423E;
-  --edge: #7F8A85;
-  --tint: #2E3744;
-  --tint-line: #5E7089;
-  --red: #F4A69D;
-  --red-wash: #3D2725;
-  --violet: #BCB4F2;
-  --violet-wash: #2F2C47;
-  --on-ink: #1C2321;
-  --on-red: #1C2321;
+  --paper: #0D1134;
+  --letter: #181D49;
+  --ink: #EEF0FF;
+  --ink-2: #B0B8EA;
+  --rule: #2F3673;
+  --edge: #7B86CC;
+  --tint: #232B70;
+  --tint-line: #6576F0;
+  --red: #FF9D86;
+  --red-wash: #4A2230;
+  --blue: #AAB8FF;
+  --blue-wash: #28327E;
+  --on-red: #0D1134;
+  --on-blue: #0D1134;
+  --post: #1C2DB9;
 
-  --hover: rgb(230 235 232 / 0.06);
-  --scrim: rgb(0 0 0 / 0.55);
-  --float-shadow: 0 0 0 1px #38423E, 0 18px 48px rgb(0 0 0 / 0.45);
+  --hover: rgb(238 240 255 / 0.08);
+  --scrim: rgb(3 5 24 / 0.68);
+  --float-shadow: 0 0 0 1px #2F3673, 0 24px 56px rgb(3 5 24 / 0.6);
 }
 
 /* Tokens that are the same in both themes. */
 :root {
+  /* The inks the stamps are printed in: one for each finding, the same in both
+     themes, and always with --spot-ink on them. */
+  --tomato: #FF5B3A;
+  --green: #1FC28B;
+  --gold: #FFC32B;
+  --pink: #FF9CCB;
+  --lilac: #B9A8FF;
+  --spot-ink: #10143A;
+  --spot-paper: #FFFFFF;
+  /* Text on the blue field (--post). */
+  --on-post: #FFFFFF;
+  --on-post-2: #DCE2FF;
+
+  /* The print inside an envelope that keeps a letter from being read through
+     the paper. Companies print their mark in it; this one is a small Q. */
+  --post-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='28'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.09' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4.2'/%3E%3Cpath d='M11.5 10.5l3 3'/%3E%3Ccircle cx='27' cy='22' r='4.2'/%3E%3Cpath d='M29.5 24.5l3 3'/%3E%3C/g%3E%3C/svg%3E");
+
   /* The --font-* variables come from next/font (src/app/fonts.ts). */
   --ui-sans: var(--font-next-ext, ui-sans-serif), var(--font-next-latin, ui-sans-serif), "Segoe UI",
     system-ui, -apple-system, "Nirmala UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  /* Titles and counts. Its Q is a circle with a tail, as Qutie is. */
+  --ui-display: var(--font-display, ui-sans-serif), "Arial Narrow", system-ui, sans-serif;
   --ui-serif: var(--font-serif-ext, ui-serif), var(--font-serif-latin, ui-serif), "Noto Serif",
     "Noto Serif Devanagari", Georgia, "Nirmala UI", serif;
   --ui-mono: var(--font-mono-ext, ui-monospace), var(--font-mono-latin, ui-monospace), "Cascadia Mono",
@@ -96,10 +118,12 @@
   --lh-letter: 1.75rem; /* 18/28, email text */
   --fs-lead: 1.3125rem;
   --lh-lead: 1.875rem; /* 21/30 */
-  --fs-section: 1.5rem;
-  --lh-section: 2rem; /* 24/32 */
-  --fs-title: 2.25rem;
-  --lh-title: 2.75rem; /* 36/44 */
+  --fs-sub: 1.25rem;
+  --lh-sub: 1.875rem; /* 20/30 */
+  --fs-section: 1.875rem;
+  --lh-section: 2.75rem; /* 30/44: the display face is tall */
+  --fs-title: 5.25rem;
+  --lh-title: 7rem; /* 84/112 */
 
   /* Space: 4, 8, 12, 16, 24, 32, 48, 64 and 96 px. */
   --s-1: 0.25rem;
@@ -112,26 +136,27 @@
   --s-8: 4rem;
   --s-9: 6rem;
 
-  /* Corners depend on what a thing is: paper, a control, a floating surface,
-     and a postmark. */
-  --r-paper: 2px;
-  --r-control: 6px;
-  --r-float: 10px;
+  /* Paper and controls have nearly square corners; only a postmark is round. */
+  --r-paper: 3px;
+  --r-control: 4px;
+  --r-float: 4px;
   --r-mark: 999px;
 
   /* The bars below 1024 px. */
-  --topbar-h: 3.5rem;
-  --bottombar-h: 3.5rem;
+  --topbar-h: 4rem;
+  --bottombar-h: 4rem;
 
   /* The security tint: the band beside outside text. */
-  --band-w: 10px;
-  --band-w-row: 8px;
+  --band-w: 14px;
+  --band-w-row: 10px;
   --band:
     repeating-linear-gradient(45deg, var(--tint-line) 0 1px, transparent 1px 4px),
     repeating-linear-gradient(-45deg, var(--tint-line) 0 1px, transparent 1px 4px), var(--tint);
 
-  /* Motion: every movement is caused by a person and lasts at most 240 ms. */
+  /* Motion: a person causes every movement and it lasts at most 240 ms, but for
+     one: a stamp is printed when its count is known. */
   --ease-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --t-press: 120ms;
   --t-hover: 120ms;
@@ -142,6 +167,7 @@
   --t-toast-in: 200ms;
   --t-toast-out: 150ms;
   --t-fade: 150ms;
+  --t-print: 520ms;
 }
 
 /* Utilities for the palette and the other tokens (bg-paper, text-ink-2,
@@ -163,12 +189,19 @@
   --color-tint-line: var(--tint-line);
   --color-red: var(--red);
   --color-red-wash: var(--red-wash);
-  --color-violet: var(--violet);
-  --color-violet-wash: var(--violet-wash);
-  --color-on-ink: var(--on-ink);
+  --color-blue: var(--blue);
+  --color-blue-wash: var(--blue-wash);
+  --color-on-blue: var(--on-blue);
+  --color-post: var(--post);
+  --color-tomato: var(--tomato);
+  --color-green: var(--green);
+  --color-gold: var(--gold);
+  --color-pink: var(--pink);
+  --color-lilac: var(--lilac);
   --color-on-red: var(--on-red);
 
   --font-sans: var(--ui-sans);
+  --font-display: var(--ui-display);
   --font-serif: var(--ui-serif);
   --font-mono: var(--ui-mono);
 
