@@ -26,7 +26,7 @@ from quietpost.tools.sandbox import (
     create_sandbox,
 )
 from quietpost.tools.sandbox_worker import MAX_OUTPUT_CHARS, SAFE_MODULES, run_code
-from quietpost.tools.workspace import resolve_workspace_path
+from quietpost.tools.workspace import MAX_PATH_CHARS, resolve_workspace_path
 
 
 def _run_code(code: str, root: Path | None = None) -> str:
@@ -422,6 +422,13 @@ def test_workspace_open_refuses_symlink_escape(tmp_path: Any) -> None:
         pytest.skip("creating symlinks is not permitted here")
     with pytest.raises(OSError, match="Access denied"):
         _run_code("open('link.txt').read()", root)
+
+
+def test_a_path_has_a_limit(tmp_path: Any) -> None:
+    root = _workspace(tmp_path)
+    assert resolve_workspace_path(root, "a/" * (MAX_PATH_CHARS // 2)).is_relative_to(root)
+    with pytest.raises(OSError, match="The path is too long: 4,097 characters"):
+        resolve_workspace_path(root, "a" * (MAX_PATH_CHARS + 1))
 
 
 def test_a_link_that_leads_back_to_itself_is_a_read_error(tmp_path: Any) -> None:

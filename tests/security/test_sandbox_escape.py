@@ -684,6 +684,17 @@ def test_stalled_reads_do_not_pile_up(workspace: Path, stalled_disk: list[str]) 
     assert stalled_disk == ["a.txt"]  # the second program got no thread
 
 
+def test_a_very_long_path_does_not_keep_the_server_busy(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time limit ends the program, and not the server's thread that resolves its path."""
+    monkeypatch.setattr(sandbox, "_READS", threading.BoundedSemaphore(1))
+    result = sandbox._run_in_worker("open('a/' * 500_000)", 20, workspace)
+    assert result.error == "OSError: The path is too long: 1,000,000 characters. The limit is 4,096."
+    result = sandbox._run_in_worker("print(open('a.txt').read())", 20, workspace)
+    assert result.output == "inside", result.error
+
+
 def test_an_unexpected_error_in_a_read_is_not_a_timeout(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
