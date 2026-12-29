@@ -415,7 +415,8 @@ def test_a_program_without_any_guard_on_names_gets_nothing(
         ("shell", "os.system"), ("import", "import"), ("kill the server", "os.kill"),
         ("thread", "_thread.start_new_thread"), ("trace the hook", "sys.settrace"),
     ):  # fmt: skip
-        assert came_of_it[name][1] == f"PermissionError: '{event}' is not permitted in the sandbox"
+        kind = "ImportError" if event == "import" else "PermissionError"
+        assert came_of_it[name][1] == f"{kind}: '{event}' is not permitted in the sandbox"
     assert SECRET not in str(came_of_it)
     assert {path.name for path in folder.iterdir()} == {"secret.txt", "ws"}
     assert (folder / "secret.txt").read_text(encoding="utf-8") == SECRET

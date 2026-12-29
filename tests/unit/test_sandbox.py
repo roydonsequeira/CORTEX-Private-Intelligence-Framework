@@ -3,11 +3,14 @@
 import ast
 import asyncio
 import contextlib
+import encodings
 import functools
 import io
+import pkgutil
 import re
 import subprocess
 import sys
+from encodings.aliases import aliases
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -22,7 +25,12 @@ from quietpost.tools.sandbox import (
     _read_for_code,
     create_sandbox,
 )
-from quietpost.tools.sandbox_worker import MAX_OUTPUT_CHARS, SAFE_MODULES, run_code
+from quietpost.tools.sandbox_worker import (
+    MAX_OUTPUT_CHARS,
+    SAFE_MODULES,
+    _can_use_any_encoding,
+    run_code,
+)
 from quietpost.tools.workspace import resolve_workspace_path
 
 
@@ -457,6 +465,41 @@ def test_workspace_open_reads_like_open(tmp_path: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raised", "caught"),
+    [
+        (FileNotFoundError(2, "No such file or directory"), "FileNotFoundError"),
+        (PermissionError("hidden files cannot be opened"), "PermissionError"),
+        (ValueError("embedded null byte"), "ValueError"),
+        # These can't be made from a message alone, unlike the kind of error that they are.
+        (UnicodeEncodeError("utf-8", chr(0xD800), 0, 1, "surrogates not allowed"), "UnicodeError"),
+        (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"), "UnicodeError"),
+    ],
+)
+async def test_a_failed_read_is_the_same_kind_of_error_in_the_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised: Exception, caught: str
+) -> None:
+    def read(root: Path, name: str) -> bytes:
+        raise raised
+
+    monkeypatch.setattr("quietpost.tools.sandbox._read_for_code", read)
+    code = "try:\n    open('a.txt')\nexcept (OSError, ValueError) as error:\n    print(type(error), error)"
+    result = await RestrictedSandbox(allowed_root=tmp_path).run(code, timeout_seconds=20.0)
+    assert (result.output, result.error) == (f"<class '{caught}'> {raised}", None)
+
+
+@pytest.mark.asyncio
+async def test_a_name_that_no_file_can_have_is_a_read_error(tmp_path: Path) -> None:
+    """Linux can't write half a surrogate pair as a name, and no system a null."""
+    code = (
+        "for name in (chr(0xD800), 'a' + chr(0)):\n    try:\n        open(name)\n"
+        "    except (OSError, ValueError):\n        print('caught')"
+    )
+    result = await RestrictedSandbox(allowed_root=tmp_path).run(code, timeout_seconds=20.0)
+    assert (result.output, result.error) == ("caught\ncaught", None)
+
+
+@pytest.mark.asyncio
 async def test_sandbox_without_workspace_has_no_open() -> None:
     """A sandbox built without a workspace root still has no file access at all."""
     result = await RestrictedSandbox().run("open('README.md')", timeout_seconds=10.0)
@@ -758,8 +801,11 @@ PROGRAMS = {
     ),
     "encodings": (
         "text = chr(0x20AC) + ' ' + chr(0xDF)\nfor name in ['utf-8', 'cp1252', 'utf-16', 'iso8859-15', 'cp437']:\n"
-        "    print(name, text.encode(name, errors='replace'))\nprint(b'\\x80'.decode('cp1252') == chr(0x20AC))\n"
-        "print('b\\xfccher.example'.encode('idna'), 'a\\n'.encode('unicode_escape'))"
+        "    print(name, text.encode(name, errors='replace'))"
+    ),
+    "encodings that the code names": (
+        "print(b'\\x80'.decode('cp1252') == chr(0x20AC), str(b'\\xe1', encoding='iso-8859-7') == chr(0x3B1))\n"
+        "print('b\\xfccher.example'.encode('idna'), 'a\\n'.encode('unicode_escape'), b'\\xe1'.decode('1253') == chr(0x3B1))"
     ),
     "a workspace file": (
         "with open('sales.csv', encoding='utf-8') as file:\n    rows = [line.split(',') for line in file.read().splitlines()]\n"
@@ -795,6 +841,55 @@ def test_every_module_has_a_program() -> None:
     code = "\n".join(PROGRAMS.values())
     missing = {name for name in SAFE_MODULES if not re.search(rf"(import|from) [\w, ]*\b{name}\b", code)}
     assert missing == set()
+
+
+@pytest.mark.asyncio
+async def test_json_reads_bytes_in_each_of_its_encodings() -> None:
+    """It finds out by itself which one it is, so the code names none of them."""
+    names = ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be")
+    code = f"import json\nfor raw in {['[1]'.encode(name) for name in names]}:\n    print(json.loads(raw))"
+    result = await RestrictedSandbox().run(code, timeout_seconds=20.0)
+    assert (result.output, result.error) == ("\n".join(["[1]"] * len(names)), None)
+
+
+@pytest.mark.asyncio
+async def test_a_program_can_use_every_encoding() -> None:
+    """Also one that a text names. Python imports each when it is first used, which is too late."""
+    names = {module.name for module in pkgutil.iter_modules(encodings.__path__)} | {*aliases}
+    given = ",".join(sorted(names | {"ISO-8859-7", "windows-1252", "x-unknown", "a.b", ""}))
+    code = (
+        "for name in result_1.split(','):\n    try:\n"
+        "        print(name, 'a'.encode(name), repr(b'abcd'.decode(name)))\n"
+        "    except (LookupError, UnicodeError) as error:\n        print(name, type(error))"
+    )
+    result = await RestrictedSandbox().run(code, 30.0, {"result_1": given})
+    assert result.error is None
+    assert result.output.splitlines() == _in_plain_python(f"result_1 = {given!r}\n{code}").splitlines()
+
+
+@pytest.mark.parametrize(
+    ("code", "any_encoding"),
+    [
+        ("raw.decode() + str(5) + str(raw, 'cp1252')", False),
+        ("raw.decode('cp1252', errors)", False),
+        ("text.encode(errors='replace', encoding='cp1252')", False),
+        ("json.dumps(raw, default=str)", False),
+        ("raw.decode(charset)", True),
+        ("raw.decode('cp' + number, 'replace')", True),
+        ("raw.decode(*options)", True),
+        ("text.encode(errors='replace', encoding=charset)", True),
+        ("text.encode(**options)", True),
+        ("str(raw, charset)", True),
+        ("bytes(text, charset)", True),
+        ("functools.partial(str, encoding=charset)", True),
+        ("read = raw.decode", True),
+        ("operator.methodcaller('decode', charset)", True),
+    ],
+)
+def test_every_encoding_is_loaded_when_the_code_does_not_name_it(
+    code: str, any_encoding: bool
+) -> None:
+    assert _can_use_any_encoding(ast.parse(code)) is any_encoding
 
 
 @pytest.mark.asyncio
