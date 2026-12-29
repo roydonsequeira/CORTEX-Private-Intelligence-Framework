@@ -4,24 +4,12 @@ All notable changes to Quietpost, called CORTEX before 2.0, are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- The interface has a new look. Each page opens with a sheet of postage stamps: the number on
-  a stamp is what was counted, its picture is drawn from the same list, and it leads to the
-  section with the details. The pages do what they did before, and nothing in them loads from
-  another host. `docs/design/ui.md` has the design and its contrast table.
-- The agent has a name in the interface, Qutie, and a face that shows whether it is ready, at
-  work, stopped by an error, or without a model. Events from the code set the face. What a
-  model or an email says doesn't reach it.
-- The Trust page counts the agent's tools and the conversations that are kept.
-
 ## [2.0.0a3] - 2026-12-29
 
-A security release for the agent. In 2.0.0a2 and before, code that the model wrote could leave
-the default sandbox, and an order hidden in a file or on a web page could reach the agent's
-tools. The mail audit runs no generated code and isn't affected.
+A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,
+code that the model wrote could leave the default sandbox, and an order hidden in a file or on
+a web page could reach the agent's tools. The mail audit runs no generated code and isn't
+affected.
 
 ### Upgrading from 2.0.0a2
 
@@ -60,6 +48,14 @@ tools. The mail audit runs no generated code and isn't affected.
   `docs/configuration.md`, and how the agent works is in `docs/agent.md`.
 - Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
   class with annotated fields, and the module builds code out of the names of fields.
+- The interface has a new look. Each page opens with a sheet of postage stamps: the number on
+  a stamp is what was counted, its picture is drawn from the same list, and it leads to the
+  section with the details. The pages do what they did before, and nothing in them loads from
+  another host. `docs/design/ui.md` has the design and its contrast table.
+- The agent has a name in the interface, Qutie, and a face that shows whether it is ready, at
+  work, stopped by an error, or without a model. Events from the code set the face. What a
+  model or an email says doesn't reach it.
+- The Trust page counts the agent's tools and the conversations that are kept.
 
 ### Security
 

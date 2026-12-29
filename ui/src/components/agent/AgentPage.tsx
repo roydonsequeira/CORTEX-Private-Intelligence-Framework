@@ -95,58 +95,57 @@ export function AgentPage() {
         ) : null}
       </Hero>
       <div className="page-body">
-
-      {turns.length === 0 ? (
-        <section className="examples" aria-labelledby="examples-title">
-          <h2 id="examples-title" className="section-title">
-            Examples
-          </h2>
-          <p className="method">Each one goes into the message box, for you to send.</p>
-          <ul className="example-list">
-            {EXAMPLES.map(({ text: example, spot }) => (
-              <li key={example} data-spot={spot}>
-                <button
-                  type="button"
-                  className="example"
-                  onClick={() => {
-                    session.setDraft(example);
-                    boxRef.current?.focus();
-                  }}
-                >
-                  {example}
-                </button>
-              </li>
+        {turns.length === 0 ? (
+          <section className="examples" aria-labelledby="examples-title">
+            <h2 id="examples-title" className="section-title">
+              Examples
+            </h2>
+            <p className="method">Each one goes into the message box, for you to send.</p>
+            <ul className="example-list">
+              {EXAMPLES.map(({ text: example, spot }) => (
+                <li key={example} data-spot={spot}>
+                  <button
+                    type="button"
+                    className="example"
+                    onClick={() => {
+                      session.setDraft(example);
+                      boxRef.current?.focus();
+                    }}
+                  >
+                    {example}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <ol className="transcript" aria-label="Conversation">
+            {turns.map((turn, index) => (
+              <TurnView
+                key={index}
+                turn={turn}
+                index={index}
+                models={models}
+                onRetry={
+                  index === turns.length - 1 && !session.isStreaming
+                    ? () => send(turn.message, turn.capability)
+                    : undefined
+                }
+              />
             ))}
-          </ul>
-        </section>
-      ) : (
-        <ol className="transcript" aria-label="Conversation">
-          {turns.map((turn, index) => (
-            <TurnView
-              key={index}
-              turn={turn}
-              index={index}
-              models={models}
-              onRetry={
-                index === turns.length - 1 && !session.isStreaming
-                  ? () => send(turn.message, turn.capability)
-                  : undefined
-              }
-            />
-          ))}
-        </ol>
-      )}
+          </ol>
+        )}
 
-      <Composer
-        boxRef={boxRef}
-        draft={session.draft}
-        onDraft={session.setDraft}
-        capability={session.capability}
-        onCapability={session.setCapability}
-        models={models}
-        busy={session.isStreaming}
-        onSend={send}
-      />
+        <Composer
+          boxRef={boxRef}
+          draft={session.draft}
+          onDraft={session.setDraft}
+          capability={session.capability}
+          onCapability={session.setCapability}
+          models={models}
+          busy={session.isStreaming}
+          onSend={send}
+        />
       </div>
 
       {/* Read out once per change: what the agent is doing, then that it finished. */}

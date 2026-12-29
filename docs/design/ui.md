@@ -331,7 +331,7 @@ Corners are nearly square: 3 px for paper, 4 px for controls, dialogs and
 notices. Only a postmark is round.
 
 A section is one sheet of white paper with its ink down one side (above the rows
-below 1280 px). Rows are separated by lines, not boxes, and nothing on a sheet is
+below 1344 px). Rows are separated by lines, not boxes, and nothing on a sheet is
 a card. Stamps have a shadow, because they lie on the field, and so does what
 floats above the page: the sheet, dialogs, toasts and menus. Behind a sheet or
 dialog, a scrim keeps the page visible as context.
@@ -370,7 +370,8 @@ recording dot stays solid.
 
 | Width | Change |
 |---|---|
-| Below 1280 px | A section's side lies above its rows, and the postmark across the page's top goes. |
+| Below 1344 px | A section's side lies above its rows. |
+| Below 1280 px | The postmark across the page's top goes. |
 | Below 640 px | Two stamps in a row, not four, and a section's picture goes. Rows stack. Tables become one record per row, and keep their table roles for screen readers. |
 | Below 768 px | The source sheet fills the screen. |
 | Below 1024 px | The rail gives way to a top bar and a bottom bar. |

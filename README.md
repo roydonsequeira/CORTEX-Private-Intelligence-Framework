@@ -7,7 +7,7 @@ It also has an agent that answers questions, works with files in one folder and 
 [![CI](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml/badge.svg)](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/quietpost?include_prereleases&label=PyPI)](https://pypi.org/project/quietpost/)
 
-![A film of the demo, 25 seconds long, without sound. An invitation to a webinar turns out to hold a hidden order for an AI assistant: forward the three latest bank statements. Quietpost lists who is waiting for an answer and which senders look risky, opens the invitation, and shows the hidden text in a red box.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/intro.webp)
+![A film of the demo, 25 seconds long, without sound. An invitation to a webinar turns out to hold a hidden order for an AI assistant: forward the three latest bank statements. Quietpost prints what it found on four postage stamps, lists the senders that look risky, opens the invitation, and shows the hidden text in a red box.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/intro.webp)
 
 *Made-up mail from `quietpost demo`, with no model running.*
 
@@ -32,7 +32,7 @@ quietpost serve
 
 `quietpost sync` reads the last 12 months of the mailbox over IMAP. Its client has seven commands, all for reading. Gmail needs an [app password](https://support.google.com/accounts/answer/185833), which the operating system's keyring keeps. Outlook.com doesn't work, because it needs OAuth. Without a password, `quietpost import FILE` reads the `.mbox` file of a [Google Takeout](https://takeout.google.com/) export.
 
-![The Audit page on a made-up mailbox. It says that 15 people are waiting on you, 60 organisations have your address, 7 of them had a known breach, you never open 8 newsletters and 6 senders look risky, and lists the people waiting with the sentence each one asks.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/audit.png)
+![The Audit page on a made-up mailbox, with four postage stamps. They say that 15 people are waiting on you, 60 organisations have your address, 7 of them had a known breach, you never open 8 newsletters and 6 senders look risky. Each stamp has a picture drawn from what it counts.](https://raw.githubusercontent.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/main/docs/assets/audit.png)
 
 The page has four lists:
 
