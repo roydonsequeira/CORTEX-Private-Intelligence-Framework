@@ -157,8 +157,9 @@ def _give_up_effects() -> None:
     """From here on the process can compute and talk to Quietpost, and nothing else.
 
     On Linux and macOS the kernel refuses first: this process may open no file or socket,
-    start no other, and never raise the limits. (The kernel doesn't hold a process of root's
-    to the number of processes.) Then the audit hook, which no one can take out again.
+    and start no other process. The last of these doesn't hold for root, whom the kernel lets
+    start as many as it likes, and the Docker stacks run the server as root. Then the audit
+    hook, which no one can take out again.
 
     A program without any guard on names could still get around a hook with what Python doesn't
     report to it, so that goes too. ``_imp`` sets up modules that are built into Python, and one

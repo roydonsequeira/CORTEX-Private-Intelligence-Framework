@@ -29,6 +29,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
@@ -246,6 +247,11 @@ _START = (
 # can hold keys and passwords.
 _VARIABLES = ("TZ", "SYSTEMROOT", "PATH") if sys.platform == "win32" else ("TZ", "LD_LIBRARY_PATH")
 _MAX_MESSAGE_BYTES = 4_000_000
+# How many reads of workspace files may be under way at once, for all programs together.
+_READS = threading.BoundedSemaphore(8)
+
+# What the server sends a program that wants to read a file, and whether it holds the file.
+_Reply = tuple[dict[str, str], bool]
 
 
 def _run_in_worker(
@@ -260,7 +266,7 @@ def _run_in_worker(
     Lines of JSON go both ways (see ``sandbox_worker.main``). Whatever runs in that process
     may answer with any bytes it likes, so they are only ever read as JSON.
     """
-    outside = False
+    outside = late = False
     deadline = time.monotonic() + timeout_seconds
     try:
         process = _start_worker(start)
@@ -278,7 +284,7 @@ def _run_in_worker(
             if "started" in answer:
                 outside = outside or bool(texts)
             elif "read" in answer and root is not None:
-                reply, handed_over = _answer_read(root, answer["read"])
+                reply, handed_over = _answer_read_by(deadline, root, answer["read"])
                 outside = outside or handed_over
                 _send(process, reply)
             else:
@@ -288,6 +294,8 @@ def _run_in_worker(
                 if isinstance(error, str):
                     return SandboxResult(success=False, output="", error=error, outside=outside)
                 break
+    except TimeoutError:
+        late = True  # the disk didn't answer
     except (OSError, ValueError, RecursionError):
         pass  # it ended, or what it said makes no sense
     finally:
@@ -298,7 +306,7 @@ def _run_in_worker(
             with contextlib.suppress(OSError):  # a last message that nobody read
                 if pipe is not None:
                     pipe.close()
-    late = time.monotonic() >= deadline
+    late = late or time.monotonic() >= deadline
     problem = "Execution timed out." if late else "Code execution produced no result."
     return SandboxResult(success=False, output="", error=problem, outside=False)
 
@@ -343,7 +351,34 @@ def _receive(process: "subprocess.Popen[bytes]") -> dict[str, Any]:
     return message
 
 
-def _answer_read(root: Path, name: object) -> tuple[dict[str, str], bool]:
+def _answer_read_by(deadline: float, root: Path, name: object) -> _Reply:
+    """``_answer_read``, or TimeoutError if the disk doesn't answer in time.
+
+    A network drive, or a file that a sync service has to fetch first, can hold a read for
+    minutes, and nothing in Python can end the thread that waits for it. So the read gets a
+    thread of its own, which is left behind, and ``_READS`` limits how many can be.
+    """
+    if not _READS.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        raise TimeoutError
+    reply: Future[_Reply] = Future()
+
+    def read() -> None:
+        try:
+            reply.set_result(_answer_read(root, name))
+        except BaseException as exc:
+            reply.set_exception(exc)
+        finally:
+            _READS.release()
+
+    try:
+        threading.Thread(target=read, name="sandbox-read", daemon=True).start()
+    except RuntimeError:  # the system has no thread to give
+        _READS.release()
+        raise
+    return reply.result(timeout=max(0.0, deadline - time.monotonic()))
+
+
+def _answer_read(root: Path, name: object) -> _Reply:
     """The answer to code that wants to read a file, and whether it holds the file."""
     try:
         if not isinstance(name, str):

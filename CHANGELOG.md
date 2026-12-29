@@ -92,6 +92,8 @@ tools. The mail audit runs no generated code and isn't affected.
   replace a plan.md that was there, because of the word "update" in the name.
 - With `code_sandbox: container`, a container that couldn't be removed is named in the log. The
   failure used to be ignored.
+- On Python 3.12, a link in the workspace that leads back to itself is an error that the agent and
+  its code can handle. It used to end the tool call, which was then tried again.
 - A program that printed more than about 8,000 characters on Windows, or 64,000 on Linux, was
   reported as "timed out" by the default sandbox, and its output was lost.
 - Code that calls a function with `*args` or `**kwargs`, as most decorators do, failed in the

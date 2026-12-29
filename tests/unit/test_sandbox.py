@@ -23,6 +23,7 @@ from quietpost.tools.sandbox import (
     create_sandbox,
 )
 from quietpost.tools.sandbox_worker import MAX_OUTPUT_CHARS, SAFE_MODULES, run_code
+from quietpost.tools.workspace import resolve_workspace_path
 
 
 def _run_code(code: str, root: Path | None = None) -> str:
@@ -418,6 +419,26 @@ def test_workspace_open_refuses_symlink_escape(tmp_path: Any) -> None:
         pytest.skip("creating symlinks is not permitted here")
     with pytest.raises(OSError, match="Access denied"):
         _run_code("open('link.txt').read()", root)
+
+
+def test_a_link_that_leads_back_to_itself_is_a_read_error(tmp_path: Any) -> None:
+    """Python 3.12 raises RuntimeError for one, which a program that catches OSError misses."""
+    root = _workspace(tmp_path)
+    loop, back = root / "loop", root / "back"
+    if sys.platform == "win32":  # a junction needs no special rights, unlike a symlink
+        import _winapi
+
+        back.mkdir()
+        _winapi.CreateJunction(str(back), str(loop))
+        back.rmdir()
+        _winapi.CreateJunction(str(loop), str(back))
+    else:
+        loop.symlink_to(back)
+        back.symlink_to(loop)
+    code = "try:\n    open('loop')\nexcept OSError as error:\n    print('caught:', error)"
+    assert _run_code(code, root).startswith("caught: ")
+    with pytest.raises(OSError):
+        resolve_workspace_path(root, "loop/notes.txt").stat()
 
 
 def test_workspace_open_reads_like_open(tmp_path: Any) -> None:

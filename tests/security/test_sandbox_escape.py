@@ -20,8 +20,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import types
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -553,7 +555,8 @@ def test_the_process_can_not_hide_that_it_read_a_file(workspace: Path) -> None:
     assert result == SandboxResult(success=True, output="mine", outside=True)
 
 
-def test_the_process_ends_when_its_time_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+def _workers(monkeypatch: pytest.MonkeyPatch) -> list["subprocess.Popen[bytes]"]:
+    """The processes that the sandbox starts from now on."""
     started: list[subprocess.Popen[bytes]] = []
     start_worker = sandbox._start_worker
 
@@ -562,11 +565,76 @@ def test_the_process_ends_when_its_time_is_up(monkeypatch: pytest.MonkeyPatch) -
         return started[-1]
 
     monkeypatch.setattr(sandbox, "_start_worker", start)
+    return started
+
+
+def test_the_process_ends_when_its_time_is_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = _workers(monkeypatch)
     begin = time.monotonic()
     result = sandbox._run_in_worker("while True:\n    pass", 1.5)
     assert (result.success, result.error, result.outside) == (False, "Execution timed out.", False)
     assert time.monotonic() - begin < 5  # after 6.5 seconds the process would end itself
     assert started[0].returncode is not None
+
+
+@pytest.fixture
+def stalled_disk(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """A workspace on a disk that stops answering. Holds the paths it was asked for."""
+    asked: list[str] = []
+    answers_again = threading.Event()
+
+    def read(_root: Path, name: str) -> bytes:
+        asked.append(name)
+        answers_again.wait(20)
+        return b"late"
+
+    monkeypatch.setattr(sandbox, "_read_for_code", read)
+    monkeypatch.setattr(sandbox, "_READS", threading.BoundedSemaphore(1))
+    yield asked
+    answers_again.set()
+
+
+def test_a_read_that_stalls_ends_when_the_time_is_up(
+    workspace: Path, stalled_disk: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server reads for the program, so the time limit has to hold for that too (#116)."""
+    started = _workers(monkeypatch)
+    begin = time.monotonic()
+    result = sandbox._run_in_worker("print(open('a.txt').read())", 1.5, workspace)
+    assert (result.success, result.error, result.outside) == (False, "Execution timed out.", False)
+    assert time.monotonic() - begin < 5
+    assert stalled_disk == ["a.txt"]
+    assert started[0].returncode is not None
+
+
+def test_stalled_reads_do_not_pile_up(workspace: Path, stalled_disk: list[str]) -> None:
+    """Nothing can end a thread that waits for a disk, so there is a limit to how many wait."""
+    for _ in range(2):
+        result = sandbox._run_in_worker("open('a.txt')", 1.5, workspace)
+        assert result.error == "Execution timed out."
+    assert stalled_disk == ["a.txt"]  # the second program got no thread
+
+
+def test_an_unexpected_error_in_a_read_is_not_a_timeout(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read(_root: Path, _name: str) -> bytes:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(sandbox, "_read_for_code", read)
+    begin = time.monotonic()
+    with pytest.raises(RuntimeError, match="a bug"):
+        sandbox._run_in_worker("open('a.txt')", 20, workspace)
+    assert time.monotonic() - begin < 10
+
+
+def test_reads_go_on_when_the_disk_answers_again(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sandbox, "_READS", threading.BoundedSemaphore(1))
+    code = "print([open(name).read() for name in ['a.txt'] * 20])"
+    result = sandbox._run_in_worker(code, 30, workspace)
+    assert result.output == str(["inside"] * 20), result.error
 
 
 def test_the_process_ends_without_the_server() -> None:

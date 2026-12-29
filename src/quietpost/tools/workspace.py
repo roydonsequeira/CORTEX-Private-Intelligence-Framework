@@ -55,7 +55,10 @@ def resolve_workspace_path(root: Path, raw_path: str) -> Path:
         or _WINDOWS_DRIVE.match(cleaned)
     ):
         raise denied
-    resolved = (root / candidate).resolve()
+    try:
+        resolved = (root / candidate).resolve()
+    except RuntimeError as exc:  # Python 3.12, for a link that leads back to itself
+        raise OSError(f"Cannot open '{raw_path}': a link there leads back to itself.") from exc
     if not resolved.is_relative_to(root):
         raise denied
     return resolved
