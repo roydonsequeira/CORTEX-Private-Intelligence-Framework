@@ -385,7 +385,10 @@ def _answer_read(root: Path, name: object) -> _Reply:
             raise TypeError("open() takes a path relative to the Quietpost workspace")
         raw = _read_for_code(root, name)
     except (OSError, TypeError, ValueError) as exc:
-        return {"error": type(exc).__name__, "message": str(exc)}, False
+        # The program gets an error of the same kind, made from the message alone. That is too
+        # little for a UnicodeEncodeError, which a name that Linux can't write ends in.
+        kind = UnicodeError if isinstance(exc, UnicodeError) else type(exc)
+        return {"error": kind.__name__, "message": str(exc)}, False
     return {"data": base64.b64encode(raw).decode("ascii")}, True
 
 

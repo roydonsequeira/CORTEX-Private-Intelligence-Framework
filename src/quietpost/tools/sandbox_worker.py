@@ -22,6 +22,7 @@ import builtins
 import codecs
 import collections
 import contextlib
+import encodings
 import faulthandler
 import functools
 import gc
@@ -30,6 +31,7 @@ import io
 import json
 import operator
 import os
+import pkgutil
 import string
 import sys
 import time
@@ -67,9 +69,11 @@ SAFE_MODULES = frozenset(
 _SUBMODULES = frozenset({"collections.abc", "json.decoder", "json.encoder"})
 # A few functions of these modules import another one when they are first called. Nothing can
 # be imported once the program runs, so these are loaded before. (The "idna" encoding uses
-# punycode.)
+# punycode, and ``json.loads`` finds out by itself which of the UTF encodings bytes are in.)
 _LOADED_FIRST = (
-    "_sha2", "_strptime", "contextlib", "copy", "encodings.punycode", "inspect", "warnings",
+    "_sha2", "_strptime", "contextlib", "copy", "encodings.punycode", "encodings.utf_16_be",
+    "encodings.utf_16_le", "encodings.utf_32_be", "encodings.utf_32_le", "encodings.utf_8_sig",
+    "inspect", "warnings",
 )
 
 # Longer output and errors are cut. python_exec shows the model far less.
@@ -144,13 +148,50 @@ def _load_modules(code: str) -> None:
     for name in SAFE_MODULES:
         _module(name)
     time.localtime()  # reads the time zone, which is a file on Linux
-    # Python imports an encoding when it is first used. This finds "cp1252" in the code.
     with contextlib.suppress(SyntaxError, ValueError, RecursionError, MemoryError):
-        for node in ast.walk(ast.parse(code)):
-            text = node.value if isinstance(node, ast.Constant) else None
-            if isinstance(text, str) and len(text) < 30 and text.replace("-", "_").isidentifier():
-                with contextlib.suppress(Exception):
-                    codecs.lookup(text)
+        _load_encodings(ast.parse(code))
+
+
+def _load_encodings(program: ast.Module) -> None:
+    """Load the encodings that a program can use, as Python imports one when it is first used.
+
+    For most programs this finds "cp1252" in the code. Loading all of them takes 0.3 s on
+    Windows, so that is for a program that can get the name from its data.
+    """
+    if _can_use_any_encoding(program):
+        for module in pkgutil.iter_modules(encodings.__path__):
+            if not module.name.endswith("_codec"):  # "bz2_codec" and the like aren't for text
+                with contextlib.suppress(ImportError):  # "mbcs" exists on Windows alone
+                    importlib.import_module(f"encodings.{module.name}")
+        return
+    for node in ast.walk(program):
+        text = node.value if isinstance(node, ast.Constant) else None
+        if isinstance(text, str) and len(text) < 30 and f"_{text}".replace("-", "_").isidentifier():
+            with contextlib.suppress(Exception):
+                codecs.lookup(text)
+
+
+def _can_use_any_encoding(program: ast.Module) -> bool:
+    """Whether an encoding can come from anywhere but the code, as in ``raw.decode(charset)``.
+
+    It can't in ``raw.decode()`` and ``raw.decode("cp1252")``.
+    """
+    methods, called = {"encode", "decode"}, set()
+    for node in ast.walk(program):  # comes to a call before it comes to its parts
+        if isinstance(node, ast.Call):
+            given = [word.value for word in node.keywords if word.arg in {"encoding", None}]
+            if isinstance(node.func, ast.Attribute) and node.func.attr in methods:
+                called.add(node.func)
+                given += node.args[:1]
+            elif isinstance(node.func, ast.Name) and node.func.id in {"str", "bytes"}:
+                given += node.args[1:2]
+            if not all(isinstance(name, ast.Constant) for name in given):
+                return True
+        elif isinstance(node, ast.Attribute) and node.attr in methods and node not in called:
+            return True  # map(bytes.decode, ...)
+        elif isinstance(node, ast.Constant) and node.value in methods:
+            return True  # getattr(raw, "decode")
+    return False
 
 
 def _give_up_effects() -> None:
@@ -159,8 +200,9 @@ def _give_up_effects() -> None:
     On Linux and macOS the kernel refuses first: this process may open no file or socket,
     and start no other process. The last of these doesn't hold for root, nor on Linux for a
     process with CAP_SYS_ADMIN or CAP_SYS_RESOURCE: the kernel lets them start as many as they
-    like, and the Docker stacks run the server as root. Then the audit hook, which no one can
-    take out again.
+    like, and the Docker stacks run the server as root. Nor does the kernel refuse what needs no
+    open file: a folder or a link can be made, and a file renamed, deleted or emptied by its
+    name. So the audit hook, which no one can take out again, refuses all of these.
 
     A program without any guard on names could still get around a hook with what Python doesn't
     report to it, so that goes too. ``_imp`` sets up modules that are built into Python, and one
@@ -205,7 +247,9 @@ def _refuse_effects(event: str, args: tuple[Any, ...]) -> None:
         "sys._getframemodulename",
         "time.sleep",
     }:
-        raise PermissionError(f"'{event}' is not permitted in the sandbox")
+        # Python takes an ImportError to mean that there is no such encoding, and says so.
+        kind = ImportError if event == "import" else PermissionError
+        raise kind(f"'{event}' is not permitted in the sandbox")
     if event == "object.__setattr__" and args[1] == "__code__":  # of this function, say
         raise PermissionError("changing a function's code is not permitted in the sandbox")
 
