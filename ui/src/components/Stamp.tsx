@@ -44,7 +44,11 @@ export function Stamp({ spot, href, value, wide, caption, children }: StampProps
           {value === null ? null : <span className="stamp-art">{children}</span>}
           <span className="stamp-words">
             {number ? (
-              <span className="stamp-value" style={{ "--ems": emsOf(number) } as CSSProperties}>
+              <span
+                className="stamp-value"
+                data-comma={number.includes(",") || undefined}
+                style={{ "--ems": emsOf(number) } as CSSProperties}
+              >
                 {number}
               </span>
             ) : null}{" "}

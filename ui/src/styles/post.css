@@ -263,6 +263,10 @@
     letter-spacing: -0.02em;
     white-space: nowrap;
   }
+  /* A comma hangs below the line, into the words. */
+  .stamp-value[data-comma] {
+    padding-bottom: 0.17em;
+  }
   .stamp-caption {
     font-size: clamp(0.875rem, 6.3cqi, 1.125rem);
     font-weight: 650;
