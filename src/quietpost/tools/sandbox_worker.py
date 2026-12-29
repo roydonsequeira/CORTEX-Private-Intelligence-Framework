@@ -163,9 +163,8 @@ def _load_modules(code: str) -> None:
 
 def _load_every_encoding() -> None:
     for module in pkgutil.iter_modules(encodings.__path__):
-        if not module.name.endswith("_codec"):  # "bz2_codec" and the like aren't for text
-            with contextlib.suppress(ImportError):  # "mbcs" exists on Windows alone
-                importlib.import_module(f"encodings.{module.name}")
+        with contextlib.suppress(ImportError):  # "mbcs" exists on Windows alone
+            importlib.import_module(f"encodings.{module.name}")
 
 
 def _names_of_encodings() -> frozenset[str]:
