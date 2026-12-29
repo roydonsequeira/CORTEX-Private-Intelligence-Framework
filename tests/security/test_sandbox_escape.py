@@ -592,6 +592,11 @@ def stalled_disk(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     monkeypatch.setattr(sandbox, "_READS", threading.BoundedSemaphore(1))
     yield asked
     answers_again.set()
+    # A read gives its place back when it ends, and that has to be before the real limit is
+    # put back in place of the one above.
+    for thread in threading.enumerate():
+        if thread.name == "sandbox-read":
+            thread.join(10)
 
 
 def test_a_read_that_stalls_ends_when_the_time_is_up(
