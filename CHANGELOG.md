@@ -15,7 +15,9 @@ affected.
 
 - Stop Quietpost, run `pipx upgrade quietpost`, and start it again. A server that keeps running
   still has the old sandbox. The config, the memory and the imported mail work as they are.
-- There is no fix for CORTEX 1.x. Move to this version, or set `code_sandbox: container` there.
+- There is no fix for CORTEX 1.x. Move to this version. If you can't yet, use its container
+  sandbox: run `pip install -e '.[container]'` in the CORTEX folder, set
+  `code_sandbox: container` in `cortex.yaml`, and have Docker running.
 - If you wrote a plugin: what it returns now counts as text that someone else wrote, unless it
   says otherwise (see *Changed*).
 
