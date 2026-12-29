@@ -450,7 +450,9 @@ os._exit = lambda code: None
 """
     new = workspace.parent / "new.txt"
     process = sandbox._start_worker(f"{_NO_GUARDS}\nsandbox_worker.main()")
-    given = {"code": code, "texts": {"result_1": str(new)}, "files": False, "seconds": 60}
+    given = {
+        "code": code, "texts": {"result_1": str(new)}, "files": False, "encodings": False, "seconds": 60,
+    }  # fmt: skip
     try:
         sandbox._send(process, given)
         assert sandbox._receive(process) == {"started": True}
@@ -578,6 +580,57 @@ def test_the_process_ends_when_its_time_is_up(monkeypatch: pytest.MonkeyPatch) -
     assert started[0].returncode is not None
 
 
+_SAYS = (
+    "import json, sys\nsay = lambda **m: print(json.dumps(m), flush=True)\n"
+    "hear = lambda: json.loads(sys.stdin.readline())\nsecond = hear()['encodings']\nsay(started=True)\n"
+)
+
+
+def test_a_program_runs_twice_at_most(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second time with every encoding, so a process that asks for them again gets nothing."""
+    started = _workers(monkeypatch)
+    result = sandbox._run_in_worker("print(1)", 30, start=_SAYS + "say(encodings=True)")
+    assert (result.success, result.error) == (False, "Code execution produced no result.")
+    assert len(started) == 2
+    assert all(process.returncode is not None for process in started)
+
+
+@pytest.mark.parametrize(
+    ("code", "runs"),
+    [
+        ("print(b'a'.decode('utf-8'))", 1),
+        ("print(b'a'.decode('iso8859-7'))", 1),  # its name stands in the code
+        ("print(b'a'.decode('iso8859' + '-7'))", 2),
+        ("try:\n    b'a'.decode('x' + '-none')\nexcept LookupError:\n    print('a')", 1),
+        ("raise ValueError", 1),
+    ],
+)
+def test_a_second_run_is_only_for_an_encoding_that_was_not_loaded(
+    monkeypatch: pytest.MonkeyPatch, code: str, runs: int
+) -> None:
+    started = _workers(monkeypatch)
+    result = sandbox._run_in_worker(code, 30)
+    assert (result.output or result.error, len(started)) == ("a" if "print" in code else "ValueError: ", runs)
+
+
+def test_what_the_first_run_was_given_counts(workspace: Path) -> None:
+    """A program could tell its second run what was in a file, by asking for an encoding or not."""
+    start = _SAYS + (
+        "if second:\n    say(output='mine')\nelse:\n    say(read='a.txt'); hear(); say(encodings=True)"
+    )
+    result = sandbox._run_in_worker("print(1)", 30, workspace, start=start)
+    assert result == SandboxResult(success=True, output="mine", outside=True)
+
+
+def test_both_runs_share_one_time_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = _workers(monkeypatch)
+    begin = time.monotonic()
+    start = _SAYS + "import time\ntime.sleep(60 if second else 1)\nsay(encodings=True)"
+    result = sandbox._run_in_worker("print(1)", 2.5, start=start)
+    assert (result.success, result.error, len(started)) == (False, "Execution timed out.", 2)
+    assert time.monotonic() - begin < 6
+
+
 @pytest.fixture
 def stalled_disk(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """A workspace on a disk that stops answering. Holds the paths it was asked for."""
@@ -647,7 +700,8 @@ def test_the_process_ends_without_the_server() -> None:
     """If the server is killed, nobody is left to stop a program that never ends."""
     process = sandbox._start_worker(sandbox._START)
     code = "sum(range(10**15))"  # one call that never gives way to another thread
-    sandbox._send(process, {"code": code, "texts": {}, "files": False, "seconds": 2})
+    given = {"code": code, "texts": {}, "files": False, "encodings": False, "seconds": 2}
+    sandbox._send(process, given)
     try:
         assert sandbox._receive(process) == {"started": True}
         assert process.wait(30) != 0

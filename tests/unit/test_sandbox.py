@@ -25,12 +25,7 @@ from quietpost.tools.sandbox import (
     _read_for_code,
     create_sandbox,
 )
-from quietpost.tools.sandbox_worker import (
-    MAX_OUTPUT_CHARS,
-    SAFE_MODULES,
-    _can_use_any_encoding,
-    run_code,
-)
+from quietpost.tools.sandbox_worker import MAX_OUTPUT_CHARS, SAFE_MODULES, run_code
 from quietpost.tools.workspace import resolve_workspace_path
 
 
@@ -867,29 +862,34 @@ async def test_a_program_can_use_every_encoding() -> None:
     assert result.output.splitlines() == _in_plain_python(f"result_1 = {given!r}\n{code}").splitlines()
 
 
-@pytest.mark.parametrize(
-    ("code", "any_encoding"),
-    [
-        ("raw.decode() + str(5) + str(raw, 'cp1252')", False),
-        ("raw.decode('cp1252', errors)", False),
-        ("text.encode(errors='replace', encoding='cp1252')", False),
-        ("json.dumps(raw, default=str)", False),
-        ("raw.decode(charset)", True),
-        ("raw.decode('cp' + number, 'replace')", True),
-        ("raw.decode(*options)", True),
-        ("text.encode(errors='replace', encoding=charset)", True),
-        ("text.encode(**options)", True),
-        ("str(raw, charset)", True),
-        ("bytes(text, charset)", True),
-        ("functools.partial(str, encoding=charset)", True),
-        ("read = raw.decode", True),
-        ("operator.methodcaller('decode', charset)", True),
-    ],
-)
-def test_every_encoding_is_loaded_when_the_code_does_not_name_it(
-    code: str, any_encoding: bool
-) -> None:
-    assert _can_use_any_encoding(ast.parse(code)) is any_encoding
+@pytest.mark.asyncio
+async def test_the_name_of_an_encoding_can_take_any_way() -> None:
+    """Each of these is a program of its own, as the first one would load the others' encodings."""
+    raw = "raw, word = bytes([0x80, 0xE9]), 'a' + chr(0x20AC)\n"
+    programs = [
+        raw + code
+        for code in (
+            "print(raw.decode(result_1))",
+            "print(str(raw, result_1), bytes(word, encoding=result_1))",
+            "make = str\nprint(make(raw, result_1))",
+            "given = [raw, result_1]\nprint(str(*given))",
+            "print(list(map(str, [raw], [result_1])))",
+            "print(str.encode(word, result_1))",
+            "import operator\nprint(operator.methodcaller('decode', result_1)(raw))",
+            "print(raw.decode('windows 1252'))",
+            "print(raw.decode('1252'))",
+            "try:\n    raw.decode('x-' + result_1)\nexcept LookupError as error:\n    print(error)",
+        )
+    ]
+    places = asyncio.Semaphore(6)
+
+    async def run(code: str) -> str:
+        async with places:
+            result = await RestrictedSandbox().run(code, 30.0, {"result_1": "cp1252"})
+        return result.output if result.success else f"FAILED {result.error}"
+
+    outputs = await asyncio.gather(*(run(code) for code in programs))
+    assert outputs == [_in_plain_python(f"result_1 = 'cp1252'\n{code}") for code in programs]
 
 
 @pytest.mark.asyncio

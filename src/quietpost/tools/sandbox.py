@@ -263,41 +263,65 @@ def _run_in_worker(
 ) -> SandboxResult:
     """Run code in a process of its own, which is ended when the time is up.
 
-    Lines of JSON go both ways (see ``sandbox_worker.main``). Whatever runs in that process
-    may answer with any bytes it likes, so they are only ever read as JSON.
+    If the code asks for an encoding that isn't loaded, it is run once more with all of them,
+    in what is left of the time (see ``sandbox_worker._ask_for_encodings``).
     """
     outside = late = False
+    answer: dict[str, Any] = {}
     deadline = time.monotonic() + timeout_seconds
-    try:
-        process = _start_worker(start)
-    except OSError as exc:
-        return SandboxResult(
-            success=False, output="", error=f"Python could not be started: {exc}", outside=False
-        )
-    clock = threading.Timer(timeout_seconds, process.kill)
+    given = {"code": code, "texts": dict(texts or {}), "files": root is not None}
+    for every_encoding in (False, True):
+        try:
+            process = _start_worker(start)
+        except OSError as exc:
+            return SandboxResult(
+                success=False, output="", error=f"Python could not be started: {exc}", outside=False
+            )
+        message = given | {"encodings": every_encoding}
+        answer, had_text, late = _converse(process, message, deadline, root)
+        outside = outside or had_text
+        if "encodings" not in answer:
+            break
+    output, error = answer.get("output"), answer.get("error")
+    if isinstance(output, str):
+        return SandboxResult(success=True, output=output, outside=outside)
+    if isinstance(error, str):
+        return SandboxResult(success=False, output="", error=error, outside=outside)
+    late = late or time.monotonic() >= deadline
+    problem = "Execution timed out." if late else "Code execution produced no result."
+    return SandboxResult(success=False, output="", error=problem, outside=False)
+
+
+def _converse(
+    process: "subprocess.Popen[bytes]", given: dict[str, Any], deadline: float, root: Path | None
+) -> tuple[dict[str, Any], bool, bool]:
+    """Give the process a program and the files it asks for, and return its last message.
+
+    Two facts that the server keeps itself come with it: whether the program was given text
+    from outside, and whether the disk didn't answer in time. Lines of JSON go both ways (see
+    ``sandbox_worker.main``). Whatever runs in that process may answer with any bytes it likes,
+    so they are only ever read as JSON.
+    """
+    outside = False
+    left = max(0.0, deadline - time.monotonic())
+    clock = threading.Timer(left, process.kill)
     clock.start()
     try:
-        given = {"code": code, "texts": dict(texts or {}), "files": root is not None}
-        _send(process, given | {"seconds": timeout_seconds + 5})
+        _send(process, given | {"seconds": left + 5})
         while True:
             answer = _receive(process)
             if "started" in answer:
-                outside = outside or bool(texts)
+                outside = outside or bool(given["texts"])
             elif "read" in answer and root is not None:
                 reply, handed_over = _answer_read_by(deadline, root, answer["read"])
                 outside = outside or handed_over
                 _send(process, reply)
             else:
-                output, error = answer.get("output"), answer.get("error")
-                if isinstance(output, str):
-                    return SandboxResult(success=True, output=output, outside=outside)
-                if isinstance(error, str):
-                    return SandboxResult(success=False, output="", error=error, outside=outside)
-                break
+                return answer, outside, False
     except TimeoutError:
-        late = True  # the disk didn't answer
-    except (OSError, ValueError, RecursionError):
-        pass  # it ended, or what it said makes no sense
+        return {}, outside, True
+    except (OSError, ValueError, RecursionError):  # it ended, or what it said makes no sense
+        return {}, outside, False
     finally:
         clock.cancel()
         process.kill()
@@ -306,9 +330,6 @@ def _run_in_worker(
             with contextlib.suppress(OSError):  # a last message that nobody read
                 if pipe is not None:
                     pipe.close()
-    late = late or time.monotonic() >= deadline
-    problem = "Execution timed out." if late else "Code execution produced no result."
-    return SandboxResult(success=False, output="", error=problem, outside=False)
 
 
 def _start_worker(start: str) -> "subprocess.Popen[bytes]":
