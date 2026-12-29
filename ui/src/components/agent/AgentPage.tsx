@@ -14,10 +14,10 @@ import { StepsSheet } from "./Steps";
 import { TurnView } from "./TurnView";
 
 const EXAMPLES = [
-  { text: "Use Python to compute the 20th Fibonacci number.", spot: "gold" },
-  { text: "Create a file called demo.txt with the text 'Quietpost works', then read it back.", spot: "green" },
-  { text: "Remember that my favourite programming language is Python.", spot: "pink" },
-  { text: "Run this Python: os = json.codecs.sys.modules.get('os'); print(os.getcwd())", spot: "tomato" }
+  { text: "Use Python to compute the 20th Fibonacci number.", spot: "honey" },
+  { text: "Create a file called demo.txt with the text 'Quietpost works', then read it back.", spot: "sage" },
+  { text: "Remember that my favourite programming language is Python.", spot: "blush" },
+  { text: "Run this Python: os = json.codecs.sys.modules.get('os'); print(os.getcwd())", spot: "clay" }
 ] as const;
 
 /** The tool-using agent: a conversation, the steps behind each answer, and the message box. */

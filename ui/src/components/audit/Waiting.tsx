@@ -61,7 +61,7 @@ export function WaitingSection({ loaded }: { loaded: Loaded<Waiting> }) {
     <AuditSection
       id="waiting"
       title="People waiting on you"
-      spot="tomato"
+      spot="clay"
       loaded={loaded}
       intro={(data) => {
         const known = waitingOnYou(data);

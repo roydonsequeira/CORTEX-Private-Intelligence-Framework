@@ -235,6 +235,7 @@ const TOKENS = [
   ["letter", "The envelope and raised surfaces"],
   ["ink", "Text"],
   ["ink-2", "Secondary text"],
+  ["display", "Titles and large figures"],
   ["rule", "Lines between rows. Never text."],
   ["edge", "Borders of controls"],
   ["tint", "The band's ground. Never text."],
@@ -246,12 +247,15 @@ const TOKENS = [
   ["on-red", "Text on red"],
   ["on-blue", "Text on blue"],
   ["post", "The field: the rail and the top of every page"],
-  ["tomato", "Stamps and sections: people waiting"],
-  ["green", "Stamps and sections: who has your data, memory"],
-  ["gold", "Stamps and sections: newsletters, the agent's tools"],
-  ["pink", "Stamps and sections: risky senders"],
-  ["lilac", "Stamps and sections: connections; Qutie's face"],
-  ["spot-ink", "Text and drawing on all five"]
+  ["postmark", "The postmark across a page's top"],
+  ["clay", "Stamps and sections: people waiting"],
+  ["sage", "Stamps and sections: who has your data, memory"],
+  ["honey", "Stamps and sections: newsletters, the agent's tools"],
+  ["blush", "Stamps and sections: risky senders"],
+  ["heather", "Stamps and sections: connections; Qutie's face"],
+  ["clay-wash", "The side of a section; each ink has one"],
+  ["spot-ink", "Small text on all five"],
+  ["spot-mark", "Counts and pictures on all five"]
 ] as const;
 
 const FACES: Face[] = ["ready", "working", "stopped", "asleep"];
@@ -393,28 +397,28 @@ function Gallery() {
         <div className="hero on-post mt-6">
           <Cancel date="2026-11-26T09:14:00" above="Read on this computer" below="with no model" />
           <StampSheet label="Four findings">
-            <Stamp spot="tomato" href="#rows" value={7} caption="people are waiting on you, the longest for 12 days">
+            <Stamp spot="clay" href="#rows" value={7} caption="people are waiting on you, the longest for 12 days">
               <Rays days={[12, 11, 8, 6, 5, 4, 3]} />
             </Stamp>
-            <Stamp spot="green" href="#table" value={1204} caption="organisations have your address, 3 had a known breach">
+            <Stamp spot="sage" href="#table" value={1204} caption="organisations have your address, 3 had a known breach">
               <Seeds items={Array.from({ length: 1204 }, (_, i) => ({ messages: (i * 37) % 53, breached: i % 401 === 7 }))} />
             </Stamp>
-            <Stamp spot="gold" href="#rows" value={41} caption="newsletters you never open">
+            <Stamp spot="honey" href="#rows" value={41} caption="newsletters you never open">
               <Piles sizes={Array.from({ length: 41 }, (_, i) => 180 - i * 4)} />
             </Stamp>
-            <Stamp spot="pink" href="#rows" value={null} caption="Checking who really sent it" />
+            <Stamp spot="blush" href="#rows" value={null} caption="Checking who really sent it" />
           </StampSheet>
           <StampSheet label="More pictures">
-            <Stamp wide spot="lilac" href="#rows" value={23} caption="connections from Quietpost to other computers, and 2 were refused">
+            <Stamp wide spot="heather" href="#rows" value={23} caption="connections from Quietpost to other computers, and 2 were refused">
               <Guarded made={23} refused={2} />
             </Stamp>
-            <Stamp spot="gold" href="#rows" value={5} caption="tools the agent can use, and no others">
+            <Stamp spot="honey" href="#rows" value={5} caption="tools the agent can use, and no others">
               <Key teeth={5} />
             </Stamp>
-            <Stamp spot="green" href="#rows" value={14} caption="conversations kept, on this computer">
+            <Stamp spot="sage" href="#rows" value={14} caption="conversations kept, on this computer">
               <Years count={14} />
             </Stamp>
-            <Stamp spot="pink" href="#rows" value={1} caption="sender looks risky">
+            <Stamp spot="blush" href="#rows" value={1} caption="sender looks risky">
               <Rings count={1} />
             </Stamp>
           </StampSheet>

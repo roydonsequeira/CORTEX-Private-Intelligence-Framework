@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { formatNumber } from "@/lib/format";
 
 /** The ink a finding is printed in, on its stamp and on its section. */
-export type Spot = "tomato" | "green" | "gold" | "pink" | "lilac";
+export type Spot = "clay" | "sage" | "honey" | "blush" | "heather";
 
 type StampProps = {
   spot: Spot;

@@ -7,7 +7,9 @@ part of Trust (see [Where it lives](#where-it-lives)), since 23 Dec the
 Audit page, without its two parts that need a model, and since 24 Dec the
 connections on the Trust page. On 29 Dec the look was replaced: the quiet paper
 page of November gave way to the stamp sheet below, because nothing in it told
-Quietpost apart from any other tool. What the pages do stayed the same. Today,
+Quietpost apart from any other tool. A day later its first colours, a strong blue
+and inks at full strength, gave way to the warm ones below: they were too loud for
+a page that is read every day. What the pages do stayed the same. Today,
 Ask, Settings and Welcome aren't built yet. The rules this design makes visible (I1
 to I11) are in [the inbox design note](inbox.md).
 
@@ -39,16 +41,16 @@ These come from the product's rules, not from taste.
 
 ## The stamp sheet
 
-The interface looks like post: the blue print inside an envelope, and a sheet of
-stamps lying on it.
+The interface looks like post: an envelope of buff paper, and a sheet of stamps lying
+on it.
 
-- The field. The rail and the top of every page are one blue surface with a small
-  Q printed all over it, as companies print their mark inside envelopes so that
-  nobody can read the letter through the paper. The rest of the page is paper
-  that was torn off along its perforation.
+- The field. The rail and the top of every page are one surface in the buff of a
+  manila envelope. A small Q is printed faintly all over it, as companies print
+  their mark inside envelopes so that nobody can read the letter through the paper.
+  The rest of the page is paper that was torn off along its perforation.
 - The stamps. Each count that a page opens with is a postage stamp: the number is
   its face value, and a click leads to the section with the details. Each finding
-  has an ink of its own, on its stamp and on its section.
+  has an ink of its own on its stamp, and a pale wash of it on its section.
 - The pictures. A stamp's picture is drawn from what was counted and from nothing
   else: a ray for each email that waits, as long as its wait; a dot for each
   organisation, by how much it writes, and a burst for one with a known breach; a
@@ -63,11 +65,12 @@ stamps lying on it.
   date of the newest connection, and it is there only while the record matches
   itself.
 
-This is a lot of colour, so three things keep the pages usable. The inks lie on
-stamps and on the side of a section, never behind what a sender wrote or behind a
-table. Red still means only that something needs you, and it is never a stamp's
-ink. And everything below the page's top is quiet: white paper, lines between
-rows, and one size of text.
+The colours are warm and quiet. Text is brown and not black, the inks are muted, and
+no large surface has a strong colour, in the light theme or in the dark one. Three
+rules keep the pages usable. The inks lie on stamps and on the side of a section,
+never behind what a sender wrote or behind a table. Red means only that something
+needs you, and it is never a stamp's ink. And everything below the page's top is
+plain: white paper, lines between rows, and one size of text.
 
 ### Qutie
 
@@ -148,8 +151,8 @@ label. Qutie and Settings sit at the foot of the rail, apart from the inbox
 pages: Ask reads mail and has no tools, while the agent has tools and never
 sees mail, and two places that each state their rule keep that difference
 visible. On narrow screens a menu button in the top bar lists every page. The
-current page is marked with `aria-current`, a heavier weight and a white label,
-not with colour alone. A page is listed only once it is built, so the
+current page is marked with `aria-current`, a heavier weight and a label with an
+edge, not with colour alone. A page is listed only once it is built, so the
 bottom bar appears with the second inbox page.
 
 ```
@@ -168,7 +171,7 @@ Laptop, 1024 px and wider                Phone, below 1024 px
 : Model      | on you  |         days   |  +::::::::::::::::::::::+
 :            |  \|/    |                |  : Today Audit Ask Trust:
 +::::::::::::+--------------------------+  +::::::::::::::::::::::+
-  :: the blue field
+  :: the field
 ```
 
 The foot of the rail shows the mailbox and when it was last read, the model in
@@ -224,36 +227,42 @@ whether the ledger's chain of hashes is intact.
 
 | Token | Light | Dark | Used for |
 |---|---|---|---|
-| `post` | `#1F35D6` | `#1C2DB9` | The field |
-| `on-post`, `on-post-2` | `#FFFFFF`, `#DCE2FF` | the same | Text on the field, and secondary text on it |
-| `paper` | `#ECEFFC` | `#0D1134` | The page below its top |
-| `letter` | `#FFFFFF` | `#181D49` | The envelope, sections, answers |
-| `ink` | `#10143A` | `#EEF0FF` | Text |
-| `ink-2` | `#4A5080` | `#B0B8EA` | Secondary text |
-| `rule` | `#C6CCEC` | `#2F3673` | Lines between rows and around containers. Never text. |
-| `edge` | `#6A73A6` | `#7B86CC` | Borders of controls |
-| `tint` | `#DDE3FF` | `#232B70` | The band's ground. Never text. |
-| `tint-line` | `#6B7DF0` | `#6576F0` | The band's crosshatch. Never text. |
-| `red` | `#C2220C` | `#FF9D86` | Needs you: warnings, confusable characters, due soon, destructive actions |
-| `red-wash` | `#FFE3DC` | `#4A2230` | Behind revealed hidden text and confusable characters |
-| `blue` | `#1F35D6` | `#AAB8FF` | Links, postmarks, the focus ring, the primary button, values marked in their source |
-| `blue-wash` | `#DEE4FF` | `#28327E` | Behind values marked in their source; a postmark under the pointer |
-| `on-red`, `on-blue` | `#FFFFFF` | `#0D1134` | Text on `red` and on `blue` |
+| `post` | `#F2E3CF` | `#41342D` | The field |
+| `on-post`, `on-post-2` | `#443730`, `#6B5C50` | `#F4E9DA`, `#D0C0AF` | Text on the field, and secondary text on it |
+| `postmark` | `#5D7291` | `#C9B49C` | The postmark across a page's top |
+| `paper` | `#FAF4EA` | `#241D19` | The page below its top |
+| `letter` | `#FFFEFB` | `#2F2621` | The envelope, sections, answers; the current page's label |
+| `ink` | `#443730` | `#F1E6D8` | Text |
+| `ink-2` | `#6F6159` | `#C2B2A2` | Secondary text |
+| `display` | `#574740` | `#F0E3D3` | Titles, large figures and Qutie's outline, a little softer than text |
+| `rule` | `#E9DDCB` | `#463A32` | Lines between rows and around containers. Never text. |
+| `edge` | `#8D7B68` | `#8F7E70` | Borders of controls and of the current page's label |
+| `tint` | `#E6EAEE` | `#36404A` | The band's ground. Never text. |
+| `tint-line` | `#A3B3C5` | `#6F8499` | The band's crosshatch. Never text. |
+| `red` | `#A5452F` | `#F0A78F` | Needs you: warnings, confusable characters, due soon, destructive actions |
+| `red-wash` | `#F8E5DC` | `#4D3027` | Behind revealed hidden text and confusable characters |
+| `blue` | `#44658A` | `#A8C2DB` | Links, postmarks, the focus ring, the primary button, values marked in their source |
+| `blue-wash` | `#E6EDF4` | `#33434F` | Behind values marked in their source; a postmark under the pointer |
+| `on-red`, `on-blue` | `#FFFEFB` | `#241D19` | Text on `red` and on `blue` |
 
-The stamps' inks are the same in both themes, and what is printed on them is
-always `spot-ink` (`#10143A`) or white.
+Each ink of a stamp has a wash, which is the ground of its section's side: 58% of the
+ink on `letter` in the light theme and 20% in the dark one. In the dark theme the inks
+are a step darker too. On a stamp, small text is `spot-ink` (`#443730`), and the
+count and the picture are the softer `spot-mark` (`#5E4D45`) and `spot-paper`
+(`#FFFEFB`, dark `#F1E5D5`).
 
-| Ink | Value | Its finding |
-|---|---|---|
-| `tomato` | `#FF5B3A` | People waiting on you |
-| `green` | `#1FC28B` | Who has your data; what Quietpost remembers |
-| `gold` | `#FFC32B` | Newsletters you never open; the agent's tools |
-| `pink` | `#FF9CCB` | Senders that look risky |
-| `lilac` | `#B9A8FF` | Connections; Qutie's face |
+| Ink | Light, and its wash | Dark, and its wash | Its finding |
+|---|---|---|---|
+| `clay` | `#E9B09C`, `#F3D1C3` | `#D99B86`, `#4D3B33` | People waiting on you |
+| `sage` | `#B4C9A9`, `#D3DFCB` | `#9FB794`, `#444036` | Who has your data; what Quietpost remembers |
+| `honey` | `#EFD39B`, `#F6E5C4` | `#DDBF85`, `#4E4133` | Newsletters you never open; the agent's tools |
+| `blush` | `#EDCACA`, `#F5E0DE` | `#DBB3B3`, `#4E3F3B` | Senders that look risky |
+| `heather` | `#CDC3DF`, `#E2DCEB` | `#B9AECF`, `#483E40` | Connections; Qutie's face |
 
 Outside the stamps there are two accents, each with one job: red means something
 needs you, and blue means evidence or a way to reach it. Three more tokens are not
-colours of their own: `hover`, the scrim, and the shadow of floating surfaces.
+colours of their own: `hover`, the scrim, and the shadows of stamps and of floating
+surfaces.
 
 Contrast, computed with the WCAG 2.2 formula from the values above. Text needs
 4.5:1; borders, focus rings and other parts that identify a control or show a
@@ -262,34 +271,55 @@ tokens and fails if one falls short or no longer matches this table.
 
 | Pair | Use | Needs | Light | Dark |
 |---|---|---|---|---|
-| `ink` on `paper` | Body text | 4.5 | 15.48 | 16.17 |
-| `ink` on `letter` | Email text in the envelope; rows | 4.5 | 17.75 | 14.15 |
-| `ink` on `blue-wash` | A value marked in its source | 4.5 | 14.07 | 10.04 |
-| `ink` on `red-wash` | Hidden text, revealed | 4.5 | 14.60 | 11.87 |
-| `ink-2` on `paper` | Secondary text | 4.5 | 6.66 | 9.50 |
-| `ink-2` on `letter` | Secondary text in sections; header field names; placeholders | 4.5 | 7.64 | 8.31 |
-| `red` on `paper` | Warnings and field errors | 4.5 | 5.19 | 9.08 |
-| `red` on `letter` | Reasons; a link's real domain when it differs | 4.5 | 5.95 | 7.95 |
-| `red` on `red-wash` | A confusable character | 4.5 | 4.90 | 6.67 |
-| `blue` on `paper` | Links | 4.5 | 7.22 | 9.60 |
-| `blue` on `letter` | Links and postmarks in sections | 4.5 | 8.27 | 8.40 |
-| `blue` on `blue-wash` | A postmark under the pointer | 4.5 | 6.56 | 5.96 |
-| `on-blue` on `blue` | Primary button | 4.5 | 8.27 | 9.60 |
-| `on-red` on `red` | Destructive button | 4.5 | 5.95 | 9.08 |
-| `on-post` on `post` | Titles and navigation on the field | 4.5 | 8.27 | 9.88 |
-| `on-post-2` on `post` | Secondary text on the field | 4.5 | 6.45 | 7.70 |
-| `spot-ink` on `tomato` | A stamp and a section's side | 4.5 | 5.76 | 5.76 |
-| `spot-ink` on `green` | The same | 4.5 | 7.73 | 7.73 |
-| `spot-ink` on `gold` | The same | 4.5 | 11.07 | 11.07 |
-| `spot-ink` on `pink` | The same | 4.5 | 9.19 | 9.19 |
-| `spot-ink` on `lilac` | The same | 4.5 | 8.54 | 8.54 |
-| `edge` on `paper` | Control borders | 3 | 3.97 | 5.34 |
-| `edge` on `letter` | Control borders in sections | 3 | 4.55 | 4.67 |
-| `blue` on `paper` | Focus ring | 3 | 7.22 | 9.60 |
-| `blue` on `letter` | Focus ring and postmark border in sections | 3 | 8.27 | 8.40 |
-| `on-post` on `post` | Focus ring on the field | 3 | 8.27 | 9.88 |
-| `red` on `letter` | The red flag on the envelope's band | 3 | 5.95 | 7.95 |
-| `blue` on `rule` | A progress bar's fill on its track | 3 | 5.22 | 5.81 |
+| `ink` on `paper` | Body text | 4.5 | 10.46 | 13.48 |
+| `ink` on `letter` | Email text in the envelope; rows | 4.5 | 11.35 | 12.01 |
+| `ink` on `blue-wash` | A value marked in its source | 4.5 | 9.69 | 8.29 |
+| `ink` on `red-wash` | Hidden text, revealed | 4.5 | 9.39 | 9.65 |
+| `ink-2` on `paper` | Secondary text | 4.5 | 5.44 | 8.05 |
+| `ink-2` on `letter` | Secondary text in sections; header field names; placeholders | 4.5 | 5.90 | 7.17 |
+| `display` on `post` | A page's title | 4.5 | 7.00 | 9.48 |
+| `display` on `paper` | A heading on the page | 4.5 | 8.06 | 13.15 |
+| `display` on `letter` | Headings and figures in sections | 4.5 | 8.75 | 11.71 |
+| `red` on `paper` | Warnings and field errors | 4.5 | 5.50 | 8.40 |
+| `red` on `letter` | Reasons; a link's real domain when it differs | 4.5 | 5.96 | 7.48 |
+| `red` on `red-wash` | A confusable character | 4.5 | 4.93 | 6.01 |
+| `blue` on `paper` | Links | 4.5 | 5.52 | 9.02 |
+| `blue` on `letter` | Links and postmarks in sections | 4.5 | 5.99 | 8.03 |
+| `blue` on `blue-wash` | A postmark under the pointer | 4.5 | 5.12 | 5.55 |
+| `on-blue` on `blue` | Primary button | 4.5 | 5.99 | 9.02 |
+| `on-red` on `red` | Destructive button | 4.5 | 5.96 | 8.40 |
+| `on-post` on `post` | Navigation on the field | 4.5 | 9.08 | 9.99 |
+| `on-post-2` on `post` | Secondary text on the field | 4.5 | 5.09 | 6.75 |
+| `spot-ink` on `clay` | Small text on a stamp | 4.5 | 6.08 | 4.90 |
+| `spot-ink` on `sage` | The same | 4.5 | 6.47 | 5.27 |
+| `spot-ink` on `honey` | The same | 4.5 | 7.88 | 6.47 |
+| `spot-ink` on `blush` | The same | 4.5 | 7.58 | 6.06 |
+| `spot-ink` on `heather` | The same | 4.5 | 6.79 | 5.46 |
+| `spot-mark` on `clay` | A stamp's count and picture | 3 | 4.25 | 3.42 |
+| `spot-mark` on `sage` | The same | 3 | 4.52 | 3.69 |
+| `spot-mark` on `honey` | The same | 3 | 5.51 | 4.52 |
+| `spot-mark` on `blush` | The same | 3 | 5.30 | 4.24 |
+| `spot-mark` on `heather` | The same | 3 | 4.75 | 3.82 |
+| `ink` on `clay-wash` | Text on a section's side | 4.5 | 8.02 | 8.57 |
+| `ink` on `sage-wash` | The same | 4.5 | 8.28 | 8.39 |
+| `ink` on `honey-wash` | The same | 4.5 | 9.22 | 8.01 |
+| `ink` on `blush-wash` | The same | 4.5 | 9.05 | 8.13 |
+| `ink` on `heather-wash` | The same | 4.5 | 8.54 | 8.36 |
+| `display` on `clay-wash` | A section's title | 4.5 | 6.18 | 8.36 |
+| `display` on `sage-wash` | The same | 4.5 | 6.38 | 8.18 |
+| `display` on `honey-wash` | The same | 4.5 | 7.11 | 7.82 |
+| `display` on `blush-wash` | The same | 4.5 | 6.97 | 7.93 |
+| `display` on `heather-wash` | The same | 4.5 | 6.58 | 8.16 |
+| `edge` on `paper` | Control borders | 3 | 3.72 | 4.26 |
+| `edge` on `letter` | Control borders in sections | 3 | 4.03 | 3.79 |
+| `edge` on `post` | The current page's label on the field | 3 | 3.23 | 3.07 |
+| `blue` on `paper` | Focus ring | 3 | 5.52 | 9.02 |
+| `blue` on `letter` | Focus ring and postmark border in sections | 3 | 5.99 | 8.03 |
+| `ink` on `clay-wash` | Focus ring on a section's side | 3 | 8.02 | 8.57 |
+| `on-post` on `post` | Focus ring on the field | 3 | 9.08 | 9.99 |
+| `postmark` on `post` | The postmark across a page's top, which the page also says in words | 3 | 3.89 | 5.98 |
+| `red` on `letter` | The red flag on the envelope's band | 3 | 5.96 | 7.48 |
+| `blue` on `rule` | A progress bar's fill on its track | 3 | 4.51 | 5.97 |
 
 ### Type
 
@@ -331,8 +361,8 @@ apart, 48 px below 640 px.
 Corners are nearly square: 3 px for paper, 4 px for controls, dialogs and
 notices. Only a postmark is round.
 
-A section is one sheet of white paper with its ink down one side (above the rows
-below 1344 px). Rows are separated by lines, not boxes, and nothing on a sheet is
+A section is one sheet of white paper with a wash of its ink down one side (above the
+rows below 1344 px). Rows are separated by lines, not boxes, and nothing on a sheet is
 a card. Stamps have a shadow, because they lie on the field, and so does what
 floats above the page: the sheet, dialogs, toasts and menus. Behind a sheet or
 dialog, a scrim keeps the page visible as context.
@@ -386,8 +416,8 @@ layer (`<dialog>` opened with `showModal()`).
 | Component | Rules |
 |---|---|
 | Stamp | White paper with half a hole every 17 px along each side, so that two stamps share whole holes. A link to its section, whose name is the count and the words after it. Its ink, the picture (hidden from screen readers), the count, and what it counts. Without a count: no ink, and what is being counted, or that it didn't finish. |
-| Section | Its title, how the result was found, and the picture with its legend on its ink; the rows on white beside it. The side's content stays in view beside a long list. |
-| Postmark across the top | A date in two circles and six waves, in white on the field. The page says the same in words. |
+| Section | Its title, how the result was found, and the picture with its legend on a wash of its ink; the rows on white beside it. The picture lies on the full ink, as on the stamp. The side's content stays in view beside a long list. |
+| Postmark across the top | A date in two circles and six waves, in a dusty blue. The page says the same in words. |
 | Envelope | The band is 14 px wide on its left edge. The flap lists From (name in the serif, address in mono below it), To, Date, Subject and the names and sizes of attachments; the letter below holds the text, with `dir="auto"` and the message's language when it declares one. Where Quietpost flags something, such as a lookalike address, a link that goes elsewhere or hidden text, the band turns red beside it. |
 | Row | The outside text (name, address, subject) sits in a 10 px band; Quietpost's figures and the postmark sit outside it, to the right on laptops and below on phones. |
 | Postmark on a row | 32 px tall with a 44 px hit area, blue border, three waves and the source's date. Its accessible name says what it opens: "Open the email from 14 Nov". |
@@ -536,7 +566,7 @@ blocks the microphone, the button says how to allow it for this site.
 ## Accessibility
 
 - Every control works from the keyboard, in the order it appears, with a
-  visible focus ring: 3 px of `blue`, 2 px outside the control, and white on the
+  visible focus ring: 3 px of `blue`, 2 px outside the control, and `on-post` on the
   field.
 - A skip link is the first thing on every page. Each page has the landmarks
   `nav` and `main`, one `h1`, and headings in order.

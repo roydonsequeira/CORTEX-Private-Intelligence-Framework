@@ -18,12 +18,14 @@
 
   /* ---------- Type roles ---------- */
   .page-title {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: 3.25rem;
     line-height: 4.5rem;
     letter-spacing: -0.012em;
   }
   .section-title {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: 1.5rem;
     line-height: 2.25rem;
@@ -921,6 +923,7 @@
     padding: var(--s-4) var(--s-4) var(--s-7);
   }
   .sheet-title {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: 1.5rem;
     line-height: 2.25rem;
@@ -1040,6 +1043,7 @@
     padding: var(--s-5) var(--s-5) var(--s-2);
   }
   .modal-title {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: var(--fs-sub);
     line-height: var(--lh-sub);
@@ -1189,7 +1193,7 @@
     padding: 0;
     list-style: none;
   }
-  /* The current page: heavier, on a white label, and aria-current. Not colour alone. */
+  /* The current page: heavier, on a label with an edge, and aria-current. Not colour alone. */
   .nav-link {
     display: flex;
     align-items: center;
@@ -1211,15 +1215,14 @@
     height: 26px;
     margin: 0 -2px;
   }
-  .on-post .nav-link[aria-current="page"] {
-    background: var(--spot-paper);
-    color: var(--spot-ink);
+  .nav-link[aria-current="page"],
+  .tab[aria-current="page"] {
+    box-shadow: inset 0 0 0 1.5px var(--edge);
     font-weight: 700;
   }
-  /* On white, Qutie is drawn in ink around a white face. */
-  .on-post .nav-link[aria-current="page"] .qutie-body,
-  .sheet .nav-link .qutie-body {
-    stroke: var(--spot-ink);
+  .on-post :is(.nav-link, .tab)[aria-current="page"] {
+    background: var(--letter);
+    color: var(--ink);
   }
   .sheet .nav-link {
     color: var(--ink);
@@ -1228,14 +1231,8 @@
     background: var(--post);
     color: var(--on-post);
   }
-  .sheet .nav-link[aria-current="page"] .qutie-body {
-    stroke: var(--on-post);
-  }
   @media (hover: hover) and (pointer: fine) {
-    .on-post .nav-link:hover:not([aria-current="page"]) {
-      background: rgb(255 255 255 / 0.14);
-    }
-    .sheet .nav-link:hover:not([aria-current="page"]) {
+    .nav-link:hover:not([aria-current="page"]) {
       background: var(--hover);
     }
   }
@@ -1348,11 +1345,6 @@
     line-height: var(--lh-small);
     text-decoration: none;
   }
-  .on-post .tab[aria-current="page"] {
-    background: var(--spot-paper);
-    color: var(--spot-ink);
-    font-weight: 700;
-  }
   .shell:has(> .bottombar) {
     --toast-offset: var(--bottombar-h);
     padding-bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
@@ -1439,6 +1431,7 @@
     margin-top: var(--s-4);
   }
   .sub-title {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: var(--fs-sub);
     line-height: var(--lh-sub);

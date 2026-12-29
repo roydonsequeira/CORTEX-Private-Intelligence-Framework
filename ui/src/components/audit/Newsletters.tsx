@@ -13,7 +13,7 @@ export function NewslettersSection({ loaded }: { loaded: Loaded<Newsletters> }) 
     <AuditSection
       id="newsletters"
       title="Newsletters you never open"
-      spot="gold"
+      spot="honey"
       loaded={loaded}
       intro={({ lists, opens_known, never_opened }) =>
         lists > 0 && opens_known ? (

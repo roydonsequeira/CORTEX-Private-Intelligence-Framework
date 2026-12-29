@@ -7,50 +7,91 @@
 :root {
   color-scheme: light;
 
-  --paper: #ECEFFC;
-  --letter: #FFFFFF;
-  --ink: #10143A;
-  --ink-2: #4A5080;
-  --rule: #C6CCEC;
-  --edge: #6A73A6;
-  --tint: #DDE3FF;
-  --tint-line: #6B7DF0;
-  --red: #C2220C;
-  --red-wash: #FFE3DC;
-  --blue: #1F35D6;
-  --blue-wash: #DEE4FF;
-  --on-red: #FFFFFF;
-  --on-blue: #FFFFFF;
-  --post: #1F35D6;
+  --paper: #FAF4EA;
+  --letter: #FFFEFB;
+  --ink: #443730;
+  --ink-2: #6F6159;
+  --display: #574740;
+  --rule: #E9DDCB;
+  --edge: #8D7B68;
+  --tint: #E6EAEE;
+  --tint-line: #A3B3C5;
+  --red: #A5452F;
+  --red-wash: #F8E5DC;
+  --blue: #44658A;
+  --blue-wash: #E6EDF4;
+  --on-red: #FFFEFB;
+  --on-blue: #FFFEFB;
 
-  --hover: rgb(16 20 58 / 0.06);
-  --scrim: rgb(10 13 48 / 0.55);
-  --float-shadow: 0 2px 4px rgb(10 13 48 / 0.12), 0 24px 56px rgb(10 13 48 / 0.32);
+  /* The field, what is written on it, and the postmark struck across it. */
+  --post: #F2E3CF;
+  --on-post: #443730;
+  --on-post-2: #6B5C50;
+  --postmark: #5D7291;
+
+  /* The inks of the stamps, one for each finding, and a wash of each for the side
+     of its section. */
+  --clay: #E9B09C;
+  --clay-wash: #F3D1C3;
+  --sage: #B4C9A9;
+  --sage-wash: #D3DFCB;
+  --honey: #EFD39B;
+  --honey-wash: #F6E5C4;
+  --blush: #EDCACA;
+  --blush-wash: #F5E0DE;
+  --heather: #CDC3DF;
+  --heather-wash: #E2DCEB;
+  --spot-paper: #FFFEFB;
+
+  --hover: rgb(68 55 48 / 0.06);
+  --scrim: rgb(52 40 32 / 0.42);
+  --stamp-shadow: drop-shadow(0 1px 1px rgb(96 70 46 / 0.14)) drop-shadow(0 10px 20px rgb(96 70 46 / 0.13));
+  --float-shadow: 0 2px 4px rgb(96 70 46 / 0.08), 0 20px 48px rgb(96 70 46 / 0.2);
+  --post-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='28'%3E%3Cg fill='none' stroke='%238A6A45' stroke-opacity='.09' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4.2'/%3E%3Cpath d='M11.5 10.5l3 3'/%3E%3Ccircle cx='27' cy='22' r='4.2'/%3E%3Cpath d='M29.5 24.5l3 3'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --paper: #0D1134;
-    --letter: #181D49;
-    --ink: #EEF0FF;
-    --ink-2: #B0B8EA;
-    --rule: #2F3673;
-    --edge: #7B86CC;
-    --tint: #232B70;
-    --tint-line: #6576F0;
-    --red: #FF9D86;
-    --red-wash: #4A2230;
-    --blue: #AAB8FF;
-    --blue-wash: #28327E;
-    --on-red: #0D1134;
-    --on-blue: #0D1134;
-    --post: #1C2DB9;
+    --paper: #241D19;
+    --letter: #2F2621;
+    --ink: #F1E6D8;
+    --ink-2: #C2B2A2;
+    --display: #F0E3D3;
+    --rule: #463A32;
+    --edge: #8F7E70;
+    --tint: #36404A;
+    --tint-line: #6F8499;
+    --red: #F0A78F;
+    --red-wash: #4D3027;
+    --blue: #A8C2DB;
+    --blue-wash: #33434F;
+    --on-red: #241D19;
+    --on-blue: #241D19;
 
-    --hover: rgb(238 240 255 / 0.08);
-    --scrim: rgb(3 5 24 / 0.68);
-    --float-shadow: 0 0 0 1px #2F3673, 0 24px 56px rgb(3 5 24 / 0.6);
+    --post: #41342D;
+    --on-post: #F4E9DA;
+    --on-post-2: #D0C0AF;
+    --postmark: #C9B49C;
+
+    --clay: #D99B86;
+    --clay-wash: #4D3B33;
+    --sage: #9FB794;
+    --sage-wash: #444036;
+    --honey: #DDBF85;
+    --honey-wash: #4E4133;
+    --blush: #DBB3B3;
+    --blush-wash: #4E3F3B;
+    --heather: #B9AECF;
+    --heather-wash: #483E40;
+    --spot-paper: #F1E5D5;
+
+    --hover: rgb(241 230 216 / 0.08);
+    --scrim: rgb(18 13 10 / 0.6);
+    --stamp-shadow: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)) drop-shadow(0 12px 22px rgb(0 0 0 / 0.26));
+    --float-shadow: 0 0 0 1px #463A32, 0 20px 48px rgb(14 10 7 / 0.5);
+    --post-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='28'%3E%3Cg fill='none' stroke='%23FFE9CC' stroke-opacity='.045' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4.2'/%3E%3Cpath d='M11.5 10.5l3 3'/%3E%3Ccircle cx='27' cy='22' r='4.2'/%3E%3Cpath d='M29.5 24.5l3 3'/%3E%3C/g%3E%3C/svg%3E");
   }
 }
 
@@ -58,45 +99,51 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --paper: #0D1134;
-  --letter: #181D49;
-  --ink: #EEF0FF;
-  --ink-2: #B0B8EA;
-  --rule: #2F3673;
-  --edge: #7B86CC;
-  --tint: #232B70;
-  --tint-line: #6576F0;
-  --red: #FF9D86;
-  --red-wash: #4A2230;
-  --blue: #AAB8FF;
-  --blue-wash: #28327E;
-  --on-red: #0D1134;
-  --on-blue: #0D1134;
-  --post: #1C2DB9;
+  --paper: #241D19;
+  --letter: #2F2621;
+  --ink: #F1E6D8;
+  --ink-2: #C2B2A2;
+  --display: #F0E3D3;
+  --rule: #463A32;
+  --edge: #8F7E70;
+  --tint: #36404A;
+  --tint-line: #6F8499;
+  --red: #F0A78F;
+  --red-wash: #4D3027;
+  --blue: #A8C2DB;
+  --blue-wash: #33434F;
+  --on-red: #241D19;
+  --on-blue: #241D19;
 
-  --hover: rgb(238 240 255 / 0.08);
-  --scrim: rgb(3 5 24 / 0.68);
-  --float-shadow: 0 0 0 1px #2F3673, 0 24px 56px rgb(3 5 24 / 0.6);
+  --post: #41342D;
+  --on-post: #F4E9DA;
+  --on-post-2: #D0C0AF;
+  --postmark: #C9B49C;
+
+  --clay: #D99B86;
+  --clay-wash: #4D3B33;
+  --sage: #9FB794;
+  --sage-wash: #444036;
+  --honey: #DDBF85;
+  --honey-wash: #4E4133;
+  --blush: #DBB3B3;
+  --blush-wash: #4E3F3B;
+  --heather: #B9AECF;
+  --heather-wash: #483E40;
+  --spot-paper: #F1E5D5;
+
+  --hover: rgb(241 230 216 / 0.08);
+  --scrim: rgb(18 13 10 / 0.6);
+  --stamp-shadow: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3)) drop-shadow(0 12px 22px rgb(0 0 0 / 0.26));
+  --float-shadow: 0 0 0 1px #463A32, 0 20px 48px rgb(14 10 7 / 0.5);
+  --post-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='28'%3E%3Cg fill='none' stroke='%23FFE9CC' stroke-opacity='.045' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4.2'/%3E%3Cpath d='M11.5 10.5l3 3'/%3E%3Ccircle cx='27' cy='22' r='4.2'/%3E%3Cpath d='M29.5 24.5l3 3'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 /* Tokens that are the same in both themes. */
 :root {
-  /* The inks the stamps are printed in: one for each finding, the same in both
-     themes, and always with --spot-ink on them. */
-  --tomato: #FF5B3A;
-  --green: #1FC28B;
-  --gold: #FFC32B;
-  --pink: #FF9CCB;
-  --lilac: #B9A8FF;
-  --spot-ink: #10143A;
-  --spot-paper: #FFFFFF;
-  /* Text on the blue field (--post). */
-  --on-post: #FFFFFF;
-  --on-post-2: #DCE2FF;
-
-  /* The print inside an envelope that keeps a letter from being read through
-     the paper. Companies print their mark in it; this one is a small Q. */
-  --post-print: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='28'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.09' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4.2'/%3E%3Cpath d='M11.5 10.5l3 3'/%3E%3Ccircle cx='27' cy='22' r='4.2'/%3E%3Cpath d='M29.5 24.5l3 3'/%3E%3C/g%3E%3C/svg%3E");
+  /* On a stamp: small text, and the count and the picture, which are large and softer. */
+  --spot-ink: #443730;
+  --spot-mark: #5E4D45;
 
   /* The --font-* variables come from next/font (src/app/fonts.ts). */
   --ui-sans: var(--font-next-ext, ui-sans-serif), var(--font-next-latin, ui-sans-serif), "Segoe UI",
@@ -183,6 +230,7 @@
   --color-letter: var(--letter);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
+  --color-display: var(--display);
   --color-rule: var(--rule);
   --color-edge: var(--edge);
   --color-tint: var(--tint);
@@ -193,11 +241,11 @@
   --color-blue-wash: var(--blue-wash);
   --color-on-blue: var(--on-blue);
   --color-post: var(--post);
-  --color-tomato: var(--tomato);
-  --color-green: var(--green);
-  --color-gold: var(--gold);
-  --color-pink: var(--pink);
-  --color-lilac: var(--lilac);
+  --color-clay: var(--clay);
+  --color-sage: var(--sage);
+  --color-honey: var(--honey);
+  --color-blush: var(--blush);
+  --color-heather: var(--heather);
   --color-on-red: var(--on-red);
 
   --font-sans: var(--ui-sans);

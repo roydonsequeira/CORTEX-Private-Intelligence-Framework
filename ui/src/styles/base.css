@@ -37,14 +37,14 @@
     text-underline-offset: 0.2em;
   }
 
-  /* 3 px, 2 px outside the control: blue on paper, white on the blue field. */
+  /* 3 px, 2 px outside the control: blue on paper, and in the text's colour on the field. */
   :focus-visible {
     outline: 3px solid var(--focus, var(--blue));
     outline-offset: 2px;
   }
 
   ::selection {
-    background: var(--gold);
+    background: var(--honey);
     color: var(--spot-ink);
   }
 

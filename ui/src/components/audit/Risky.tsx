@@ -33,7 +33,7 @@ export function RiskySection({ loaded }: { loaded: Loaded<Risky> }) {
     <AuditSection
       id="risky"
       title="Senders that look risky"
-      spot="pink"
+      spot="blush"
       loaded={loaded}
       intro={() => (
         <p className="method">

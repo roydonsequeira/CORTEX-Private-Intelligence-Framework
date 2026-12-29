@@ -10,7 +10,7 @@ type HeroProps = {
   stamps?: ReactNode;
 };
 
-/** The top of every page: its title on the blue field, with its stamps. */
+/** The top of every page: its title on the field, with its stamps. */
 export function Hero({ title, children, aside, stamps }: HeroProps) {
   return (
     <header className="hero on-post">

@@ -117,7 +117,7 @@ function unknown(state: "loading" | "failed", counting: string): { value: null; 
 }
 
 function WaitingStamp({ loaded }: { loaded: Loaded<Waiting> }) {
-  const base = { spot: "tomato", href: "#waiting" } as const;
+  const base = { spot: "clay", href: "#waiting" } as const;
   if (loaded.section.state !== "ready") {
     return <Stamp {...base} {...unknown(loaded.section.state, "Looking for people who wait")} />;
   }
@@ -133,7 +133,7 @@ function WaitingStamp({ loaded }: { loaded: Loaded<Waiting> }) {
 }
 
 function OrganisationsStamp({ loaded }: { loaded: Loaded<Organisations> }) {
-  const base = { spot: "green", href: "#organisations" } as const;
+  const base = { spot: "sage", href: "#organisations" } as const;
   if (loaded.section.state !== "ready") {
     return <Stamp {...base} {...unknown(loaded.section.state, "Looking for who has your address")} />;
   }
@@ -152,7 +152,7 @@ function OrganisationsStamp({ loaded }: { loaded: Loaded<Organisations> }) {
 }
 
 function NewslettersStamp({ loaded }: { loaded: Loaded<Newsletters> }) {
-  const base = { spot: "gold", href: "#newsletters" } as const;
+  const base = { spot: "honey", href: "#newsletters" } as const;
   if (loaded.section.state !== "ready") {
     return <Stamp {...base} {...unknown(loaded.section.state, "Looking for newsletters you never open")} />;
   }
@@ -177,7 +177,7 @@ function NewslettersStamp({ loaded }: { loaded: Loaded<Newsletters> }) {
 }
 
 function RiskyStamp({ loaded }: { loaded: Loaded<Risky> }) {
-  const base = { spot: "pink", href: "#risky" } as const;
+  const base = { spot: "blush", href: "#risky" } as const;
   if (loaded.section.state !== "ready") {
     return <Stamp {...base} {...unknown(loaded.section.state, "Checking who really sent it")} />;
   }

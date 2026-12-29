@@ -14,7 +14,7 @@ type CoverProps = {
   children: ReactNode;
 };
 
-/** A section of a page: its title and picture in its ink on one side, what was found on the other. */
+/** A section of a page: its title and picture on one side, in its ink, what was found on the other. */
 export function Cover({ id, title, spot, intro, picture, busy, children }: CoverProps) {
   return (
     <section className="cover" id={id} data-spot={spot} aria-labelledby={`${id}-title`} aria-busy={busy}>

@@ -1,4 +1,4 @@
-/* The blue field, the stamps and what is printed with them:
+/* The field, the stamps and what is printed with them:
    docs/design/ui.md, "The stamp sheet". */
 @layer components {
   /* ---------- The field: the inside of an envelope ---------- */
@@ -20,7 +20,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .on-post .btn:hover:not(:disabled) {
-      --btn-bg: rgb(255 255 255 / 0.16);
+      --btn-bg: var(--hover);
     }
   }
 
@@ -32,11 +32,11 @@
   }
   .qutie-body {
     fill: none;
-    stroke: var(--on-post);
+    stroke: var(--display);
     stroke-linecap: round;
   }
   .qutie-head {
-    fill: var(--lilac);
+    fill: var(--heather);
   }
   .qutie-eye {
     fill: var(--spot-ink);
@@ -60,6 +60,7 @@
   .wordmark-drawn {
     display: inline-flex;
     align-items: flex-end;
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: 1.375rem;
     line-height: 2.5rem;
@@ -134,11 +135,11 @@
   }
   .cancel-line {
     fill: none;
-    stroke: var(--on-post);
+    stroke: var(--postmark);
     stroke-width: 3;
   }
   .cancel-text {
-    fill: var(--on-post);
+    fill: var(--postmark);
     font-family: var(--ui-sans);
     font-size: 14.5px;
     font-weight: 700;
@@ -146,7 +147,7 @@
   }
   .cancel-day,
   .cancel-year {
-    fill: var(--on-post);
+    fill: var(--postmark);
     font-family: var(--ui-display);
     font-size: 21px;
     text-anchor: middle;
@@ -161,7 +162,7 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: var(--s-5);
     /* On the sheet, because a stamp's own edge is cut out with a mask. */
-    filter: drop-shadow(0 1px 1px rgb(8 12 60 / 0.35)) drop-shadow(0 14px 22px rgb(8 12 60 / 0.35));
+    filter: var(--stamp-shadow);
   }
   .stamp {
     position: relative;
@@ -229,14 +230,14 @@
     height: auto;
   }
   .art-ink {
-    fill: var(--spot-ink);
+    fill: var(--spot-mark);
   }
   .art-paper {
     fill: var(--spot-paper);
   }
   .art-line {
     fill: none;
-    stroke: var(--spot-ink);
+    stroke: var(--spot-mark);
   }
   .art-line-paper {
     stroke: var(--spot-paper);
@@ -255,6 +256,7 @@
     align-items: flex-end;
     height: 36cqi;
     margin-top: 2cqi;
+    color: var(--spot-mark);
     font-family: var(--ui-display);
     font-size: var(--size);
     line-height: 1.2;
@@ -267,20 +269,25 @@
     line-height: 1.24;
     text-wrap: pretty;
   }
-  [data-spot="tomato"] {
-    --spot: var(--tomato);
+  [data-spot="clay"] {
+    --spot: var(--clay);
+    --spot-wash: var(--clay-wash);
   }
-  [data-spot="green"] {
-    --spot: var(--green);
+  [data-spot="sage"] {
+    --spot: var(--sage);
+    --spot-wash: var(--sage-wash);
   }
-  [data-spot="gold"] {
-    --spot: var(--gold);
+  [data-spot="honey"] {
+    --spot: var(--honey);
+    --spot-wash: var(--honey-wash);
   }
-  [data-spot="pink"] {
-    --spot: var(--pink);
+  [data-spot="blush"] {
+    --spot: var(--blush);
+    --spot-wash: var(--blush-wash);
   }
-  [data-spot="lilac"] {
-    --spot: var(--lilac);
+  [data-spot="heather"] {
+    --spot: var(--heather);
+    --spot-wash: var(--heather-wash);
   }
   /* Not counted yet: paper with no print on it, at the size it will have. */
   .stamp[data-blank] .stamp-print {
@@ -369,7 +376,7 @@
     }
   }
 
-  /* ---------- A section: its title in its ink, and what was found ---------- */
+  /* ---------- A section: its title on a wash of its ink, and what was found ---------- */
   .cover {
     max-width: 74rem;
     scroll-margin-top: var(--s-5);
@@ -380,10 +387,10 @@
     margin-top: var(--s-6);
   }
   .cover-side {
-    --focus: var(--spot-ink);
+    --focus: var(--ink);
     border-radius: var(--r-paper) var(--r-paper) 0 0;
-    background: var(--spot);
-    color: var(--spot-ink);
+    background: var(--spot-wash);
+    color: var(--ink);
   }
   .cover-side-in {
     display: flex;
@@ -406,6 +413,11 @@
   .cover-picture {
     flex: 0 0 11rem;
     margin: 0;
+  }
+  /* The picture as it is on the stamp, on the stamp's own ink. */
+  .cover-picture .art {
+    border-radius: var(--r-paper);
+    background: var(--spot);
   }
   .cover-picture figcaption {
     margin-top: var(--s-3);
@@ -460,6 +472,7 @@
     font-variant-numeric: tabular-nums;
   }
   .figure-value {
+    color: var(--display);
     font-family: var(--ui-display);
     font-size: 1.75rem;
     line-height: 2.25rem;
@@ -486,8 +499,13 @@
   /* ---------- Forced colours: edges in place of the inks ---------- */
   @media (forced-colors: active) {
     .stamp-print,
-    .cover {
+    .cover,
+    :is(.nav-link, .tab)[aria-current="page"] {
       border: 1px solid CanvasText;
+    }
+    /* A drawing keeps its own colours in this mode, and so its ground. */
+    .cover-picture .art {
+      background: none;
     }
     .page-body::before {
       display: none;

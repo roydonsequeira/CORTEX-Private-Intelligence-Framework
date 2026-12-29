@@ -46,7 +46,7 @@ export function TrustPage() {
         stamps={
           <>
             <Stamp
-              spot="gold"
+              spot="honey"
               href="#tools"
               value={tools?.length ?? null}
               caption={
@@ -60,7 +60,7 @@ export function TrustPage() {
               <Key teeth={tools?.length ?? 0} />
             </Stamp>
             <Stamp
-              spot="green"
+              spot="sage"
               href="#memory"
               value={kept}
               caption={
@@ -88,7 +88,7 @@ function Tools({ tools, failed }: { tools: ToolSchema[] | null; failed: boolean 
     <Cover
       id="tools"
       title="What the agent can do"
-      spot="gold"
+      spot="honey"
       intro={
         <p className="method">
           Qutie, the agent, can use these tools and no others. While the model reads a file or a page, it has none of
@@ -181,7 +181,7 @@ function Memory({ conversations }: { conversations: number | null }) {
     <Cover
       id="memory"
       title="What Quietpost remembers"
-      spot="green"
+      spot="sage"
       intro={
         <p className="method">
           Quietpost learns facts about you only from your own words. It also keeps your conversations on this computer

@@ -56,7 +56,7 @@ export function ConnectionsView({ stamps, children }: { stamps: ReactNode; child
         <Cover
           id="connections"
           title="Connections"
-          spot="lilac"
+          spot="heather"
           busy={section.state === "loading"}
           intro={
             <p className="method">
@@ -94,7 +94,7 @@ export function ConnectionsView({ stamps, children }: { stamps: ReactNode; child
 }
 
 function ConnectionsStamp({ record, failed }: { record: Record | null; failed: boolean }) {
-  const base = { spot: "lilac", href: "#connections", wide: true } as const;
+  const base = { spot: "heather", href: "#connections", wide: true } as const;
   if (!record) {
     return <Stamp {...base} value={null} caption={failed ? "The record can't be read" : "Reading the record"} />;
   }

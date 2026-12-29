@@ -38,7 +38,7 @@ export function OrganisationsSection({ loaded }: { loaded: Loaded<Organisations>
     <AuditSection
       id="organisations"
       title="Who has your data"
-      spot="green"
+      spot="sage"
       loaded={loaded}
       intro={({ breach_list }) => (
         <p className="method">
