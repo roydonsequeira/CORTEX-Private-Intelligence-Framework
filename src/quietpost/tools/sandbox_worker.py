@@ -43,6 +43,7 @@ from _string import (  # type: ignore[import-not-found]
     formatter_parser,
 )
 from collections.abc import Callable, Mapping, Sequence
+from encodings.aliases import aliases
 from typing import Any
 
 from RestrictedPython import compile_restricted
@@ -69,11 +70,9 @@ SAFE_MODULES = frozenset(
 _SUBMODULES = frozenset({"collections.abc", "json.decoder", "json.encoder"})
 # A few functions of these modules import another one when they are first called. Nothing can
 # be imported once the program runs, so these are loaded before. (The "idna" encoding uses
-# punycode, and ``json.loads`` finds out by itself which of the UTF encodings bytes are in.)
+# punycode.)
 _LOADED_FIRST = (
-    "_sha2", "_strptime", "contextlib", "copy", "encodings.punycode", "encodings.utf_16_be",
-    "encodings.utf_16_le", "encodings.utf_32_be", "encodings.utf_32_le", "encodings.utf_8_sig",
-    "inspect", "warnings",
+    "_sha2", "_strptime", "contextlib", "copy", "encodings.punycode", "inspect", "warnings",
 )
 
 # Longer output and errors are cut. python_exec shows the model far less.
@@ -90,14 +89,19 @@ def main() -> None:
     """Run the one program that Quietpost sends, and answer with what it printed.
 
     Messages are lines of JSON. In: ``code``, ``texts``, ``files`` (whether there is a
-    workspace) and ``seconds``. Out: ``started``, then any number of ``read`` with a path, each
-    answered with ``data`` or an ``error``, and at last ``output`` or ``error``.
+    workspace), ``encodings`` (whether to load them all) and ``seconds``. Out: ``started``, then
+    any number of ``read`` with a path, each answered with ``data`` or an ``error``, and at last
+    ``output``, ``error``, or ``encodings`` if the program needs one that isn't loaded.
     """
     hear, say = _channel()
     given = hear()
     # Ends the process if nobody else does, for example because the server was killed.
     faulthandler.dump_traceback_later(given["seconds"], exit=True)
     _load_modules(given["code"])
+    if given["encodings"]:
+        _load_every_encoding()
+    else:
+        codecs.register(functools.partial(_ask_for_encodings, say, _names_of_encodings()))
     _give_up_effects()
 
     def read(path: str) -> bytes:
@@ -148,50 +152,39 @@ def _load_modules(code: str) -> None:
     for name in SAFE_MODULES:
         _module(name)
     time.localtime()  # reads the time zone, which is a file on Linux
+    # Python imports an encoding when it is first used. This finds "cp1252" in the code.
     with contextlib.suppress(SyntaxError, ValueError, RecursionError, MemoryError):
-        _load_encodings(ast.parse(code))
+        for node in ast.walk(ast.parse(code)):
+            text = node.value if isinstance(node, ast.Constant) else None
+            if isinstance(text, str) and len(text) < 30 and text.replace("-", "_").isidentifier():
+                with contextlib.suppress(Exception):
+                    codecs.lookup(text)
 
 
-def _load_encodings(program: ast.Module) -> None:
-    """Load the encodings that a program can use, as Python imports one when it is first used.
+def _load_every_encoding() -> None:
+    for module in pkgutil.iter_modules(encodings.__path__):
+        if not module.name.endswith("_codec"):  # "bz2_codec" and the like aren't for text
+            with contextlib.suppress(ImportError):  # "mbcs" exists on Windows alone
+                importlib.import_module(f"encodings.{module.name}")
 
-    For most programs this finds "cp1252" in the code. Loading all of them takes 0.3 s on
-    Windows, so that is for a program that can get the name from its data.
+
+def _names_of_encodings() -> frozenset[str]:
+    modules = {module.name for module in pkgutil.iter_modules(encodings.__path__)}
+    return frozenset(modules | aliases.keys())
+
+
+def _ask_for_encodings(say: Callable[[Message], None], known: frozenset[str], name: str) -> None:
+    """What Python calls for an encoding that isn't loaded.
+
+    The name can come from anywhere: from an email, or from ``json``, which finds out by itself
+    how bytes are encoded. Loading all of them takes 0.3 s on Windows. So a program starts
+    without them, and if it asks for one, it is run again with all of them. It can be, because
+    nothing that it did has had an effect outside of this process.
     """
-    if _can_use_any_encoding(program):
-        for module in pkgutil.iter_modules(encodings.__path__):
-            if not module.name.endswith("_codec"):  # "bz2_codec" and the like aren't for text
-                with contextlib.suppress(ImportError):  # "mbcs" exists on Windows alone
-                    importlib.import_module(f"encodings.{module.name}")
-        return
-    for node in ast.walk(program):
-        text = node.value if isinstance(node, ast.Constant) else None
-        if isinstance(text, str) and len(text) < 30 and f"_{text}".replace("-", "_").isidentifier():
-            with contextlib.suppress(Exception):
-                codecs.lookup(text)
-
-
-def _can_use_any_encoding(program: ast.Module) -> bool:
-    """Whether an encoding can come from anywhere but the code, as in ``raw.decode(charset)``.
-
-    It can't in ``raw.decode()`` and ``raw.decode("cp1252")``.
-    """
-    methods, called = {"encode", "decode"}, set()
-    for node in ast.walk(program):  # comes to a call before it comes to its parts
-        if isinstance(node, ast.Call):
-            given = [word.value for word in node.keywords if word.arg in {"encoding", None}]
-            if isinstance(node.func, ast.Attribute) and node.func.attr in methods:
-                called.add(node.func)
-                given += node.args[:1]
-            elif isinstance(node.func, ast.Name) and node.func.id in {"str", "bytes"}:
-                given += node.args[1:2]
-            if not all(isinstance(name, ast.Constant) for name in given):
-                return True
-        elif isinstance(node, ast.Attribute) and node.attr in methods and node not in called:
-            return True  # map(bytes.decode, ...)
-        elif isinstance(node, ast.Constant) and node.value in methods:
-            return True  # getattr(raw, "decode")
-    return False
+    plain = encodings.normalize_encoding(name)
+    if not known.isdisjoint({plain, plain.replace(".", "_")}):
+        say({"encodings": True})
+        os._exit(0)
 
 
 def _give_up_effects() -> None:
