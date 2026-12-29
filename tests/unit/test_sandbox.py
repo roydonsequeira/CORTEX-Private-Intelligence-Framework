@@ -526,6 +526,32 @@ def test_create_sandbox_gives_restricted_backend_the_workspace(tmp_path: Any) ->
 
 
 @pytest.mark.asyncio
+async def test_a_program_ends_with_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The limit per tool call can be shorter than the one per program."""
+    from quietpost.tools import sandbox
+    from quietpost.tools.builtin.code_exec import CodeExecutionTool
+    from quietpost.tools.registry import ToolRegistry
+
+    started: list[subprocess.Popen[bytes]] = []
+    start_worker = sandbox._start_worker
+
+    def start(code: str) -> "subprocess.Popen[bytes]":
+        started.append(start_worker(code))
+        return started[-1]
+
+    monkeypatch.setattr(sandbox, "_start_worker", start)
+    settings = Settings(tool_timeout_seconds=3.0, code_exec_timeout_seconds=60.0)
+    registry = ToolRegistry(settings)
+    registry.register(CodeExecutionTool.from_settings(settings))
+    result = await registry.execute("python_exec", code="while True:\n    pass")
+    assert (result.success, result.error) == (False, "Execution timed out.")
+    try:
+        assert started[0].wait(10) != 0
+    finally:
+        started[0].kill()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("code", "outside"),
     [

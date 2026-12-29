@@ -114,6 +114,8 @@ affected.
   its code can handle. It used to end the tool call, which was then tried again.
 - A program that printed more than about 8,000 characters on Windows, or 64,000 on Linux, was
   reported as "timed out" by the default sandbox, and its output was lost.
+- With `code_exec_timeout_seconds` set higher than `tool_timeout_seconds`, a program went on after
+  its call had ended. It ends with the call now.
 - Code that calls a function with `*args` or `**kwargs`, as most decorators do, failed in the
   default sandbox with `name '_apply_' is not defined`.
 - An attribute that an object doesn't have read as `None` in the default sandbox. It is an error
