@@ -12,7 +12,8 @@ tools. The mail audit runs no generated code and isn't affected.
 
 ### Upgrading from 2.0.0a2
 
-- Run `pipx upgrade quietpost`. The config, the memory and the imported mail work as they are.
+- Stop Quietpost, run `pipx upgrade quietpost`, and start it again. A server that keeps running
+  still has the old sandbox. The config, the memory and the imported mail work as they are.
 - There is no fix for CORTEX 1.x. Move to this version, or set `code_sandbox: container` there.
 - If you wrote a plugin: what it returns now counts as text that someone else wrote, unless it
   says otherwise (see *Changed*).
