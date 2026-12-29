@@ -14,9 +14,11 @@ tools. The mail audit runs no generated code and isn't affected.
 
 - Stop Quietpost, run `pipx upgrade quietpost`, and start it again. A server that keeps running
   still has the old sandbox. The config, the memory and the imported mail work as they are.
-- There is no fix for CORTEX 1.x. Move to this version. If you can't yet, use its container
-  sandbox: run `pip install -e '.[container]'` in the CORTEX folder, set
-  `code_sandbox: container` in `cortex.yaml`, and have Docker running.
+- There is no fix for CORTEX 1.x. Move to this version. If you can't yet, and you installed it
+  from a clone, use its container sandbox: run `pip install -e '.[container]'` in the CORTEX
+  folder, set `code_sandbox: container` in `cortex.yaml`, have Docker running, and restart the
+  server. The Docker Compose stacks of 1.x can't use that sandbox: the API's image has neither
+  the package for it nor access to Docker.
 - If you wrote a plugin: what it returns now counts as text that someone else wrote, unless it
   says otherwise (see *Changed*).
 
