@@ -1,19 +1,23 @@
-"""The README: links that work on PyPI, and a settings table that matches the code.
+"""The README and the two pages it leads to: links that work, and a settings table that
+matches the code.
 
 PyPI shows README.md as the project page and resolves no relative link, so every
-link is absolute, and a link into this repository must name a file that exists.
+link is absolute there, and a link into this repository must name a file that exists.
 """
 
 import re
 import tomllib
 from pathlib import Path
 
+import pytest
 from pydantic import BaseModel
 
 from quietpost.config.settings import _RENAMED_MODEL_SETTINGS, Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+CONFIGURATION = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+PAGES = [ROOT / "docs" / "agent.md", ROOT / "docs" / "configuration.md"]
 REPOSITORY: str = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
     "urls"
 ]["Repository"]
@@ -31,13 +35,19 @@ def _prose(markdown: str) -> str:
     return re.sub(r"`[^`\n]*`", "", without_blocks)
 
 
-def _link_targets() -> list[str]:
-    return re.findall(r"\]\(([^)\s]+)\)", _prose(README))
+def _link_targets(markdown: str = README) -> list[str]:
+    return re.findall(r"\]\(([^)\s]+)\)", _prose(markdown))
 
 
 def _anchor(heading: str) -> str:
     """The anchor GitHub gives a heading."""
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+
+
+def _headings(page: Path) -> set[str]:
+    """The anchors of a page's headings."""
+    text = page.read_text(encoding="utf-8")
+    return {_anchor(heading) for heading in re.findall(r"^#+ (.+)$", text, flags=re.MULTILINE)}
 
 
 def test_every_link_is_absolute_so_it_works_on_pypi() -> None:
@@ -57,18 +67,32 @@ def test_links_into_the_repository_name_files_and_headings_that_exist() -> None:
             local = ROOT / path
             assert local.is_file() if names_a_file else local.is_dir(), target
             if anchor:
-                text = local.read_text(encoding="utf-8")
-                headings = re.findall(r"^#+ (.+)$", text, flags=re.MULTILINE)
-                assert anchor in {_anchor(heading) for heading in headings}, target
+                assert anchor in _headings(local), target
             checked += 1
 
     assert checked > 15
 
 
+@pytest.mark.parametrize("page", PAGES, ids=lambda page: page.name)
+def test_links_between_the_pages_name_files_and_headings_that_exist(page: Path) -> None:
+    checked = 0
+    for target in _link_targets(page.read_text(encoding="utf-8")):
+        if target.startswith("https://"):
+            assert not target.startswith(REPOSITORY + "/blob/"), "a relative link follows a branch"
+            continue
+        path, _, anchor = target.partition("#")
+        linked = (page.parent / path) if path else page
+        assert linked.exists(), target
+        assert not anchor or anchor in _headings(linked), target
+        checked += 1
+
+    assert checked > 3
+
+
 def _documented_settings() -> set[str]:
-    table = README.split("<summary>All settings and their defaults</summary>", 1)[1]
+    table = CONFIGURATION.split("\n## All settings\n", 1)[1]
     names: set[str] = set()
-    for row in table.split("</details>", 1)[0].splitlines():
+    for row in table.split("\n## ", 1)[0].splitlines():
         if row.startswith("| `"):
             names.update(re.findall(r"`([a-z_.]+)`", row.split("|")[1]))
     return names
@@ -89,6 +113,6 @@ def _settings_in_code() -> set[str]:
 
 def test_the_settings_table_lists_every_setting_and_nothing_else() -> None:
     assert _documented_settings() == _settings_in_code()
-    # The 1.x names are still read, and a sentence under the table says so.
+    # The 1.x names are still read, and a sentence on the page says so.
     for old_name in _RENAMED_MODEL_SETTINGS:
-        assert f"`{old_name}`" in README
+        assert f"`{old_name}`" in CONFIGURATION

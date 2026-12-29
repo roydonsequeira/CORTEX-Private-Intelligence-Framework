@@ -38,14 +38,14 @@ contain code the LLM generates from a malicious or injected prompt. By default
 the API is reachable only from the local machine: it binds to `127.0.0.1`,
 accepts browser requests only from the local UI's origin, rejects unknown
 `Host` names (DNS rebinding), and keeps the direct tool-execution endpoint
-disabled. Exposing it beyond loopback without `api_key` is unsupported. See the
-**Security Model** section of the [README](README.md) for what each guardrail
-does and does not guarantee, and [THREAT_MODEL.md](THREAT_MODEL.md) for the code
+disabled. Exposing it beyond loopback without `api_key` is unsupported. See
+[How the agent works](docs/agent.md) for what each guardrail does and does not
+guarantee, and [THREAT_MODEL.md](THREAT_MODEL.md) for the code
 and tests behind each one and the known gaps.
 
 In scope:
 
-- sandbox escapes from `python_exec` (see *Code execution* in the README),
+- sandbox escapes from `python_exec` (see [Code execution](docs/agent.md#code-execution)),
 - filesystem-guard bypasses (workspace-root escape through the filesystem tool,
   `doc_search` or `python_exec`'s read-only `open()`, writes through `open()`,
   extension bypass, reading hidden files such as `.env`, writing into Quietpost's

@@ -42,6 +42,8 @@ tools. The mail audit runs no generated code and isn't affected.
   shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
   (`src/quietpost/tools/plugins/README.md`).
 - A short program in the default sandbox takes 0.2 s instead of 2 s (Windows 11, Python 3.13).
+- The README is a fifth of its length. The settings, the commands and the installation are in
+  `docs/configuration.md`, and how the agent works is in `docs/agent.md`.
 - Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
   class with annotated fields, and the module builds code out of the names of fields.
 

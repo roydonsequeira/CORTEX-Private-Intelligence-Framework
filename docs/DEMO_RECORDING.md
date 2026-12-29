@@ -58,5 +58,7 @@ keep an MP4 alongside and link it. Lessons from the current recording:
 
 ## 4. Wire it into the README
 
-The README embeds `docs/assets/demo.gif` right under the badges. Replace that file
+The README shows `docs/assets/intro.webp`, a film of `quietpost demo`. This recording of the
+agent, `docs/assets/demo.gif`, is still on the PyPI pages of older versions, so don't delete it.
+To put a new recording of the agent into [How the agent works](agent.md), replace that file
 to update the demo; keep it under ~10 MB so it renders inline.
