@@ -855,7 +855,7 @@ async def test_a_program_can_use_every_encoding() -> None:
     code = (
         "for name in result_1.split(','):\n    try:\n"
         "        print(name, 'a'.encode(name), repr(b'abcd'.decode(name)))\n"
-        "    except (LookupError, UnicodeError) as error:\n        print(name, type(error))"
+        "    except (LookupError, UnicodeError) as error:\n        print(name, type(error), error)"
     )
     result = await RestrictedSandbox().run(code, 30.0, {"result_1": given})
     assert result.error is None
