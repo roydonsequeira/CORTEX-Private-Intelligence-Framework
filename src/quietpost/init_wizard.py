@@ -462,7 +462,8 @@ def render_config(
     return (
         f"# Quietpost settings, written by `quietpost init` on {date.today().isoformat()}.\n"
         "# Change them here or with QUIETPOST_<NAME> environment variables, then run\n"
-        "# `quietpost doctor` to check. All settings: see the README.\n\n"
+        "# `quietpost doctor` to check. All settings:\n"
+        "# https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/blob/main/docs/configuration.md\n\n"
         "# Where the models run. Only this computer or your local network is allowed.\n"
         + entries(models)
         + "\n# Memory and other data, kept on this computer.\n"
