@@ -1,9 +1,9 @@
 # Threat model
 
 This file says what Quietpost protects, against what, and which code and tests
-enforce each guard. It covers 2.0.0a2 and what the changelog lists as unreleased: a local
-agent with a chat UI, tools and memory, an audit of your mailbox that uses no model, and a record of outbound
-connections. Reading mail with a model isn't built yet. Its design, and the rules
+enforce each guard. It covers 2.0.0a3: a local agent with a chat UI, tools and memory,
+an audit of your mailbox that uses no model, and a record of outbound connections.
+Reading mail with a model isn't in use yet. Its design, and the rules
 it must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A rule moves
 into this file when the code and the test that enforce it are merged.
 
@@ -41,7 +41,7 @@ Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.git
 | Tools reach only the workspace. A path must resolve inside the workspace folder, through any links; hidden files and folders are refused; a link swapped in after the check can't redirect the read or the write. Quietpost's own package and the plugins folder can't be written, and writes are limited to `allowed_write_extensions` (`.txt`, `.md`, `.json`, `.csv`, `.py` by default). | `tools/workspace.py`, `tools/builtin/filesystem.py` | `tests/unit/test_tools.py`, `tests/security/test_sr06_fs_toctou.py` |
 | A file is written only when your own words ask to save one, and an existing file is replaced only when you ask for that. Text the agent reads never counts as you asking, and neither does text you quote, or paste after a request such as "summarize this". A paste with no quote marks and no such request can't be told apart from your own words. | `agent/executor.py`, `provenance.py` | `tests/unit/test_kernel.py`, `tests/security/test_sr03_instruction_text.py` |
 | `web_fetch` opens only web addresses you wrote in the conversation; addresses from a file, a page or the model's guess are refused. The path and query must match what you wrote, and the host must match as written. It refuses loopback, private, link-local and reserved addresses, checks again at each redirect, and reads at most 2 MB. | `agent/executor.py`, `tools/builtin/web_fetch.py`, `network.py` | `tests/unit/test_kernel.py`, `tests/unit/test_tools.py` |
-| Code the model writes runs under RestrictedPython in a separate process, with a time limit (10 seconds by default). Its `open()` reads the workspace and can't write. With `code_sandbox: container`, each run uses a Docker container with no network instead. The default sandbox is best effort; [SECURITY.md](SECURITY.md) says what that means. | `tools/sandbox.py`, `tools/builtin/code_exec.py` | `tests/unit/test_sandbox.py` |
+| Code the model writes runs under RestrictedPython in a process of its own, with a time limit (10 seconds by default). Of Quietpost's code, that process holds only the module that runs the program (`sandbox_worker.py`), and of the server's environment variables only the few that Python needs. Before the code runs, an audit hook refuses files, sockets, other processes and imports for the rest of the process's life. On Linux and macOS the kernel also refuses to open a file or a socket for it, and to start another process unless the server runs as root or, on Linux, with `CAP_SYS_ADMIN` or `CAP_SYS_RESOURCE`. That holds where the system lets the process set the limits. Changes that need no open file, such as making a folder or a link, or renaming or deleting a file, are refused by the hook alone. Its `open()` asks the server, which reads a workspace file and never writes one. The server reads what the process answers as JSON, and keeps count itself of whether the code was given text from outside. With `code_sandbox: container`, each run uses a Docker container with no network instead. The default sandbox is best effort; [SECURITY.md](SECURITY.md) says what that means. | `tools/sandbox.py`, `tools/sandbox_worker.py`, `tools/builtin/code_exec.py` | `tests/unit/test_sandbox.py`, `tests/unit/test_sandbox_properties.py`, `tests/security/test_sandbox_escape.py` |
 | A model call that has text from a file, a web page, a document or an email offers no tools, so an order in that text has nothing to act with. Every message says who wrote it, and one that doesn't say counts as text from outside. Both model clients check this before they send a request, and raise an error for a call that has both. The model that picks tools is told which tool returned a text and how long it is. A second call, which sees the text and has no tools, writes the answer, or the contents of a file you asked to save. A program that you ask it to write and run is written by a call that isn't shown the text, so an order in the text can't become code that runs. What a program from a file prints counts as text from outside too. An answer written from such text is kept from the model that picks tools in later turns too. | `models/origin.py`, `models/provider.py`, `models/openai_compat.py`, `agent/executor.py`, `agent/kernel.py` | `tests/security/test_outside_text.py` |
 | A plan, a branch of a tree search and a supervisor's subtask decide what a model with tools is asked to do, so none of them is written from text from outside. The guards on files and addresses go by what you typed, not by a model's rewording of it. | `agent/planner.py`, `agent/loop.py`, `agent/supervisor.py` | `tests/security/test_outside_text.py` |
 | When the plan needs no tool (a direct answer, a refusal, writing code without running it), the model gets no tool schemas. A tool call in a reply to a request that offered none isn't run. | `agent/kernel.py`, `agent/executor.py` | `tests/unit/test_kernel.py`, `tests/security/test_outside_text.py` |
@@ -123,7 +123,16 @@ the limits.
 - The record of connections can't show name lookups (DNS), sockets that a library
   opens in C, UDP, or what other programs do, Ollama among them. Someone who can
   write the file can compute its hashes again.
-- The default sandbox runs RestrictedPython, which is best effort. Use
+- The default sandbox is best effort. On Windows nothing outside Python holds its process. On
+  Linux and macOS the kernel refuses to open a file or a socket for it, and to start another
+  process. What needs no open file, the kernel allows: making a folder or a link, changing
+  rights, and renaming, emptying or deleting a file by its name. There only the audit hook
+  refuses. The kernel doesn't limit how many processes root starts, nor on Linux a process with
+  `CAP_SYS_ADMIN` or `CAP_SYS_RESOURCE`. So when the server runs as root, as it does in the
+  Docker stacks, or with one of these capabilities, only the hook refuses those. And where the
+  system doesn't let the process set the limits, as a seccomp profile can, the process goes on
+  with the hook alone. Code that got past the guards on names could also ask whether a file
+  exists and how large it is, and a bug in Python itself could undo the hook. Use
   `code_sandbox: container` for code you don't trust.
 - With `code_sandbox: container`, the code and the texts it uses are part of the container's
   start command. Anyone who can use the Docker daemon can read them there while the container

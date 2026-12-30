@@ -13,6 +13,9 @@ import sys
 from pathlib import Path
 
 MAX_READ_BYTES = 1_048_576
+# As long as a path can be on Linux. Resolving one looks at every folder on the way, and the
+# time for that grows with the square of the length.
+MAX_PATH_CHARS = 4_096
 # "C:/..." or "c:\..." (after backslashes are normalised to "/").
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:(/|$)")
 
@@ -25,6 +28,10 @@ def resolve_workspace_path(root: Path, raw_path: str) -> Path:
     paths (drive letters, UNC) and any ".." traversal are rejected, and the
     resolved path (symlinks followed) must still be inside the root.
     """
+    if len(raw_path) > MAX_PATH_CHARS:
+        raise OSError(
+            f"The path is too long: {len(raw_path):,} characters. The limit is {MAX_PATH_CHARS:,}."
+        )
     cleaned = raw_path.strip().replace("\\", "/")
     denied = OSError(
         f"Access denied: '{raw_path}' is outside the Quietpost workspace. "
@@ -55,7 +62,10 @@ def resolve_workspace_path(root: Path, raw_path: str) -> Path:
         or _WINDOWS_DRIVE.match(cleaned)
     ):
         raise denied
-    resolved = (root / candidate).resolve()
+    try:
+        resolved = (root / candidate).resolve()
+    except RuntimeError as exc:  # Python 3.12, for a link that leads back to itself
+        raise OSError(f"Cannot open '{raw_path}': a link there leads back to itself.") from exc
     if not resolved.is_relative_to(root):
         raise denied
     return resolved

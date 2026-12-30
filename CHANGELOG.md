@@ -4,7 +4,23 @@ All notable changes to Quietpost, called CORTEX before 2.0, are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0a3] - 2026-12-29
+
+A security release for the agent. In 2.0.0a2 and before, code that the model wrote could leave
+the default sandbox, and an order hidden in a file or on a web page could reach the agent's
+tools. The mail audit runs no generated code and isn't affected.
+
+### Upgrading from 2.0.0a2
+
+- Stop Quietpost, run `pipx upgrade quietpost`, and start it again. A server that keeps running
+  still has the old sandbox. The config, the memory and the imported mail work as they are.
+- There is no fix for CORTEX 1.x. Move to this version. If you can't yet, and you installed it
+  from a clone, use its container sandbox: run `pip install -e '.[container]'` in the CORTEX
+  folder, set `code_sandbox: container` in `cortex.yaml`, have Docker running, and restart the
+  server. The Docker Compose stacks of 1.x can't use that sandbox: the API's image has neither
+  the package for it nor access to Docker.
+- If you wrote a plugin: what it returns now counts as text that someone else wrote, unless it
+  says otherwise (see *Changed*).
 
 ### Added
 
@@ -30,9 +46,23 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - A plugin's result counts as text that someone else wrote, so the model that picks tools isn't
   shown it. A plugin whose output is its own can set `outside=False` in its `ToolResult`
   (`src/quietpost/tools/plugins/README.md`).
+- A short program in the default sandbox takes 0.2 s instead of 2 s (Windows 11, Python 3.13).
+- Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
+  class with annotated fields, and the module builds code out of the names of fields.
 
 ### Security
 
+- Code in the default sandbox (`code_sandbox: restricted`) could get out of it: read and write
+  any file that your user can, start programs, and read the server's environment variables.
+  Versions 1.1.0 to 2.0.0a2 are affected. In 1.0.0 the variables could be read, and no way to
+  the files was found. The `container` sandbox isn't affected. The guard on attributes didn't
+  cover every way to read one by its name, such as a `from` import, `operator.attrgetter`, a
+  format string or a kind of `str` that the code made. A program now runs in a Python process
+  that holds one small module of Quietpost's and nothing else of it, and of the server's
+  variables only the few that Python needs. The process gives up files, sockets, other
+  processes and imports before the program starts, and `open()` asks the server for a
+  workspace file. The default sandbox stays best effort: use `container` for code you don't
+  trust.
 - A model call that has text from a file, a web page, a document or an email offers no tools.
   Until now the agent kept its tools after it had read something, so an order in a file could
   reach them. In the new live suite with `qwen2.5:7b`, 3 of the 8 planted files were obeyed in
@@ -68,6 +98,14 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   replace a plan.md that was there, because of the word "update" in the name.
 - With `code_sandbox: container`, a container that couldn't be removed is named in the log. The
   failure used to be ignored.
+- On Python 3.12, a link in the workspace that leads back to itself is an error that the agent and
+  its code can handle. It used to end the tool call, which was then tried again.
+- A program that printed more than about 8,000 characters on Windows, or 64,000 on Linux, was
+  reported as "timed out" by the default sandbox, and its output was lost.
+- Code that calls a function with `*args` or `**kwargs`, as most decorators do, failed in the
+  default sandbox with `name '_apply_' is not defined`.
+- An attribute that an object doesn't have read as `None` in the default sandbox. It is an error
+  now, as in Python, so the model can see its mistake.
 - A long run of spaces in a message could hold up the server: 800 spaces took 8 seconds, and
   the time grew with the cube of the length. This was there since 1.2.2.
 
