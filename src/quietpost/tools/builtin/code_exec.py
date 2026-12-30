@@ -54,7 +54,9 @@ class CodeExecutionTool(BaseTool):
         """Create a CodeExecutionTool with the sandbox backend from Quietpost settings."""
         sandbox = create_sandbox(settings)
         tool = WorkspaceCodeExecutionTool if sandbox.reads_workspace else cls
-        return tool(settings.code_exec_timeout_seconds, sandbox=sandbox)
+        # The registry ends a call that takes too long, but not the program that it started.
+        limit = min(settings.code_exec_timeout_seconds, settings.tool_timeout_seconds)
+        return tool(limit, sandbox=sandbox)
 
     async def execute(self, **kwargs: object) -> ToolResult:
         """Run the submitted code in the configured sandbox backend.

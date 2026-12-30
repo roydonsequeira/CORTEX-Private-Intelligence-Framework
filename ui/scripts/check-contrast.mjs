@@ -53,14 +53,16 @@ function ratio(a, b) {
   return (high + 0.05) / (low + 0.05);
 }
 
-const css = await readFile(tokensPath, "utf8");
+const css = (await readFile(tokensPath, "utf8")).replaceAll("\r\n", "\n");
 const note = await readFile(notePath, "utf8");
 const problems = [];
 
-const light = colours(block(css, ":root {"));
+// The stamps' inks are the same in both themes.
+const shared = colours(block(css, "/* Tokens that are the same in both themes. */\n:root {"));
+const light = new Map([...shared, ...colours(block(css, ":root {"))]);
 const darkByMedia = block(css, ':root:not([data-theme="light"]) {');
 const darkByAttribute = block(css, ':root[data-theme="dark"] {');
-const dark = colours(darkByAttribute);
+const dark = new Map([...shared, ...colours(darkByAttribute)]);
 
 // The dark theme is written twice: for the system setting and for data-theme.
 const viaMedia = declarations(darkByMedia);

@@ -6,11 +6,14 @@ import { api } from "@/lib/api";
 import { count } from "@/lib/turns";
 import type { MemorySearchResult, ToolSchema } from "@/lib/types";
 
+import { Key, MOST, Years } from "../art";
+import { Cover } from "../Cover";
 import { TextField } from "../Field";
 import { Notice } from "../Notice";
 import { Address } from "../OutsideText";
+import { Stamp } from "../Stamp";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "../Table";
-import { Connections } from "./Connections";
+import { ConnectionsView } from "./Connections";
 
 const SEARCH_DELAY_MS = 300;
 const MIN_SEARCH_CHARS = 2;
@@ -22,39 +25,89 @@ const number = new Intl.NumberFormat(undefined);
  * later package adds the attack drill (docs/design/ui.md).
  */
 export function TrustPage() {
-  return (
-    <main id="main" tabIndex={-1} className="page">
-      <header className="page-head">
-        <h1 className="page-title" tabIndex={-1}>
-          Trust
-        </h1>
-        <p className="method">
-          What left this computer, what the agent can do on it, and what Quietpost remembers about you.
-        </p>
-      </header>
-      <Connections />
-      <Tools />
-      <Memory />
-    </main>
-  );
-}
-
-function Tools() {
   const [tools, setTools] = useState<ToolSchema[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [conversations, setConversations] = useState<number | "unknown" | null>(null);
   useEffect(() => {
     api
       .listTools()
       .then(setTools)
       .catch(() => setFailed(true));
+    api
+      .listSessions()
+      .then((sessions) => setConversations(sessions.length))
+      .catch(() => setConversations("unknown"));
   }, []);
+  const kept = typeof conversations === "number" ? conversations : null;
 
   return (
-    <section className="page-section" aria-labelledby="tools-title">
-      <h2 id="tools-title" className="section-title">
-        What the agent can do
-      </h2>
-      <p className="method">The agent can use these tools and no others.</p>
+    <main id="main" tabIndex={-1} className="page trust-page">
+      <ConnectionsView
+        stamps={
+          <>
+            <Stamp
+              spot="honey"
+              href="#tools"
+              value={tools?.length ?? null}
+              caption={
+                tools
+                  ? `${tools.length === 1 ? "tool" : "tools"} the agent can use, and no others`
+                  : failed
+                    ? "The list of tools didn't load"
+                    : "Asking for the agent's tools"
+              }
+            >
+              <Key teeth={tools?.length ?? 0} />
+            </Stamp>
+            <Stamp
+              spot="sage"
+              href="#memory"
+              value={kept}
+              caption={
+                kept !== null
+                  ? `${kept === 1 ? "conversation" : "conversations"} kept, on this computer`
+                  : conversations === "unknown"
+                    ? "The conversations can't be counted"
+                    : "Counting conversations"
+              }
+            >
+              <Years count={kept ?? 0} />
+            </Stamp>
+          </>
+        }
+      >
+        <Tools tools={tools} failed={failed} />
+        <Memory conversations={kept} />
+      </ConnectionsView>
+    </main>
+  );
+}
+
+function Tools({ tools, failed }: { tools: ToolSchema[] | null; failed: boolean }) {
+  return (
+    <Cover
+      id="tools"
+      title="What the agent can do"
+      spot="honey"
+      intro={
+        <p className="method">
+          Qutie, the agent, can use these tools and no others. While the model reads a file or a page, it has none of
+          them.
+        </p>
+      }
+      picture={
+        tools?.length
+          ? {
+              art: <Key teeth={tools.length} />,
+              legend: (
+                <>
+                  Each tooth of the key is one tool{tools.length > MOST.teeth ? `, for the first ${MOST.teeth}` : ""}.
+                </>
+              )
+            }
+          : undefined
+      }
+    >
       {failed ? (
         <Notice tone="error" role="alert">
           <p>The list of tools didn&rsquo;t load. Check that quietpost serve is still running, then reload the page.</p>
@@ -80,7 +133,7 @@ function Tools() {
           </TableBody>
         </Table>
       ) : null}
-    </section>
+    </Cover>
   );
 }
 
@@ -90,17 +143,9 @@ interface SearchOutcome {
   failed: boolean;
 }
 
-function Memory() {
-  const [conversations, setConversations] = useState<number | null>(null);
+function Memory({ conversations }: { conversations: number | null }) {
   const [query, setQuery] = useState("");
   const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
-
-  useEffect(() => {
-    api
-      .listSessions()
-      .then((sessions) => setConversations(sessions.length))
-      .catch(() => setConversations(null));
-  }, []);
 
   const term = query.trim();
   const searching = term.length >= MIN_SEARCH_CHARS;
@@ -133,18 +178,32 @@ function Memory() {
   const current = searching && outcome?.term === term ? outcome : null;
 
   return (
-    <section className="page-section" aria-labelledby="memory-title">
-      <h2 id="memory-title" className="section-title">
-        What Quietpost remembers
-      </h2>
-      <p className="method">
-        Quietpost learns facts about you only from your own words. It also keeps your conversations on this
-        computer
-        {conversations === null
-          ? "."
-          : `: ${conversations === 0 ? "none yet" : `${number.format(conversations)} so far`}.`}
-      </p>
-
+    <Cover
+      id="memory"
+      title="What Quietpost remembers"
+      spot="sage"
+      intro={
+        <p className="method">
+          Quietpost learns facts about you only from your own words. It also keeps your conversations on this computer
+          {conversations === null
+            ? "."
+            : `: ${conversations === 0 ? "none yet" : `${number.format(conversations)} so far`}.`}
+        </p>
+      }
+      picture={
+        conversations
+          ? {
+              art: <Years count={conversations} />,
+              legend: (
+                <>
+                  Each ring is one conversation
+                  {conversations > MOST.years ? `, for the newest ${MOST.years}` : ""}, as a tree has one for each year.
+                </>
+              )
+            }
+          : undefined
+      }
+    >
       <TextField
         className="memory-search"
         type="search"
@@ -173,7 +232,7 @@ function Memory() {
           ))}
         </ul>
       ) : null}
-    </section>
+    </Cover>
   );
 }
 

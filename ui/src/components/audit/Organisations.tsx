@@ -9,6 +9,7 @@ import type { Breach, BreachList, Evidence, Organisation, Organisations } from "
 import { count } from "@/lib/turns";
 import type { Loaded } from "@/lib/useSection";
 
+import { MOST, Seeds } from "../art";
 import { Button } from "../Button";
 import { WarningIcon } from "../icons";
 import { Notice } from "../Notice";
@@ -26,25 +27,48 @@ const SHOWS: Record<Evidence, string> = {
 const MAX_KINDS = 6;
 const list = new Intl.ListFormat(undefined, { type: "conjunction" });
 
+/** What the picture needs of each organisation. */
+export function seedsOf(organisations: Organisation[]) {
+  return organisations.map((o) => ({ messages: o.messages, breached: o.breaches.length > 0 }));
+}
+
 /** Organisations that have your address, and the known breaches of each. */
 export function OrganisationsSection({ loaded }: { loaded: Loaded<Organisations> }) {
   return (
-    <AuditSection id="organisations" title="Who has your data" loaded={loaded}>
+    <AuditSection
+      id="organisations"
+      title="Who has your data"
+      spot="sage"
+      loaded={loaded}
+      intro={({ breach_list }) => (
+        <p className="method">
+          Organisations that write to you, by domain. Welcome, sign-in, password and receipt emails show that you have an
+          account or bought something there.
+          {breach_list ? (
+            <> A known breach means that the organisation was breached. It doesn&rsquo;t say that you were in it.</>
+          ) : null}
+        </p>
+      )}
+      picture={({ organisations }) =>
+        organisations.length > 0
+          ? {
+              art: <Seeds items={seedsOf(organisations)} />,
+              legend: (
+                <>
+                  Each dot is one organisation{organisations.length > MOST.dots ? `, for ${MOST.dots} of them` : ""}.
+                  The more it writes to you, the larger the dot.{" "}
+                  {organisations.some((o) => o.breaches.length > 0) ? "A burst is one with a known breach." : null}
+                </>
+              )
+            }
+          : null
+      }
+    >
       {({ organisations, breach_list }) => {
         const breached = organisations.filter((o) => o.breaches.length > 0);
         const others = organisations.filter((o) => o.breaches.length === 0);
         return (
           <>
-            <p className="method">
-              Organisations that write to you, by domain. Welcome, sign-in, password and receipt emails show that you
-              have an account or bought something there.
-              {breach_list ? (
-                <>
-                  {" "}
-                  A known breach means that the organisation was breached. It doesn&rsquo;t say that you were in it.
-                </>
-              ) : null}
-            </p>
             {organisations.length === 0 ? <Nothing>No organisation has written to you in this mailbox.</Nothing> : null}
             {organisations.length > 0 && !breach_list ? <CheckBreaches onSaved={loaded.refresh} /> : null}
             {breached.length > 0 ? (

@@ -4,6 +4,7 @@ import type { Risky, RiskReason, RiskySender } from "@/lib/mail";
 import { count } from "@/lib/turns";
 import type { Loaded } from "@/lib/useSection";
 
+import { MOST, Rings } from "../art";
 import { OutsideText, Reasons } from "../OutsideText";
 import { AuditSection, Nothing, Shown, SourceMark } from "./parts";
 
@@ -29,14 +30,34 @@ function shortReason(reason: RiskReason, imitates: string): ReactNode {
 /** Senders whose mail fails a check, and known names at new addresses. */
 export function RiskySection({ loaded }: { loaded: Loaded<Risky> }) {
   return (
-    <AuditSection id="risky" title="Senders that look risky" loaded={loaded}>
+    <AuditSection
+      id="risky"
+      title="Senders that look risky"
+      spot="blush"
+      loaded={loaded}
+      intro={() => (
+        <p className="method">
+          Each one fails a check that needs no model: who really sent it, whether its domain imitates one you know, or
+          whether its text is aimed at an AI. Passing them all doesn&rsquo;t make a sender safe. Mail in Spam and Trash
+          isn&rsquo;t listed.
+        </p>
+      )}
+      picture={({ senders }) =>
+        senders.length > 0
+          ? {
+              art: <Rings count={senders.length} />,
+              legend: (
+                <>
+                  Each disc is one sender{senders.length > MOST.rings ? `, for the first ${MOST.rings}` : ""}. It has the
+                  same rings twice, a little apart: nearly the same is what to look out for.
+                </>
+              )
+            }
+          : null
+      }
+    >
       {({ senders, new_addresses }) => (
         <>
-          <p className="method">
-            Each one fails a check that needs no model: who really sent it, whether its domain imitates one you know, or
-            whether its text is aimed at an AI. Passing them all doesn&rsquo;t make a sender safe. Mail in Spam and Trash
-            isn&rsquo;t listed.
-          </p>
           {senders.length === 0 ? (
             <Nothing>No sender fails a check.</Nothing>
           ) : (

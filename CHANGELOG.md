@@ -6,9 +6,10 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [2.0.0a3] - 2026-12-29
 
-A security release for the agent. In 2.0.0a2 and before, code that the model wrote could leave
-the default sandbox, and an order hidden in a file or on a web page could reach the agent's
-tools. The mail audit runs no generated code and isn't affected.
+A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,
+code that the model wrote could leave the default sandbox, and an order hidden in a file or on
+a web page could reach the agent's tools. The mail audit runs no generated code and isn't
+affected.
 
 ### Upgrading from 2.0.0a2
 
@@ -51,6 +52,15 @@ tools. The mail audit runs no generated code and isn't affected.
   `docs/configuration.md`, and how the agent works is in `docs/agent.md`.
 - Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
   class with annotated fields, and the module builds code out of the names of fields.
+- The interface has a new look. Each page opens with a sheet of postage stamps: the number on
+  a stamp is what was counted, its picture is drawn from the same list, and it leads to the
+  section with the details. The pages do what they did before, and nothing in them loads from
+  another host. `docs/design/ui.md` has the design and its contrast table.
+- The agent has a name in the interface, Qutie, and a face that shows whether it is ready, at
+  work, stopped by an error, or without a model. Events from the code set the face. What a
+  model or an email says doesn't reach it. A screen reader gets the same in words, on every
+  page.
+- The Trust page counts the agent's tools and the conversations that are kept.
 
 ### Security
 
@@ -104,6 +114,8 @@ tools. The mail audit runs no generated code and isn't affected.
   its code can handle. It used to end the tool call, which was then tried again.
 - A program that printed more than about 8,000 characters on Windows, or 64,000 on Linux, was
   reported as "timed out" by the default sandbox, and its output was lost.
+- With `code_exec_timeout_seconds` set higher than `tool_timeout_seconds`, a program could go on
+  until its own limit after the call had ended. It never gets more time than the call now.
 - Code that calls a function with `*args` or `**kwargs`, as most decorators do, failed in the
   default sandbox with `name '_apply_' is not defined`.
 - An attribute that an object doesn't have read as `None` in the default sandbox. It is an error

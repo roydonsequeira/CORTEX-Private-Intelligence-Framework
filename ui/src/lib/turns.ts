@@ -67,6 +67,15 @@ export function phaseOf(turn: Turn): string {
   }
 }
 
+/** How a turn ended, for screen readers on whichever page is open by then. */
+export function outcomeOf(turn: Turn): string {
+  if (errorsOf(turn).length > 0) {
+    return "Qutie stopped with an error.";
+  }
+  const { steps, toolCalls } = summarize(turn);
+  return `Qutie has answered: ${count(steps, "step", "steps")}, ${count(toolCalls, "tool call", "tool calls")}.`;
+}
+
 export interface Summary {
   steps: number;
   toolCalls: number;

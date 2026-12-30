@@ -1,21 +1,25 @@
 "use client";
 
-import { Fragment, Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 
 import { api } from "@/lib/api";
 import { formatDate, formatNumber, formatPercent, formatWhen } from "@/lib/format";
-import type { Mailbox } from "@/lib/mail";
+import type { Mailbox, Newsletters, Organisations, Risky, Waiting } from "@/lib/mail";
 import { recheckMailbox, useMailbox } from "@/lib/mailbox";
 import { count } from "@/lib/turns";
-import { useSection } from "@/lib/useSection";
+import { useSection, type Loaded } from "@/lib/useSection";
 
+import { Piles, Rays, Rings, Seeds } from "../art";
 import { Button } from "../Button";
+import { Cancel } from "../Cancel";
+import { Hero } from "../Hero";
 import { CopyIcon } from "../icons";
 import { Notice } from "../Notice";
 import { Progress } from "../Progress";
+import { Stamp, StampSheet } from "../Stamp";
 import { toast } from "../Toast";
 import { NewslettersSection } from "./Newsletters";
-import { OrganisationsSection } from "./Organisations";
+import { OrganisationsSection, seedsOf } from "./Organisations";
 import { RiskySection } from "./Risky";
 import { SourceSheet } from "./SourceSheet";
 import { peopleIn, WaitingSection, waitingOnYou } from "./Waiting";
@@ -24,26 +28,63 @@ import { peopleIn, WaitingSection, waitingOnYou } from "./Waiting";
 export function AuditPage() {
   const status = useMailbox();
   const mailbox = status.state === "known" ? status.mailbox : null;
+  const ready = mailbox?.state === "ready";
+  const stamp = ready ? `${mailbox.file} ${mailbox.read_at} ${mailbox.messages}` : null;
+  const waiting = useSection(api.waiting, stamp);
+  const organisations = useSection(api.organisations, stamp);
+  const newsletters = useSection(api.newsletters, stamp);
+  const risky = useSection(api.risky, stamp);
+  const states = [waiting, organisations, newsletters, risky].map((part) => part.section.state);
+  const finished = !states.includes("loading");
+
   return (
     <main id="main" tabIndex={-1} className="page audit-page">
-      <header className="page-head">
-        <h1 className="page-title" tabIndex={-1}>
-          Audit
-        </h1>
-        {mailbox?.state === "ready" ? <About mailbox={mailbox} /> : null}
-      </header>
-      {status.state === "unreachable" ? (
-        <Notice tone="error" role="alert" actions={<Button onClick={recheckMailbox}>Try again</Button>}>
-          <p>
-            Quietpost isn&rsquo;t answering. Check that <span className="mono">quietpost serve</span> is still running.
-          </p>
-        </Notice>
-      ) : null}
-      {mailbox?.state === "empty" ? <NoMail /> : null}
-      {mailbox?.state === "reading" ? (
-        <Reading mailbox={mailbox} stalled={status.state === "known" && status.stalled} />
-      ) : null}
-      {mailbox?.state === "ready" ? <Results mailbox={mailbox} /> : null}
+      <Hero
+        title="Audit"
+        aside={
+          // Struck only on an audit that is complete.
+          ready && mailbox.read_at && states.every((state) => state === "ready") ? (
+            <Cancel date={mailbox.read_at} above="Read on this computer" below="with no model" />
+          ) : null
+        }
+        stamps={
+          ready ? (
+            <StampSheet label="What the audit found">
+              <WaitingStamp loaded={waiting} />
+              <OrganisationsStamp loaded={organisations} />
+              <NewslettersStamp loaded={newsletters} />
+              <RiskyStamp loaded={risky} />
+            </StampSheet>
+          ) : null
+        }
+      >
+        {ready ? <About mailbox={mailbox} /> : null}
+      </Hero>
+      <div className="page-body">
+        {status.state === "unreachable" ? (
+          <Notice tone="error" role="alert" actions={<Button onClick={recheckMailbox}>Try again</Button>}>
+            <p>
+              Quietpost isn&rsquo;t answering. Check that <span className="mono">quietpost serve</span> is still
+              running.
+            </p>
+          </Notice>
+        ) : null}
+        {mailbox?.state === "empty" ? <NoMail /> : null}
+        {mailbox?.state === "reading" ? (
+          <Reading mailbox={mailbox} stalled={status.state === "known" && status.stalled} />
+        ) : null}
+        {ready ? (
+          <>
+            <p className="sr-only" role="status">
+              {finished ? "The audit is finished." : ""}
+            </p>
+            <WaitingSection loaded={waiting} />
+            <OrganisationsSection loaded={organisations} />
+            <NewslettersSection loaded={newsletters} />
+            <RiskySection loaded={risky} />
+          </>
+        ) : null}
+      </div>
       <Suspense fallback={null}>
         <SourceSheet />
       </Suspense>
@@ -70,86 +111,81 @@ function About({ mailbox }: { mailbox: Mailbox }) {
   );
 }
 
-function Results({ mailbox }: { mailbox: Mailbox }) {
-  const stamp = `${mailbox.file} ${mailbox.read_at} ${mailbox.messages}`;
-  const waiting = useSection(api.waiting, stamp);
-  const organisations = useSection(api.organisations, stamp);
-  const newsletters = useSection(api.newsletters, stamp);
-  const risky = useSection(api.risky, stamp);
+/** What a stamp says while its part is counted, and when that failed. */
+function unknown(state: "loading" | "failed", counting: string): { value: null; caption: string } {
+  return { value: null, caption: state === "failed" ? "This part didn't finish" : counting };
+}
 
-  const counts: Array<{ key: string; text: ReactNode }> = [];
-  if (waiting.section.state === "ready") {
-    const known = waitingOnYou(waiting.section.data);
-    const people = peopleIn(known);
-    const longest = Math.max(0, ...known.map((entry) => entry.days));
-    counts.push({
-      key: "waiting",
-      text: people ? (
-        <>
-          <a href="#waiting">{count(people, "person is waiting", "people are waiting")} on you</a>
-          {longest > 0 ? `, ${people > 1 ? "the longest " : ""}for ${count(longest, "day", "days")}` : null}.
-        </>
-      ) : (
-        <>Nobody is waiting on you.</>
-      )
-    });
+function WaitingStamp({ loaded }: { loaded: Loaded<Waiting> }) {
+  const base = { spot: "clay", href: "#waiting" } as const;
+  if (loaded.section.state !== "ready") {
+    return <Stamp {...base} {...unknown(loaded.section.state, "Looking for people who wait")} />;
   }
-  if (organisations.section.state === "ready") {
-    const all = organisations.section.data.organisations;
-    const breached = all.filter((o) => o.breaches.length > 0).length;
-    counts.push({
-      key: "organisations",
-      text: (
-        <>
-          <a href="#organisations">{count(all.length, "organisation has", "organisations have")} your address</a>
-          {breached ? `, and ${formatNumber(breached)} of them had a known breach` : null}.
-        </>
-      )
-    });
-  }
-  if (newsletters.section.state === "ready" && newsletters.section.data.opens_known) {
-    const unopened = newsletters.section.data.never_opened.length;
-    counts.push({
-      key: "newsletters",
-      text: unopened ? (
-        <>
-          You never open <a href="#newsletters">{count(unopened, "newsletter", "newsletters")}</a>.
-        </>
-      ) : (
-        <>You open every newsletter you get.</>
-      )
-    });
-  }
-  if (risky.section.state === "ready") {
-    const senders = risky.section.data.senders.length;
-    counts.push({
-      key: "risky",
-      text: senders ? (
-        <>
-          <a href="#risky">{count(senders, "sender looks", "senders look")} risky</a>.
-        </>
-      ) : (
-        <>No sender looks risky.</>
-      )
-    });
-  }
-  const finished = [waiting, organisations, newsletters, risky].every((s) => s.section.state !== "loading");
-
+  const known = waitingOnYou(loaded.section.data);
+  const people = peopleIn(known);
+  const longest = Math.max(0, ...known.map((entry) => entry.days));
+  const wait = longest > 0 ? `, ${people > 1 ? "the longest " : ""}for ${count(longest, "day", "days")}` : "";
   return (
-    <>
-      <p className="lead">
-        {counts.map(({ key, text }) => (
-          <Fragment key={key}>{text} </Fragment>
-        ))}
-      </p>
-      <p className="sr-only" role="status">
-        {finished ? "The audit is finished." : ""}
-      </p>
-      <WaitingSection loaded={waiting} />
-      <OrganisationsSection loaded={organisations} />
-      <NewslettersSection loaded={newsletters} />
-      <RiskySection loaded={risky} />
-    </>
+    <Stamp {...base} value={people} caption={`${people === 1 ? "person is" : "people are"} waiting on you${wait}`}>
+      <Rays days={known.map((entry) => entry.days)} />
+    </Stamp>
+  );
+}
+
+function OrganisationsStamp({ loaded }: { loaded: Loaded<Organisations> }) {
+  const base = { spot: "sage", href: "#organisations" } as const;
+  if (loaded.section.state !== "ready") {
+    return <Stamp {...base} {...unknown(loaded.section.state, "Looking for who has your address")} />;
+  }
+  const all = loaded.section.data.organisations;
+  const breached = all.filter((o) => o.breaches.length > 0).length;
+  const had = breached ? `, ${formatNumber(breached)} had a known breach` : "";
+  return (
+    <Stamp
+      {...base}
+      value={all.length}
+      caption={`${all.length === 1 ? "organisation has" : "organisations have"} your address${had}`}
+    >
+      <Seeds items={seedsOf(all)} />
+    </Stamp>
+  );
+}
+
+function NewslettersStamp({ loaded }: { loaded: Loaded<Newsletters> }) {
+  const base = { spot: "honey", href: "#newsletters" } as const;
+  if (loaded.section.state !== "ready") {
+    return <Stamp {...base} {...unknown(loaded.section.state, "Looking for newsletters you never open")} />;
+  }
+  const { lists, opens_known, never_opened } = loaded.section.data;
+  if (!opens_known) {
+    // Nothing says which were opened, so the count is of the lists.
+    return (
+      <Stamp {...base} value={lists} caption={`mailing ${lists === 1 ? "list writes" : "lists write"} to you`}>
+        <Piles sizes={Array.from({ length: lists }, () => 1)} />
+      </Stamp>
+    );
+  }
+  return (
+    <Stamp
+      {...base}
+      value={never_opened.length}
+      caption={`${never_opened.length === 1 ? "newsletter" : "newsletters"} you never open`}
+    >
+      <Piles sizes={never_opened.map((item) => item.messages)} />
+    </Stamp>
+  );
+}
+
+function RiskyStamp({ loaded }: { loaded: Loaded<Risky> }) {
+  const base = { spot: "blush", href: "#risky" } as const;
+  if (loaded.section.state !== "ready") {
+    return <Stamp {...base} {...unknown(loaded.section.state, "Checking who really sent it")} />;
+  }
+  const senders = loaded.section.data.senders.length;
+  return (
+    <Stamp {...base} value={senders} caption={`${senders === 1 ? "sender looks" : "senders look"} risky`}>
+      <Rings count={senders} />
+    </Stamp>
   );
 }
 
@@ -157,7 +193,7 @@ function Reading({ mailbox, stalled }: { mailbox: Mailbox; stalled: boolean }) {
   const share = formatPercent(mailbox.read_bytes, mailbox.total_bytes);
   const online = mailbox.kind === "server";
   return (
-    <section className="page-section reading" aria-label="Reading your mail">
+    <section className="panel reading" aria-label="Reading your mail">
       <Progress
         name="Reading your mail"
         value={mailbox.read_bytes}
@@ -182,7 +218,7 @@ function Reading({ mailbox, stalled }: { mailbox: Mailbox; stalled: boolean }) {
 
 function NoMail() {
   return (
-    <section className="page-section start" aria-labelledby="start-title">
+    <section className="panel start" aria-labelledby="start-title">
       <h2 id="start-title" className="section-title">
         No mail has been read yet
       </h2>

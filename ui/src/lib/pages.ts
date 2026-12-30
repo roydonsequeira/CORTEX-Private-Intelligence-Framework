@@ -8,6 +8,8 @@ export interface NavPage {
   group: "main" | "foot";
   /** Other paths that show this page. */
   alsoAt?: string[];
+  /** Shows Qutie, with the face it has now, instead of an icon. */
+  qutie?: boolean;
 }
 
 // Only pages that exist are listed. Today and Ask join "main" as each is
@@ -16,7 +18,7 @@ export const PAGES: NavPage[] = [
   { href: "/audit", label: "Audit", icon: AuditIcon, group: "main" },
   { href: "/trust", label: "Trust", icon: TrustIcon, group: "main" },
   // The tool-using agent never sees mail (ADR-006), so it sits apart from the inbox pages.
-  { href: "/agent", label: "Agent", icon: AgentIcon, group: "foot", alsoAt: ["/"] }
+  { href: "/agent", label: "Qutie", icon: AgentIcon, group: "foot", alsoAt: ["/"], qutie: true }
 ];
 
 export function isCurrent(page: NavPage, pathname: string): boolean {

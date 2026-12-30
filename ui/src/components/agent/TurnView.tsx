@@ -36,13 +36,13 @@ export function TurnView({ turn, index, models, onRetry }: TurnViewProps) {
 
   return (
     <li className="turn">
-      <div className="said">
+      <div className="said said-you">
         <p className="said-by">You</p>
         <p className="said-text">{turn.message}</p>
       </div>
 
       {answer ? (
-        <div className="said">
+        <div className="said said-model">
           <p className="said-by">
             Written by {model ? <span className="mono">{model}</span> : "the model"}
           </p>

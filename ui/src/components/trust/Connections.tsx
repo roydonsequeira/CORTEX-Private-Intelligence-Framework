@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { api } from "@/lib/api";
 import type { ConnectionEntry, Connections as Record } from "@/lib/connections";
@@ -8,10 +8,15 @@ import { formatDate, formatDateTime, formatNumber, formatStamp } from "@/lib/for
 import { count } from "@/lib/turns";
 import { useSection } from "@/lib/useSection";
 
+import { Guarded } from "../art";
 import { Button } from "../Button";
+import { Cancel } from "../Cancel";
+import { Cover } from "../Cover";
+import { Hero } from "../Hero";
 import { CloseIcon } from "../icons";
 import { Notice } from "../Notice";
 import { Address, Reasons } from "../OutsideText";
+import { Stamp, StampSheet } from "../Stamp";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "../Table";
 import { WithCommands } from "../WithCommands";
 
@@ -21,32 +26,87 @@ const LIMITS = "connections-limits";
 
 const load = () => api.connections(FIRST);
 
-/** Every connection that left this computer, and each one that was refused. */
-export function Connections() {
+/**
+ * The top of the Trust page and its first section: every connection that left this
+ * computer, and each one that was refused. `stamps` and `children` are those of the
+ * page's other sections.
+ */
+export function ConnectionsView({ stamps, children }: { stamps: ReactNode; children: ReactNode }) {
   const { section, retry, change } = useSection(load, "");
+  const record = section.state === "ready" ? section.data : null;
+  // Struck only on a record that still matches itself.
+  const last = record && record.broken_at === null ? record.last : null;
   return (
-    <section
-      className="page-section"
-      id="connections"
-      aria-labelledby="connections-title"
-      aria-busy={section.state === "loading"}
+    <>
+      <Hero
+        title="Trust"
+        aside={last ? <Cancel date={last} above="Newest connection" below="record intact" /> : null}
+        stamps={
+          <StampSheet label="What Quietpost did and can do">
+            <ConnectionsStamp record={record} failed={section.state === "failed"} />
+            {stamps}
+          </StampSheet>
+        }
+      >
+        <p className="method">
+          What left this computer, what the agent can do on it, and what Quietpost remembers about you.
+        </p>
+      </Hero>
+      <div className="page-body">
+        <Cover
+          id="connections"
+          title="Connections"
+          spot="heather"
+          busy={section.state === "loading"}
+          intro={
+            <p className="method">
+              Quietpost writes down each connection to another computer before it makes it. If it can&rsquo;t write it
+              down, it doesn&rsquo;t connect.
+            </p>
+          }
+          picture={
+            record
+              ? {
+                  art: <Guarded made={record.made} refused={record.refused} />,
+                  legend: (
+                    <>
+                      The middle is this computer, and the ring is the guard. A line to a dot outside is a connection. A
+                      line that ends inside the ring was refused.
+                    </>
+                  )
+                }
+              : undefined
+          }
+        >
+          {section.state === "failed" ? (
+            <Notice tone="error" role="alert" actions={<Button onClick={retry}>Try again</Button>}>
+              <p>
+                <WithCommands text={section.message} />
+              </p>
+            </Notice>
+          ) : null}
+          {record ? <Listed record={record} change={change} /> : null}
+        </Cover>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function ConnectionsStamp({ record, failed }: { record: Record | null; failed: boolean }) {
+  const base = { spot: "heather", href: "#connections", wide: true } as const;
+  if (!record) {
+    return <Stamp {...base} value={null} caption={failed ? "The record can't be read" : "Reading the record"} />;
+  }
+  const refused = record.refused > 0 ? `, and ${count(record.refused, "was", "were")} refused` : "";
+  return (
+    <Stamp
+      {...base}
+      value={record.made}
+      caption={`${record.made === 1 ? "connection" : "connections"} from Quietpost to other computers${refused}`}
     >
-      <h2 id="connections-title" className="section-title">
-        Connections
-      </h2>
-      <p className="method">
-        Quietpost writes down each connection to another computer before it makes it. If it can&rsquo;t write it
-        down, it doesn&rsquo;t connect.
-      </p>
-      {section.state === "failed" ? (
-        <Notice tone="error" role="alert" actions={<Button onClick={retry}>Try again</Button>}>
-          <p>
-            <WithCommands text={section.message} />
-          </p>
-        </Notice>
-      ) : null}
-      {section.state === "ready" ? <Listed record={section.data} change={change} /> : null}
-    </section>
+      <Guarded made={record.made} refused={record.refused} />
+    </Stamp>
   );
 }
 

@@ -15,20 +15,24 @@ export type ModelStatus =
 const UNKNOWN: ModelStatus = { state: "unknown" };
 let status: ModelStatus = UNKNOWN;
 let asked = false;
+// Only the newest request may set the status.
+let latest = 0;
 const listeners = new Set<() => void>();
 
-function publish(next: ModelStatus) {
-  status = next;
-  listeners.forEach((listener) => listener());
-}
-
-/** Asks the API once more, for example after a message failed. */
+/** Asks the API once more. The shell does so whenever an answer has ended. */
 export function recheckModels(): void {
   asked = true;
+  const mine = ++latest;
   api
     .health()
-    .then((health) => publish({ state: "known", health }))
-    .catch(() => publish({ state: "unreachable" }));
+    .then((health): ModelStatus => ({ state: "known", health }))
+    .catch((): ModelStatus => ({ state: "unreachable" }))
+    .then((next) => {
+      if (mine === latest) {
+        status = next;
+        listeners.forEach((listener) => listener());
+      }
+    });
 }
 
 function subscribe(listener: () => void): () => void {
