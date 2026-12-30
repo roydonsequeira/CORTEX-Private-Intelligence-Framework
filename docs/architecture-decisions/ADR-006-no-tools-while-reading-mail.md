@@ -1,8 +1,9 @@
 # ADR-006: A Model Reading Email Gets No Tools
 
 Status: accepted, recorded 26 Nov 2026. The Reader is built ([its design note](../design/reader.md)),
-and so is the check where model calls are made (`src/quietpost/models/origin.py`), which the
-chat agent keeps to as well. Ask isn't built yet ([the inbox design](../design/inbox.md)).
+and so are the replies ([theirs](../design/replies.md)) and the check where model calls are
+made (`src/quietpost/models/origin.py`), which the chat agent keeps to as well. Ask isn't built
+yet ([the inbox design](../design/inbox.md)).
 
 ## Context
 

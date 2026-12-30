@@ -16,7 +16,7 @@ from quietpost.demo import generate
 from quietpost.inbox import password
 from quietpost.inbox.imap import Account, MailServer, SignInRefusedError
 from quietpost.inbox.password import _vault as real_vault
-from quietpost.inbox.store import InboxStore
+from quietpost.inbox.store import InboxStore, StoredReply
 from quietpost.trust.disk import Encryption
 
 from ._fake_imap import NAME, PASSWORD, READ_ONLY, FakeFolder, FakeImap, Mail, fake_imap
@@ -98,6 +98,25 @@ def test_the_first_sync_asks_for_the_password_and_the_next_doesnt(
     assert "Read 1 email in" in capsys.readouterr().out
     assert stored() == (4, ["imap"])
     assert set(server.names()) == READ_ONLY
+
+
+def test_a_reply_goes_with_the_email_that_it_answers(server: FakeImap, typed: list[str]) -> None:
+    typed.append(PASSWORD)
+    assert sync(server) == 0
+    path = get_settings().inbox_file
+    with InboxStore(path) as store:
+        answered = [store.get_message(number) for number in (1, 2)]
+        for number, message in enumerate(answered):
+            assert message is not None
+            text = f"zebra{number}"
+            store.save_reply(message, StoredReply("yes", text, text, "", "", "", ""))
+    folder = server.folders[b"INBOX"]
+    del folder.mail[min(folder.mail)]
+    assert cli.main(["sync"]) == 0
+    with InboxStore(path) as store:
+        kept = [store.get_reply(message) for message in answered if message]
+        assert [reply and reply.text for reply in kept] == [None, "zebra1"]
+    assert b"zebra0" not in path.read_bytes()
 
 
 def test_nothing_private_is_printed(

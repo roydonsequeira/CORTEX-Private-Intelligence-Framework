@@ -168,6 +168,7 @@ class _Session:
             print(f"{_FAIL} The server opened none of its folders.")
             return 1
         refresh_signals(self.store)
+        self.store.drop_orphaned_replies()
         self._report(result, time.monotonic() - started)
         print_audit(self.store)
         print_encryption(self.store)

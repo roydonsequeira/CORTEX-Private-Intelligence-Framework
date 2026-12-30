@@ -252,6 +252,17 @@ def _scaled(number: str, factor: int, currency: str) -> Decimal | None:
     return None if value is None else value * factor
 
 
+def number_at(text: str, start: int, end: int) -> tuple[Decimal | None, int]:
+    """The value of a number that has no currency, with the word for its size behind it as in
+    "25k" and "2 lakh", and where it ends. None when it can be read in more than one way."""
+    scale = _SCALE.match(text, end)
+    # "5m" is as often five metres or five minutes.
+    if scale and scale[0].lower() != "m":
+        factor = _SCALES[(scale[1] or scale[2]).lower()]
+        return _scaled(text[start:end], factor, ""), scale.end()
+    return _plain_number(text[start:end], ""), end
+
+
 # --- Dates --------------------------------------------------------------------
 
 _MONTH_NAMES = {
@@ -260,13 +271,13 @@ _MONTH_NAMES = {
     8: "august aug", 9: "september sept sep", 10: "october oct oktober okt",
     11: "november nov", 12: "december dec dezember dez",
 }  # fmt: skip
-_MONTHS = {name: number for number, names in _MONTH_NAMES.items() for name in names.split()}
+MONTHS = {name: number for number, names in _MONTH_NAMES.items() for name in names.split()}
 # With a capital: "may 5" is seldom a date, and "May 5" nearly always.
 _MONTH = (
     "(?P<month>"
     + "|".join(
         form
-        for name in sorted(_MONTHS, key=len, reverse=True)
+        for name in sorted(MONTHS, key=len, reverse=True)
         for form in (name.capitalize(), name.upper())
     )
     + ")(?![^\\W\\d_])"
@@ -379,7 +390,7 @@ def _read_date(
             only = by_day or by_month
             return (only,) if only else None
         return (None,) if order is None else (by_day if order else by_month,)
-    month = _MONTHS.get(parts["month"].lower()) or int(parts["month"])
+    month = MONTHS.get(parts["month"].lower()) or int(parts["month"])
     day = int(parts["day"])
     if parts["year"]:
         value = _date(_full_year(parts["year"]), month, day)

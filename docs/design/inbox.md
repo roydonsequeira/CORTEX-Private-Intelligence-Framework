@@ -10,8 +10,9 @@ described in [audit.md](audit.md)). `quietpost import`, `quietpost sync` and
 your own mail, and `quietpost delete-mail` deletes the store. The guard on outbound
 connections and its record, the check of the drive's encryption, and the read-only
 sync with a mail server are built too (24 Dec 2026). So is the Reader (`src/quietpost/reader/`,
-25 Dec 2026, described in [reader.md](reader.md)), which nothing calls yet. The rest isn't
-built.
+25 Dec 2026, described in [reader.md](reader.md)), which nothing calls yet, and the part of the
+replies behind the page (`src/quietpost/replies/`, 31 Dec 2026, described in
+[replies.md](replies.md)). The rest isn't built.
 [THREAT_MODEL.md](../../THREAT_MODEL.md) covers what Quietpost enforces today. This note says what
 the inbox features will store, how their modules fit together, and the rules
 each part must keep, so that each part can be built and tested on its own.
@@ -44,7 +45,7 @@ go into Chroma.
 
 | Data | Why it's kept |
 |---|---|
-| One row per message: where it came from (the `.mbox` file and byte offset, or the IMAP folder, its UIDVALIDITY and the UID), the Message-ID, thread, date, sender, recipients and subject, the list headers (`List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`) and `Auto-Submitted`, the `Authentication-Results` headers in order, up to 20, the size, and the names and sizes of attachments | Every analysis, and the link from each figure back to its email |
+| One row per message: where it came from (the `.mbox` file and byte offset, or the IMAP folder, its UIDVALIDITY and the UID), the Message-ID, thread, date, sender, recipients and subject, the addresses in `Reply-To`, the list headers (`List-Unsubscribe`, `List-Unsubscribe-Post`, `List-Id`, `Precedence`) and `Auto-Submitted`, the `Authentication-Results` headers in order, up to 20, the size, and the names and sizes of attachments | Every analysis, and the link from each figure back to its email |
 | The message's text: every text part in order, and of a part that comes in several versions the plain one, or the text of the HTML one with the markup removed | Search, the Reader, Ask, and showing the email |
 | Marks on that text: where a link in the HTML starts and ends, its address (cut at 300 characters), the site it goes to and the site its words name when that is another one; where an image was, with its description or file name and its site; and which text the email hides from its reader. When the plain version is kept, one link for each site that only the HTML version links to | Showing where a link goes, what wasn't loaded and what was hidden (I6) |
 | A full-text index (SQLite FTS5) over sender, subject and text | Search and Ask |
@@ -53,6 +54,7 @@ go into Chroma.
 | The Reader's results (subscriptions, bills, deadlines), each with its message and the text that supports it | The source beside every figure |
 | The public breach catalogue's entries that name a site (name, domain, date, number of accounts, kinds of data), with the date it was downloaded | Matching breaches on this machine |
 | Entries you took off the list of people waiting: a hash of the message and the time | Keeping them off the list, also when a newer export is read |
+| Replies that you are writing: your note, the text as it was written and as you left it, and the address you chose | Going on with a reply later. Deleted with the email that it answers |
 | Proposed actions that wait for your click, and what you decided | The approval queue |
 | The results of the attack drill | The Trust page |
 | Email text in chunks, with their embeddings, in a Chroma collection of its own, apart from the facts about you | Ask's retrieval |
@@ -193,10 +195,13 @@ Deleting the data folder removes everything Quietpost stored.
 3. The Reader ([reader.md](reader.md)). `reader/` reads one email per model call, with no
    tools (I1), and the model's output must match a schema. Code finds the sums and dates, and
    the model only says what each one is, so it can't invent one (I5).
-4. Ask. `ask/` finds the emails with code (full-text search and
+4. Replies ([replies.md](replies.md)). `replies/` turns your note into an answer to one
+   email, with a model call that has no tools (I1), and code compares the result with the note
+   and the email. Nothing sends it.
+5. Ask. `ask/` finds the emails with code (full-text search and
    embeddings). The model then answers from them with no tools and cites them.
    The tool-using chat agent never receives email text and has no inbox tools.
-5. Trust. `trust/` holds the guard on connections and its record (I4), the
+6. Trust. `trust/` holds the guard on connections and its record (I4), the
    approval queue (I8), the tripwires, and the attack drill.
 
 The proposed layout:
@@ -208,6 +213,7 @@ src/quietpost/
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
                risky.py  check.py
   reader/      view.py  values.py  reader.py  grounding.py
+  replies/     facts.py  contacts.py  checks.py  greeting.py  write.py  address.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  watch.py  disk.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
@@ -215,7 +221,7 @@ src/quietpost/
   sync_cli.py  the command quietpost sync
   check_cli.py the command quietpost check-audit
   terminal.py  showing an email in a terminal
-  api/routes/  inbox.py (the audit too)  connections.py  ask.py  trust.py
+  api/routes/  inbox.py (the audit too)  replies.py  connections.py  ask.py  trust.py
 ui/src/app/    today/  audit/  ask/  trust/  settings/
 ```
 

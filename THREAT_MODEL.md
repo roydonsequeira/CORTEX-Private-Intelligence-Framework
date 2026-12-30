@@ -3,9 +3,9 @@
 This file says what Quietpost protects, against what, and which code and tests
 enforce each guard. It covers 2.0.0a3: a local agent with a chat UI, tools and memory,
 an audit of your mailbox that uses no model, and a record of outbound connections.
-Reading mail with a model isn't in use yet. Its design, and the rules
-it must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A rule moves
-into this file when the code and the test that enforce it are merged.
+A model reads an email only when you have a reply to it written. The design of the other
+uses, and the rules they must keep, are in [docs/design/inbox.md](docs/design/inbox.md). A
+rule moves into this file when the code and the test that enforce it are merged.
 
 To report a problem, see [SECURITY.md](SECURITY.md).
 
@@ -61,6 +61,8 @@ Paths are under `src/quietpost/` unless they start with `ui/`, `tests/` or `.git
 | A hostile message can't stop an import or use unbounded memory: size, nesting, parts and kept text are limited, and the time to read its HTML grows with its length only. | `inbox/mime.py`, `inbox/mbox.py`, `inbox/html_text.py` | `tests/unit/test_inbox.py`, `tests/unit/test_inbox_properties.py`, `tests/unit/test_html_text.py` |
 | An email is shown as text, set apart from Quietpost's own words. Nothing in it loads or opens. A link shows the site it really goes to, a link that names another site is flagged, and text that the email's own markup hides is outlined. | `inbox/html_text.py`, `inbox/letter.py`, `ui/src/components/Envelope.tsx`, `api/web.py` | `tests/unit/test_html_text.py`, `tests/unit/test_inbox_api.py`, `tests/unit/test_web.py`; the page itself was checked by hand in a browser |
 | An email shown in the terminal (`quietpost check-audit`) can't act on it: control characters, direction marks and invisible characters are removed. It is shown on the terminal's separate screen, which keeps nothing to scroll back to, and never when the output goes to a file or another program. The result file holds counts and no text from an email. | `terminal.py`, `check_cli.py`, `audit/check.py` | `tests/unit/test_terminal.py`, `tests/unit/test_check_audit.py` |
+| An email can't write your reply. The model that writes it gets one email and your note, and no tools. Code keeps its text only when that has every sum, day, time and number of your note, and says no only where the note does. Otherwise the reply is your note. What the note doesn't say is marked. A link, an address or a long number stays only when you typed it. | `replies/write.py`, `replies/checks.py`, `replies/contacts.py` | `tests/unit/test_replies.py`, with a model that writes what an email orders, and `tests/unit/test_eval_replies.py`, with 20 such orders beside 75 notes |
+| A reply isn't addressed to a sender that failed a check, to a mailing list or to a no-reply address. When an email names another address for answers, both are shown and neither is chosen for you. Nothing sends the reply. | `replies/address.py`, `api/routes/replies.py` | `tests/unit/test_replies.py`, `tests/unit/test_replies_api.py` |
 | Mail that is deleted leaves the store's files. `quietpost delete-mail` deletes the store and the files SQLite keeps beside it, and refuses while an import has it open. When a new file replaces an earlier one, the store is rewritten first, because SQLite leaves deleted rows readable in its file. When an email is gone from the mail server, a sync overwrites it and drops its words from the search index. | `inbox/store.py`, `mail_cli.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py`, `tests/unit/test_sync.py` |
 | The import opens the mailbox file for reading only. | `inbox/mbox.py` | `tests/unit/test_inbox.py`, `tests/unit/test_mail_cli.py` |
 | `quietpost sync` can't change the mailbox on the server. Its client has seven commands, all for reading, opens folders with `EXAMINE` and asks for contents with `BODY.PEEK`, so nothing is even marked as read. A folder's name can't carry a command of its own. | `inbox/imap.py` | `tests/unit/test_imap.py`, `tests/unit/test_sync.py`; `tests/integration/test_greenmail.py` records what is sent to a mail server from another project and compares every folder and flag |
@@ -81,6 +83,8 @@ the limits.
 
 ## Known gaps
 
+- A sentence that an email gets into your reply is marked as a whole only when it shares no
+  word with your note. Its sums, days, times and numbers are marked unless your note has the same.
 - An email can hide text in ways the import doesn't recognise: with a style sheet, or by
   its colour or its size. That text is kept and shown like the rest, without an outline.
   When an email has a plain and a formatted version, only the plain one's text is kept.

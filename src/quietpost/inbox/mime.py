@@ -76,6 +76,8 @@ class ParsedMessage:
     from_addr: str = ""
     to_addrs: list[str] = field(default_factory=list)
     cc_addrs: list[str] = field(default_factory=list)
+    # Where the sender wants answers to go. Mail programs use it without showing it.
+    reply_to: list[str] = field(default_factory=list)
     subject: str = ""
     list_unsubscribe: str = ""
     list_unsubscribe_post: str = ""
@@ -369,6 +371,7 @@ def _read_headers(message: Message, parsed: ParsedMessage) -> None:
         parsed.from_name, parsed.from_addr = senders[0]
     parsed.to_addrs = [a for _, a in _addresses(message, "To", parsed)]
     parsed.cc_addrs = [a for _, a in _addresses(message, "Cc", parsed)]
+    parsed.reply_to = [a for _, a in _addresses(message, "Reply-To", parsed)]
 
 
 # --- Body ----------------------------------------------------------------------
