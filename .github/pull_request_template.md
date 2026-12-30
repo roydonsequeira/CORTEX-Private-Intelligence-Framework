@@ -6,7 +6,7 @@
 
 - [ ] `python -m pytest tests/`
 - [ ] `python -m ruff check src tests` and `python -m mypy src tests`
-- [ ] `cd ui && npm run lint && npm run typecheck && npm run build` (if the UI changed)
+- [ ] `cd ui && npm run lint && npm test && npm run typecheck && npm run build` (if the UI changed)
 - [ ] Tried it against a running model (`quietpost serve`), if agent behaviour changed
 
 ## Checklist

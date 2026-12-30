@@ -8,6 +8,7 @@
 import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import { Guarded, Key, Piles, Rays, Rings, Seeds, Years } from "@/components/art";
+import { Companion } from "@/components/agent/Companion";
 import { Button, IconButton } from "@/components/Button";
 import { Cancel } from "@/components/Cancel";
 import { ApprovalRequest, ConfirmDialog } from "@/components/ConfirmDialog";
@@ -22,6 +23,7 @@ import { Qutie, type Face } from "@/components/Qutie";
 import { Finding, Findings, Sheet, ShownAsText } from "@/components/Sheet";
 import { Stamp, StampSheet } from "@/components/Stamp";
 import { Cell, HeaderCell, Table, TableBody, TableHead, TableRow } from "@/components/Table";
+import { ThemeChoice } from "@/components/ThemeChoice";
 import { Toaster, toast } from "@/components/Toast";
 import { Wordmark } from "@/components/Wordmark";
 import { FACE_WORDS } from "@/lib/face";
@@ -227,9 +229,6 @@ const SOURCES: Record<string, Source> = {
   }
 };
 
-const THEMES = ["system", "light", "dark"] as const;
-type Theme = (typeof THEMES)[number];
-
 const TOKENS = [
   ["paper", "Page background"],
   ["letter", "The envelope and raised surfaces"],
@@ -288,18 +287,8 @@ function Gallery() {
   }
   const current = shown ? SOURCES[shown] : undefined;
 
-  const [theme, setTheme] = useState<Theme>("system");
   const [dialog, setDialog] = useState<"unsubscribe" | "delete" | null>(null);
   const [read, setRead] = useState(4120);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "system") {
-      delete root.dataset.theme;
-    } else {
-      root.dataset.theme = theme;
-    }
-  }, [theme]);
 
   // The shortcut o opens the risky email. A sheet opened from a shortcut appears without sliding.
   useEffect(() => {
@@ -333,12 +322,8 @@ function Gallery() {
         The components in <span className="mono">docs/design/ui.md</span>, with made-up sample data. Only{" "}
         <span className="mono">next dev</span> builds this page; the package leaves it out.
       </p>
-      <div className="mt-6 flex flex-wrap items-center gap-3" role="group" aria-label="Theme">
-        {THEMES.map((name) => (
-          <Button key={name} aria-pressed={theme === name} variant={theme === name ? "primary" : "secondary"} onClick={() => setTheme(name)}>
-            {name === "system" ? "System theme" : name === "light" ? "Light" : "Dark"}
-          </Button>
-        ))}
+      <div className="mt-6 w-60">
+        <ThemeChoice />
       </div>
 
       <Section id="type" title="Type">
@@ -431,12 +416,21 @@ function Gallery() {
         </p>
         <div className="on-post mt-6 flex flex-wrap items-end gap-8 p-6">
           {FACES.map((face) => (
-            <div key={face} className="qutie-stage">
-              <Qutie face={face} />
-              <p className="qutie-says">{FACE_WORDS[face]}</p>
+            <div key={face} className="grid justify-items-center gap-2">
+              <Qutie face={face} className="size-26" />
+              <p className="font-semibold">{FACE_WORDS[face]}</p>
               <span className="wordmark">
                 <Wordmark face={face} />
               </span>
+            </div>
+          ))}
+        </div>
+        <p className="method mt-6">On the edge of the message box. While you write, its eyes follow the text cursor.</p>
+        <div className="on-post mt-6 grid gap-6 p-6">
+          {FACES.map((face) => (
+            <div key={face}>
+              <Companion face={face} says={FACE_WORDS[face]} />
+              <div className="note h-12" />
             </div>
           ))}
         </div>

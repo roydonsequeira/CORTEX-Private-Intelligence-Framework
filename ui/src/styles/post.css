@@ -38,6 +38,9 @@
   .qutie-head {
     fill: var(--heather);
   }
+  .qutie-cheek {
+    fill: var(--clay);
+  }
   .qutie-eye {
     fill: var(--spot-ink);
   }
@@ -48,6 +51,14 @@
     fill: none;
     stroke: var(--spot-ink);
     stroke-linecap: round;
+  }
+
+  .qutie-z {
+    fill: none;
+    stroke: var(--on-post-2);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* The name, with Qutie as its Q. */
@@ -384,6 +395,292 @@
     }
   }
 
+  /* ---------- The message box: a letter to Qutie, on the field ---------- */
+  .composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin: auto calc(-1 * var(--s-4)) 0;
+    padding: var(--s-3) var(--s-3) calc(var(--s-3) + env(safe-area-inset-bottom));
+  }
+  /* The page above it is torn off along its perforation here too. */
+  .composer::before {
+    content: "";
+    position: absolute;
+    inset: -7px 0 auto;
+    height: 8px;
+    background: radial-gradient(circle at 50% 0, #0000 4.5px, var(--post) 5px) center / 17px 100% repeat-x;
+  }
+  .composer-in {
+    max-width: 62rem;
+  }
+  @media (width < 64rem) {
+    .shell:has(> .bottombar) .composer {
+      bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
+      padding-bottom: var(--s-3);
+    }
+  }
+  @media (width >= 40rem) {
+    .composer {
+      margin-inline: calc(-1 * var(--s-6));
+      padding-inline: var(--s-6);
+    }
+  }
+  @media (width >= 64rem) {
+    .composer {
+      margin-inline: -3.5rem;
+      padding-inline: 3.5rem;
+      padding-bottom: var(--s-5);
+    }
+  }
+  /* On a short screen a box that stays in view would cover most of the
+     conversation, so it stays at the end of the page instead. */
+  @media (height < 36rem) {
+    .composer,
+    .shell:has(> .bottombar) .composer {
+      position: relative;
+      bottom: auto;
+    }
+  }
+
+  /* Qutie sits on the letter's edge, as a Q sits on its line, and its tail hangs over it. */
+  .companion {
+    --size: 4.25rem;
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    gap: 10px;
+    height: calc(var(--size) * 0.74);
+    /* Beside the stamp. */
+    padding-inline-end: 6rem;
+    pointer-events: none;
+  }
+  .companion-seat {
+    flex: none;
+    /* The line it sits on is 82.4% down the drawing. */
+    margin-bottom: calc(var(--size) * -0.176);
+    pointer-events: auto;
+  }
+  .companion .qutie {
+    width: var(--size);
+    height: var(--size);
+  }
+  @media (width >= 40rem) {
+    .companion {
+      --size: 5rem;
+      gap: var(--s-3);
+      padding-inline-end: 7.5rem;
+    }
+  }
+  @media (width >= 64rem) and (height >= 48rem) {
+    /* Before anything is said there is room for more of it. */
+    .agent-page:not([data-talking]) .companion {
+      --size: 7.5rem;
+    }
+  }
+  /* What it is doing, on a label that points at it. */
+  .companion-says {
+    position: relative;
+    min-width: 0;
+    margin-bottom: 3px;
+    padding: 3px 9px;
+    border: 1px solid var(--edge);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    color: var(--ink);
+    font-size: var(--fs-small);
+    font-weight: 650;
+    line-height: var(--lh-small);
+  }
+  /* A plugin's name can be long. The steps have it in full. */
+  .companion-says > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  @media (width >= 40rem) {
+    .companion-says {
+      margin-bottom: calc(var(--size) * 0.2);
+      padding: 5px var(--s-3);
+      font-size: 0.9375rem;
+      line-height: 1.375rem;
+    }
+  }
+  .companion-says::after {
+    content: "";
+    position: absolute;
+    right: -5px;
+    bottom: 11px;
+    width: 9px;
+    height: 9px;
+    border: solid var(--edge);
+    border-width: 1px 1px 0 0;
+    background: var(--letter);
+    transform: rotate(45deg);
+  }
+  /* It looks at what you write. Composer.tsx says where the cursor is. */
+  .companion[data-face="ready"] .qutie-gaze {
+    transform: translate(calc(var(--look-x, 0) * 5px), calc(var(--look-y, 0) * 4.5px));
+  }
+
+  /* The letter: who it is to, the lines to write on, and the stamp in its corner. */
+  .note {
+    --focus: var(--blue);
+    --line: 1.875rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s-4);
+    padding: var(--s-2) var(--s-3) var(--s-3) var(--s-4);
+    border: 1px solid var(--edge);
+    border-radius: var(--r-paper);
+    background: var(--letter);
+    color: var(--ink);
+    box-shadow: 0 10px 24px rgb(96 70 46 / 0.1);
+  }
+  .note:has(.input:focus-visible) {
+    outline: 3px solid var(--blue);
+    outline-offset: 1px;
+  }
+  .note-field {
+    display: contents;
+  }
+  .note .field-label {
+    grid-area: 1 / 1;
+    width: fit-content;
+    color: var(--display);
+    font-family: var(--ui-display);
+    font-size: var(--fs-sub);
+    font-weight: 400;
+    line-height: 2.125rem;
+  }
+  .note .field-hint {
+    grid-area: 3 / 1 / auto / -1;
+    margin-top: var(--s-2);
+  }
+  .note .input {
+    grid-area: 2 / 1;
+    field-sizing: content;
+    min-height: calc(2 * var(--line));
+    max-height: min(26vh, 10 * var(--line));
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: repeating-linear-gradient(
+        #0000 0 calc(var(--line) - 1px),
+        var(--rule) calc(var(--line) - 1px) var(--line)
+      )
+      local;
+    font-size: 1.0625rem;
+    line-height: var(--line);
+    resize: none;
+    scrollbar-width: thin;
+  }
+  @media (width >= 64rem) {
+    .note .input {
+      max-height: min(40vh, 10 * var(--line));
+    }
+  }
+  /* Without it the letter keeps two lines, so it can be pulled longer. */
+  @supports not (field-sizing: content) {
+    .note .input {
+      resize: vertical;
+    }
+  }
+  .note .choice {
+    grid-column: 1 / -1;
+    margin-top: var(--s-2);
+  }
+  .note-count {
+    grid-column: 1 / -1;
+    color: var(--ink-2);
+  }
+  @media (width >= 40rem) {
+    .note {
+      gap: 0 var(--s-5);
+      padding: var(--s-3) var(--s-5) var(--s-3);
+    }
+  }
+
+  /* The stamp sends the letter. Until there is something to send, its place is empty. */
+  .send {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    width: 72px;
+    height: 84px;
+    margin-top: var(--s-1);
+    border-radius: 2px;
+    color: var(--on-blue);
+    font-weight: 600;
+    line-height: 1.25rem;
+    touch-action: manipulation;
+    transition: transform var(--t-press) var(--ease-ui);
+  }
+  .send:not(:disabled),
+  .send[data-struck] {
+    filter: drop-shadow(0 1px 1.5px rgb(60 45 32 / 0.4));
+  }
+  .send-paper {
+    --hole: 3px;
+    --pitch: 12px;
+    display: block;
+    height: 100%;
+    padding: 6px;
+    background: var(--blue-wash);
+    mask:
+      linear-gradient(#000 0 0) center / calc(100% - 2 * var(--hole)) calc(100% - 2 * var(--hole)) no-repeat,
+      radial-gradient(circle var(--hole), #0000 92%, #000) calc(var(--pitch) / -2) calc(var(--pitch) / -2) /
+        var(--pitch) var(--pitch);
+  }
+  .send-print {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: var(--s-1);
+    height: 100%;
+    background: var(--blue);
+  }
+  .send .icon {
+    width: 26px;
+    height: 26px;
+  }
+  .send:disabled:not([data-struck]) {
+    border: 1.5px dashed var(--edge);
+    border-radius: var(--r-paper);
+    color: var(--ink-2);
+  }
+  .send:disabled:not([data-struck]) .send-paper {
+    padding: 0;
+    background: none;
+    mask: none;
+  }
+  .send:disabled:not([data-struck]) .send-print {
+    background: none;
+  }
+  .send[data-struck] {
+    font-size: var(--fs-small);
+  }
+  .struck {
+    width: 50px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    transform: rotate(-8deg);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .send:hover:not(:disabled) {
+      transform: translateY(-3px) rotate(-1.5deg);
+    }
+  }
+  .send:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
   /* ---------- A section: its title on a wash of its ink, and what was found ---------- */
   .cover {
     max-width: 74rem;
@@ -495,8 +792,14 @@
   /* ---------- Reduced motion ---------- */
   @media (prefers-reduced-motion: reduce) {
     .stamp:hover,
-    .stamp:active {
+    .stamp:active,
+    .send:hover:not(:disabled),
+    .send:active:not(:disabled) {
       transform: none;
+    }
+    /* It still looks down at the letter, but its eyes don't travel along the line. */
+    .companion[data-face="ready"] .qutie-gaze {
+      transform: translateY(calc(var(--look-y, 0) * 4.5px));
     }
     .cancel,
     .stamp:not([data-blank]) .stamp-print {
@@ -507,6 +810,7 @@
   /* ---------- Forced colours: edges in place of the inks ---------- */
   @media (forced-colors: active) {
     .stamp-print,
+    .send-print,
     .cover,
     :is(.nav-link, .tab)[aria-current="page"] {
       border: 1px solid CanvasText;
@@ -529,7 +833,8 @@
     .art-line,
     .cancel-line,
     .qutie-body,
-    .qutie-lid {
+    .qutie-lid,
+    .qutie-z {
       stroke: CanvasText;
     }
   }

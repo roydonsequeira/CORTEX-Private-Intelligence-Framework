@@ -26,6 +26,11 @@
     caret-color: var(--blue);
   }
 
+  /* While the theme changes: see lib/theme.ts. */
+  html[data-theme-changes] * {
+    transition: none !important;
+  }
+
   :where(h1, h2, h3) {
     text-wrap: balance;
   }

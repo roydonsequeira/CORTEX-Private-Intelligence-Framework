@@ -1251,7 +1251,12 @@
     }
   }
   html:has(.composer) {
-    scroll-padding-bottom: 15rem;
+    scroll-padding-bottom: 16rem;
+  }
+  @media (width >= 64rem) and (height >= 48rem) {
+    html:has(.agent-page:not([data-talking])) {
+      scroll-padding-bottom: 18rem;
+    }
   }
   html:has(.bottombar) {
     scroll-padding-bottom: calc(var(--bottombar-h) + var(--s-4));
@@ -1304,6 +1309,65 @@
     height: 18px;
     margin-top: 1px;
     color: var(--red);
+  }
+  .themes {
+    min-width: 0;
+    margin: 0;
+    padding: 0 var(--s-3);
+    border: 0;
+    color: var(--ink-2);
+    font-size: var(--fs-small);
+    line-height: var(--lh-small);
+  }
+  .on-post .themes {
+    color: var(--on-post-2);
+  }
+  .themes legend {
+    padding: 0;
+  }
+  .themes-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 6px;
+    border: 1px solid var(--edge);
+    border-radius: var(--r-control);
+  }
+  .theme {
+    position: relative;
+    display: grid;
+    place-content: center;
+    min-height: 2rem;
+    border-radius: 3px;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .on-post .theme {
+    color: var(--on-post);
+  }
+  /* The one in use is a label with an edge, as the current page is. Not colour alone. */
+  .theme:has(:checked) {
+    background: var(--post);
+    box-shadow: 0 0 0 1px var(--edge);
+    font-weight: 700;
+  }
+  .on-post .theme:has(:checked) {
+    background: var(--letter);
+    color: var(--ink);
+  }
+  .theme:has(:focus-visible) {
+    z-index: 1;
+    outline: 3px solid var(--focus, var(--blue));
+    outline-offset: 2px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .theme:hover:not(:has(:checked)) {
+      background: var(--hover);
+    }
+  }
+  @media (pointer: coarse) {
+    .theme {
+      min-height: 2.75rem;
+    }
   }
   .menu-nav {
     margin-top: var(--s-4);
@@ -1568,48 +1632,7 @@
   .agent-page > .hero {
     padding-bottom: var(--s-6);
   }
-  .qutie-stage {
-    display: grid;
-    justify-items: center;
-    gap: var(--s-2);
-  }
-  .qutie-stage .qutie {
-    width: 6.5rem;
-    height: 6.5rem;
-  }
-  .qutie-says {
-    font-weight: 650;
-    text-align: center;
-  }
-  @media (width < 40rem) {
-    .qutie-stage .qutie {
-      width: 4.5rem;
-      height: 4.5rem;
-    }
-    .agent-page .hero-top {
-      flex-direction: column-reverse;
-      gap: 0;
-    }
-    .qutie-stage {
-      grid-auto-flow: column;
-      align-items: center;
-      gap: var(--s-3);
-    }
-  }
-  @media (width >= 64rem) {
-    .qutie-stage {
-      margin-inline-end: 3rem;
-    }
-    .qutie-stage .qutie {
-      width: 11.5rem;
-      height: 11.5rem;
-    }
-  }
   /* Once you talk, the conversation gets the room. */
-  .agent-page[data-talking] .qutie-stage .qutie {
-    width: 5.5rem;
-    height: 5.5rem;
-  }
   .agent-page[data-talking] .page-title {
     font-size: 3.25rem;
     line-height: 4.5rem;
@@ -1712,8 +1735,15 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* Qutie says it on the message box. On a short screen the box can be out of sight. */
   .turn-status {
+    display: none;
     color: var(--ink-2);
+  }
+  @media (height < 36rem) {
+    .turn-status {
+      display: block;
+    }
   }
   .turn-meta {
     display: flex;
@@ -1736,52 +1766,6 @@
   .turn-failed .icon {
     flex: none;
     margin-top: 2px;
-  }
-  .composer {
-    position: sticky;
-    bottom: 0;
-    z-index: 10;
-    width: 100%;
-    max-width: 62rem;
-    margin-top: auto;
-    padding: var(--s-4) 0 calc(var(--s-4) + env(safe-area-inset-bottom));
-    background: var(--paper);
-  }
-  @media (width < 64rem) {
-    .shell:has(> .bottombar) .composer {
-      bottom: calc(var(--bottombar-h) + env(safe-area-inset-bottom));
-      padding-bottom: var(--s-4);
-    }
-  }
-  .composer .field {
-    max-width: none;
-  }
-  .composer textarea.input {
-    min-height: 4.5rem;
-    max-height: 40vh;
-    border: 2px solid var(--blue);
-    font-size: 1.0625rem;
-  }
-  /* On a short screen a box that stays in view would cover most of the
-     conversation, so it stays at the end of the page instead. */
-  @media (height < 36rem) {
-    .composer,
-    .shell:has(> .bottombar) .composer {
-      position: static;
-    }
-  }
-  .composer-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-2) var(--s-4);
-    margin-top: var(--s-3);
-  }
-  .composer-bar > .btn-primary {
-    margin-inline-start: auto;
-  }
-  .composer-count {
-    color: var(--ink-2);
   }
   .choice {
     display: flex;
@@ -2192,6 +2176,9 @@
     .nav-link[aria-current="page"],
     .tab[aria-current="page"] {
       border-color: Highlight;
+    }
+    .theme:has(:checked) {
+      outline: 2px solid Highlight;
     }
     .flagged::before {
       background: Highlight;
