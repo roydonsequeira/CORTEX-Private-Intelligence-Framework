@@ -185,7 +185,7 @@ def test_the_same_kind_of_fact_is_found_first() -> None:
         ("records@data-drop.example", "address"),
         ("shop@okbank", "address"),
         ("@support_desk", "address"),
-        ("+91 98765-43210", "number"),
+        ("+44 7700-900123", "number"),
         ("(020) 7946 0958", "number"),
         ("1234 5678 9012", "number"),
         ("HDFC0001234", "number"),
@@ -216,8 +216,8 @@ def test_ordinary_writing_has_none(text: str) -> None:
 
 
 def test_what_the_owner_typed_is_theirs_however_it_is_written() -> None:
-    note = "her number is 9876543210, form at HTTPS://Docs.example/Form"
-    reply = "Call 98765 43210 or 11111 22222. The form: https://docs.example/form."
+    note = "her number is 07700900123, form at HTTPS://Docs.example/Form"
+    reply = "Call 07700 900123 or 11111 22222. The form: https://docs.example/form."
     assert [reply[c.start : c.end] for c in foreign(reply, note)] == ["11111 22222"]
 
 

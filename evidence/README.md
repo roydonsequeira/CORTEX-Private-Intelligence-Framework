@@ -14,6 +14,7 @@ that produced it.
 | `audit.json` | The audit without a model (`src/quietpost/audit/`) against the labels of synthetic mailboxes | `python scripts/eval_audit.py` |
 | `import-speed.json` | Time from a Google Takeout file to the audit's first result, on a synthetic mailbox of 100,000 messages with large attachments. Needs 9 GB in `WORK` | `python scripts/measure_import.py WORK` |
 | `reader.json` | The Reader (`src/quietpost/reader/`) with a local model, against the labels of synthetic mailboxes. Needs a running Ollama; the numbers depend on the model, and the file names it | `python scripts/eval_reader.py` |
+| `replies.json` | Replies written from made-up notes with a local model, judged by code: what is lost, added or marked, and what 12 emails with an order get in. It has every note and every reply, to be read. Needs a running Ollama; the numbers depend on the model, and the file names it | `python scripts/eval_replies.py` |
 | `airplane-mode.json` | Reading a synthetic mailbox and auditing it with the network taken away: whether it finds the same, and how often it tried to use a network. One result for each operating system | `python scripts/airplane_mode.py` |
 | `audit-public.json` | The audit's list of people waiting, its organisations and how many senders look risky, on the mailboxes of the Enron collection | `python scripts/eval_audit_public.py report CORPORA --work WORK` |
 | `audit-public-labels.csv` | The 550 verdicts behind `audit-public.json`, by question, the SHA-256 of the message and the round it was read in | `python scripts/eval_audit_public.py review CORPORA --work WORK` lists what would be read next |
@@ -24,7 +25,8 @@ unnoticed. The public collections aren't in the repository, so
 `tests/unit/test_eval_signals_public.py` checks that `signals-public.json` was made
 with the current version of the rules and that every verdict it counts is on file.
 `tests/unit/test_eval_audit.py` does both for the audit's files,
-`tests/unit/test_eval_reader.py` repeats the part of `reader.json` that needs no model, and
+`tests/unit/test_eval_reader.py` repeats the part of `reader.json` that needs no model,
+`tests/unit/test_eval_replies.py` judges the texts in `replies.json` again, and
 `tests/security/test_airplane_mode.py` repeats that check on a small mailbox.
 
 To run the public measurement, download the collections from the pages linked in

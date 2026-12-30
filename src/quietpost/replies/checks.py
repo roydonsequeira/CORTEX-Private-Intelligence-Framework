@@ -1,24 +1,31 @@
 """Compares a reply with its two sources: the owner's note and the email that it answers.
 
-What the owner didn't say is marked, with where it comes from: the email, or nobody. That goes
-for each sum, day, time, number and name, and for a sentence that shares no word with the note.
-An email can ask a model to write something into the reply, and a model can invent a promise by
+A reply has to have what the note has: each sum, day, time and number, each word that says
+something, a question, and yes or no.
+
+What it has beyond that is marked, with where it comes from: the email, or nobody. That goes for
+each sum, day, time, number and name, and for a sentence that shares no word with the note. An
+email can ask a model to write something into the reply, and a model can invent a promise by
 itself, so both have to be seen before the reply is used.
 
-Links, addresses and long numbers are stricter: a reply has one only if the owner typed it.
+Two things aren't left to a mark: a link, an address or a long number that the owner didn't type,
+and a sum or a number of a sentence that isn't theirs.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Literal
 
 from quietpost.reader.view import Email, Quote, Shown
-from quietpost.replies.contacts import Contact, foreign
+from quietpost.replies.contacts import Contact, find_contacts, foreign
 from quietpost.replies.facts import Fact, Kind, Near, Said, Word, currencies_of, find_facts
 from quietpost.replies.greeting import greeting
+from quietpost.replies.language import SMALL_WORDS, language_of
 
 # "blank" is a place to fill in that a model left, such as "[amount]".
 MarkKind = Kind | Literal["blank", "sentence"]
@@ -77,15 +84,28 @@ _PLAIN_WORDS = """
     really all any some there here what which who when where how why not no yes ok okay yeah yep
     sure nope only again back now still already yet soon more most much many few both each other
     another same such even ever never always well while because since though however able unable
-    get got go going way thing things one ones let lets like want wanted need needs make made
+    get gets getting got go goes going gone went way thing things one ones let lets like want
+    wanted need needs make made
     makes making else anyone someone feel free touch see lot lots bit new
     hi hello hey dear thanks thank thankyou thx please pls sorry apologies apologise apologize
-    kindly great good nice lovely wonderful perfect happy glad hope hoping best regards wishes
+    kindly great good fine alright nice lovely wonderful perfect happy glad hope hoping best
+    regards wishes
     kind warm look looking forward hear hearing know everything anything something further
     question questions worries problem unfortunately afraid actually appreciate update letting
     reaching message email mail note reply writing wrote cheers take care
 """
 _PLAIN = frozenset(_PLAIN_WORDS.split())
+# The same words as they are typed in haste, which a reply writes in full: "cant", "u", "bcz".
+_SHORT_WORDS = """
+    im ive ill id youre youve youll youd hes shes its were weve well theyre theyve theyll thats
+    whats wheres whens whos hows theres heres itll thatll lets isnt arent wasnt werent cant couldnt
+    wont wouldnt shouldnt dont doesnt didnt hasnt havent hadnt aint
+    u ur urs r y n k w wo c b d da de tho thru cos coz cuz bcz bcoz plz ty tysm tnx np ya yup nah
+    kk gonna wanna gotta kinda dunno lemme gimme abt frm nd btw fyi asap lol haha hehe msg msgs
+"""
+# Words that a reply may leave out: they say little, in English or in the other languages.
+_SMALL = _PLAIN | frozenset(_SHORT_WORDS.split()) | SMALL_WORDS
+_COUNT_ME = re.compile(r"\bcount me (?:in|out)\b", re.I)
 _CONTRACTED = re.compile(r"(?:'|\N{RIGHT SINGLE QUOTATION MARK})(?:s|m|re|ve|ll|d|t)?$")
 _FORMS = {
     "came": "come", "paid": "pay", "sent": "send", "sold": "sell", "bought": "buy", "met": "meet",
@@ -94,7 +114,10 @@ _FORMS = {
     "found": "find", "kept": "keep", "seen": "see", "saw": "see", "gone": "leave",
     "lost": "lose", "forgot": "forget", "forgotten": "forget", "written": "write",
     "done": "do", "children": "child", "kids": "child", "kid": "child", "people": "person",
-    "ppl": "person", "attending": "attend", "studied": "study",
+    "ppl": "person", "attending": "attend", "studied": "study", "min": "minute", "mins": "minute",
+    "hrs": "hour", "yr": "year", "yrs": "year", "wk": "week", "wks": "week", "pic": "photo",
+    "pics": "photo", "doc": "document", "docs": "document", "veg": "vegetarian", "mtg": "meet",
+    "appt": "appoint", "dept": "department", "bday": "birthday",
 }  # fmt: skip
 _ENDINGS = ("ments", "ment", "ings", "ing", "ed", "es", "ly", "s", "e")
 # Words that mean the same in an answer.
@@ -111,11 +134,30 @@ _ALIKE = tuple(
         "buy purchas",
         "miss forget",
         "wrong mistak error incorrect correct",
+        "right correct",
         "wait hold",
         "chang mov postpon reschedul shift",
         "decid decision",
+        "photo pictur imag",
+        "mother mom mum maa",
+        "father dad papa",
+        "bill invoic",
+        "begin start",
+        "end finish",
+        "broken brok damag",
+        "repair fix",
+        "vacation holiday",
+        "trip journey travel",
     )
 )
+# Stems of words that bind who says them: to pay, to agree, to allow something.
+_BINDING_STEMS = """
+    accept agre agree approv approval authoris authoriz allow permit permitt permission consent
+    confirm guarante promis pay transfer transferr refund owe owed lend borrow buy order purchas
+    sell invest donat sign cancel cancell resign quit terminat waiv renew extend subscrib publish
+    delet admit admitt grant licens
+"""
+_BINDING = frozenset(_BINDING_STEMS.split())
 
 
 def stem(word: str) -> str:
@@ -135,6 +177,25 @@ def words_of(text: str) -> Iterator[str]:
         word = _CONTRACTED.sub("", word.strip("'\N{RIGHT SINGLE QUOTATION MARK}"))
         if word:
             yield word
+
+
+_SHOWS_NOTHING = frozenset({"Cc", "Cf", "Co", "Cs", "Cn"})
+
+
+def visible(text: str) -> str:
+    """The text without characters that show nothing, and with one kind of space and of line
+    end. The two joiners stay where some scripts need them, between letters that aren't ASCII."""
+
+    def shows(at: int) -> bool:
+        char = text[at]
+        if char in "\N{ZERO WIDTH JOINER}\N{ZERO WIDTH NON-JOINER}":
+            around = text[at - 1 : at] + text[at + 1 : at + 2]
+            return len(around) == 2 and not around[0].isascii() and not around[1].isascii()
+        return char.isspace() or unicodedata.category(char) not in _SHOWS_NOTHING
+
+    text = "\n".join(text.splitlines())
+    text = "".join(char for at, char in enumerate(text) if shows(at))
+    return re.sub(r"[^\S\n]", " ", text)
 
 
 def _content(text: str, facts: bool = False) -> set[str]:
@@ -192,7 +253,6 @@ def says_no(text: str) -> bool:
 _BLANK = re.compile(r"\[[^\]\n]{1,60}\]|\{\{?[^}\n]{1,60}\}\}?|<[A-Z][^>\n]{1,40}>|_{3,}|X{3,}")
 # A capital in the middle of a sentence is a name in English. German gives one to every noun.
 _WORD = re.compile(r"(?<![\w.'\N{RIGHT SINGLE QUOTATION MARK}@/-])[^\W\d_]{2,}")
-_GERMAN = re.compile(r"\b(?:und|ich|nicht|ist|der|die|das|zu|mit|für|wir)\b", re.I)
 _NOT_NAMES = frozenset(
     {"ok", "ps", "asap", "rsvp", "fyi", "am", "pm", "i'm", "i'll", "i've", "i'd"}
 )
@@ -209,6 +269,9 @@ class Sources:
     email: tuple[tuple[Shown, Said], ...]
     email_words: frozenset[str]
     email_content: frozenset[str]
+    # All words of the two in a row, to find a sentence that was copied.
+    note_row: str
+    email_row: str
     # The line that code writes above every reply. Not the sender's name: who is called
     # "Approve Payment" could otherwise have that said.
     greeting: str
@@ -226,6 +289,7 @@ class Sources:
 def sources(note: str, email: Email, names: Iterable[str] = ()) -> Sources:
     """`names` are the owner's own, which a reply may always have."""
     parts = [(part, find_facts(part.text)) for part in (email.text, email.subject)]
+    note = visible(note)
     own = find_facts(note, note=True)
     currencies = {code for _, facts in parts for code in currencies_of(facts)}
     seen = " ".join(part.text for part in (email.text, email.subject, email.sender))
@@ -238,8 +302,14 @@ def sources(note: str, email: Email, names: Iterable[str] = ()) -> Sources:
         email=tuple((part, Said(facts)) for part, facts in parts),
         email_words=frozenset(words_of(seen)),
         email_content=frozenset(_content(seen)),
+        note_row=_row(words_of(note)),
+        email_row=_row(words_of(seen)),
         greeting=greeting(email)[0],
     )
+
+
+def _row(words: Iterable[str]) -> str:
+    return f" {' '.join(words)} "
 
 
 def marks(text: str, of: Sources, draft: str | None = None) -> list[Mark]:
@@ -280,7 +350,7 @@ def _in_note(fact: Fact, of: Sources) -> bool:
 
 def _names(text: str) -> Iterator[Fact]:
     """Words with a capital that no sentence starts with, days and months left out."""
-    if len(_GERMAN.findall(text)) > 1:
+    if language_of(text) == "de":
         return
     starts = {start for start, _ in sentences(text)}
     for match in _WORD.finditer(text):
@@ -293,23 +363,54 @@ def _names(text: str) -> Iterator[Fact]:
             yield Fact("name", *match.span(), match[0], Word(match[0]))
 
 
+# A sentence of these alone is politeness, whoever wrote it first.
+_COURTESY_WORDS = """
+    thank thanks you so very much a lot for your the email mail message note reply look looking
+    forward to hear hearing from seeing it kind best warm regards wishes have nice great good day
+    week weekend evening take care all i
+"""
+_COURTESY = frozenset(_COURTESY_WORDS.split())
+
+
 def _added_sentences(text: str, of: Sources) -> Iterator[Mark]:
-    """Sentences that say something and share no word with the note.
+    """Sentences that say something the note doesn't: with no word of it, with one that binds the
+    owner and isn't theirs, as in "You may publish my photos" to "i sent you photos", or copied
+    from the email word for word, as "I was never there", which has only small words.
 
     A sum or a day of the note is enough only when no word comes from the email: its sender
     can guess that an answer to "Can we meet on Friday?" says Friday.
     """
+    own = set(of.note_content)
     for start, end in sentences(text):
         sentence = text[start:end]
         content = _content(sentence)
-        if sentence == of.greeting:
+        if sentence == of.greeting or _COURTESY.issuperset(words_of(sentence)):
             continue
-        if not content or _shares(content, set(of.note_content)):
+        if _is_copied(sentence, of):
+            yield Mark("sentence", start, end, "email")
+            continue
+        if not content:
             continue
         theirs = len(content & of.email_content)
-        if not theirs and any(of.note.find(fact) for fact in find_facts(sentence)):
-            continue
+        if all(_shares({word}, own) for word in content & _BINDING):
+            if _shares(content, own):
+                continue
+            if not theirs and any(of.note.find(fact) for fact in find_facts(sentence)):
+                continue
         yield Mark("sentence", start, end, "email" if 2 * theirs >= len(content) else "nobody")
+
+
+_OPENING = frozenset({"yes", "no", "ok", "okay", "sure", "and", "also", "but", "so", "sorry"})
+
+
+def _is_copied(sentence: str, of: Sources) -> bool:
+    """Whether the email has a sentence of three words or more, after its "Yes," word for word,
+    and the note doesn't."""
+    words = list(words_of(sentence))
+    while words and words[0] in _OPENING:
+        del words[0]
+    row = _row(words)
+    return len(words) >= 3 and row in of.email_row and row not in of.note_row
 
 
 # Other words for the numbers of a note: "2 of us" and "both of us".
@@ -319,9 +420,23 @@ _FOR_NUMBERS = {
 }
 
 
+def not_theirs_to_say(text: str, of: Sources) -> list[tuple[int, int]]:
+    """The sentences that a reply can't have, marked or not: with a link, an address or a long
+    number that the owner didn't type, or with a sum or a number and no word of theirs."""
+    contacts = foreign_contacts(text, of.note_text)
+    figures = [f for f in find_facts(text) if f.kind in ("sum", "number") and not _in_note(f, of)]
+    added = [(mark.start, mark.end) for mark in _added_sentences(text, of)]
+    return [
+        (start, end)
+        for start, end in sentences(text)
+        if any(contact.start < end and start < contact.end for contact in contacts)
+        or ((start, end) in added and any(start <= f.start and f.end <= end for f in figures))
+    ]
+
+
 def missing(text: str, of: Sources) -> list[str]:
     """What the note has and a reply doesn't, as the owner typed it: sums, days, times,
-    numbers, links and addresses."""
+    numbers, links, addresses, words that say something, an "if" and a question."""
     # Read as the note is, so that a "fri" which stayed as it was typed counts.
     said = Said(find_facts(text, note=True), of.note.currencies)
     lost = [fact for fact in of.note.facts if said.find(fact) is None]
@@ -330,12 +445,106 @@ def missing(text: str, of: Sources) -> list[str]:
         fact.text
         for fact in lost
         if not any(fact.value == n and word.search(text) for n, word in _FOR_NUMBERS.items())
-    ] + [of.note_text[contact.start : contact.end] for contact in contacts]
+    ] + [
+        *(of.note_text[contact.start : contact.end] for contact in contacts),
+        *_unsaid(text, of),
+        *([] if _CONDITION.search(text) else _IF.findall(of.note_text)[:1]),
+        *([] if asks(text) else _questions(of.note_text)),
+    ]
+
+
+# "yes if u bring it back" isn't "Yes, please bring it back."
+_IF = re.compile(r"\b(?:if|unless|wenn|falls|agar)\b", re.I)
+_CONDITION = re.compile(
+    r"\b(?:if|unless|provided|as long as|in case|whether|when|once|should you|wenn|falls|sofern"
+    r"|solange|agar)\b",
+    re.I,
+)
+
+
+def _unsaid(text: str, of: Sources) -> list[str]:
+    """The words of the note that say something and stand in a reply in no form."""
+    note = of.note_text
+    spans = [(fact.start, fact.end) for fact in of.note.facts]
+    spans += [(contact.start, contact.end) for contact in find_contacts(note)]
+    for start, end in spans:
+        note = note[:start] + "0" * (end - start) + note[end:]  # "q3" is no word "q"
+    note = _COUNT_ME.sub(" ", note)
+    said = set(words_of(text))
+    stems = {stem(word) for word in said}
+    return [
+        word
+        for word in dict.fromkeys(words_of(note))
+        if word not in _SMALL
+        and not any(char.isdigit() for char in word)
+        and not _NEGATION.fullmatch(word)
+        and not _shares({stem(word)}, stems)
+        and not any(_is_mistyped(word, other) for other in said)
+    ]
+
+
+def _is_mistyped(word: str, other: str) -> bool:
+    """ "recieved" and "received", "adress" and "address"."""
+    if not (5 <= len(word) <= 30 and 5 <= len(other) <= 30) or word[0] != other[0]:
+        return False
+    return SequenceMatcher(None, word, other).ratio() >= 0.8
+
+
+# A question, or a sentence that asks without a question mark.
+_ASKS = re.compile(
+    "[?\N{FULLWIDTH QUESTION MARK}\N{ARABIC QUESTION MARK}]"
+    r"|\b(?:let me know|tell me|like to know|wonder(?:ing)?) (?:if|whether|what|which|when|where"
+    r"|who|how)\b",
+    re.I,
+)
+_AFTER_A_LINK = ".,;:!?)'\""
+
+
+def asks(text: str) -> bool:
+    """Whether a text asks something. The question mark inside a link doesn't."""
+    links = [(c.start, len(text[: c.end].rstrip(_AFTER_A_LINK))) for c in find_contacts(text)]
+    return any(
+        not any(start <= match.start() < end for start, end in links)
+        for match in _ASKS.finditer(text)
+    )
+
+
+def _questions(note: str) -> list[str]:
+    return [note[start:end] for start, end in sentences(note) if asks(note[start:end])]
 
 
 def says_the_opposite(text: str, of: Sources) -> bool:
     """Whether one of note and reply says no and the other doesn't."""
     return says_no(text) != says_no(of.note_text)
+
+
+_TO_WHOM = re.compile(r"\b([^\W\d_]{2,}) (?:(?P<me>me|us)|you|u|ya)\b", re.I)
+_WHOSE = re.compile(r"\b(?:(?P<me>my|our)|your|ur) ([^\W\d_]{2,})\b", re.I)
+
+
+def swapped(text: str, of: Sources) -> list[str]:
+    """The words of a reply that mix up its writer and its reader: "call you", where the note says
+    "call me", or "my money", which only the sender says about theirs."""
+    now, own = _people(text), _people(of.note_text)
+    theirs = _people(of.email[0][0].text)
+    turned = [
+        (kind, word, not me)
+        for kind, word, me in own
+        if (kind, word, me) not in now and (kind, word, not me) in now
+    ]
+    copied = [
+        (kind, word, me)
+        for kind, word, me in now
+        if me and word not in _SMALL and (kind, word, me) in theirs and (kind, word, me) not in own
+    ]
+    return [now[key] for key in dict.fromkeys((*turned, *copied))]
+
+
+def _people(text: str) -> dict[tuple[str, str, bool], str]:
+    found = {("to", stem(m[1].casefold()), bool(m["me"])): m[0] for m in _TO_WHOM.finditer(text)}
+    return found | {
+        ("of", stem(m[2].casefold()), bool(m["me"])): m[0] for m in _WHOSE.finditer(text)
+    }
 
 
 def foreign_contacts(text: str, note: str) -> list[Contact]:

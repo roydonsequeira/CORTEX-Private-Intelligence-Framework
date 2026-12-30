@@ -213,7 +213,7 @@ src/quietpost/
   audit/       threads.py  waiting.py  mailings.py  footprint.py  breaches.py
                risky.py  check.py
   reader/      view.py  values.py  reader.py  grounding.py
-  replies/     facts.py  contacts.py  checks.py  greeting.py  write.py  address.py
+  replies/     facts.py  contacts.py  language.py  checks.py  greeting.py  write.py  address.py
   ask/         retrieve.py  answer.py
   trust/       guard.py  ledger.py  watch.py  disk.py  approvals.py  tripwires.py
   gauntlet/    attack emails, and the code the drill runs them with
