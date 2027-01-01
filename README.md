@@ -13,7 +13,7 @@ It also has an agent that answers questions, works with files in one folder and 
 
 ## Try it on made-up mail
 
-You need Python 3.12 or newer and [pipx](https://pipx.pypa.io/stable/installation/).
+You need Python 3.12, 3.13 or 3.14 and [pipx](https://pipx.pypa.io/stable/installation/).
 
 ```bash
 pipx install quietpost

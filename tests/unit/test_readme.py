@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import BaseModel
 
 from quietpost.config.settings import _RENAMED_MODEL_SETTINGS, Settings
@@ -87,6 +88,22 @@ def test_links_between_the_pages_name_files_and_headings_that_exist(page: Path) 
         checked += 1
 
     assert checked > 3
+
+
+def test_the_install_texts_ask_for_the_python_versions_that_ci_tests() -> None:
+    """A newer Python isn't promised: a package that Chroma needs may have no build for it."""
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    tested = yaml.safe_load(workflow)["jobs"]["test"]["strategy"]["matrix"]["python-version"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    named = f"You need Python {', '.join(tested[:-1])} or {tested[-1]} and "
+
+    assert named in README
+    assert named in CONFIGURATION
+    assert [
+        line.removeprefix("Programming Language :: Python :: ")
+        for line in project["classifiers"]
+        if line.startswith("Programming Language :: Python :: 3.")
+    ] == tested
 
 
 def _documented_settings() -> set[str]:
