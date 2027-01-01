@@ -4,9 +4,9 @@ import asyncio
 import re
 import time
 from html import unescape
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from urllib import robotparser
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlsplit
 
 import html2text
 import httpx
@@ -91,9 +91,9 @@ class WebFetchTool(BaseTool):
         output_format: Literal["text", "markdown"] = (
             "markdown" if kwargs.get("format", "markdown") == "markdown" else "text"
         )
-        parsed = urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        if request_target(url) is None:
             return _problem(start, f"Not a valid web URL: {url}")
+        parsed = urlparse(url)
         try:
             with _tracer.start_as_current_span("http.client.request") as span:
                 span.set_attribute("tool_name", self.schema.name)
@@ -216,6 +216,44 @@ def normalise_url(url: str) -> str:
     if cleaned and "://" not in cleaned:
         cleaned = "https://" + cleaned.lstrip("/")
     return cleaned
+
+
+class RequestTarget(NamedTuple):
+    """What a GET sends, and to whom."""
+
+    scheme: str
+    # "name:password", which is sent along as a header.
+    userinfo: bytes
+    host: bytes
+    port: int | None
+    # The path and the query. One slash at the end of the path makes no difference.
+    path: bytes
+
+
+def request_target(url: str) -> RequestTarget | None:
+    """What a GET of this URL sends, or None if it isn't a web address.
+
+    It is read by httpx, which makes the request: another parser can find another host in it,
+    or none. The fragment isn't in it, because it is never sent.
+    """
+    try:
+        parts = httpx.URL(url)
+        # The guard and the robots.txt check read it with this one.
+        _ = urlsplit(url).port
+    except (httpx.InvalidURL, ValueError):
+        return None
+    if parts.scheme not in ("http", "https") or not parts.raw_host:
+        return None
+    path, mark, query = parts.raw_path.partition(b"?")
+    # httpx leaves the usual port out by itself, but not for "HTTPS://example.com:443".
+    usual = {"http": 80, "https": 443}[parts.scheme]
+    return RequestTarget(
+        parts.scheme,
+        parts.userinfo,
+        parts.raw_host,
+        None if parts.port == usual else parts.port,
+        path.removesuffix(b"/") + mark + query,
+    )
 
 
 _TITLE = re.compile(r"<title\b[^>]*>(.*?)</title\s*>", re.IGNORECASE | re.DOTALL)

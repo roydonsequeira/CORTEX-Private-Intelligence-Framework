@@ -89,6 +89,14 @@ affected.
   guards on files and addresses no longer take a model's rewording of a request for the user's
   words.
 - An address in an error message no longer counts as one that you wrote.
+- `web_fetch` is meant to open only addresses that you wrote, and two kinds got past that check
+  from 1.2.1 to 2.0.0a2. An address whose host is an IPv6 number, with nothing behind it, wasn't
+  compared at all. A name and a password in an address (`https://name:password@example.com/`)
+  weren't compared either, and they are sent, so they could carry data out. The check now
+  compares the request that would be made, and refuses an address that it can't read. Reported
+  privately by Mustafa ERBAY (@merbay-erp). The same report showed two more ways around the
+  address check of [#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41),
+  in 2.0.0a1 and before. 2.0.0a2 had closed both, and they have tests now.
 - A tool call in a reply to a request that offered no tools isn't run.
 
 ### Fixed

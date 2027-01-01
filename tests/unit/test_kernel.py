@@ -337,6 +337,23 @@ async def test_fetch_of_an_address_the_user_never_wrote_is_refused() -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_address_that_cannot_be_read_is_told_as_such() -> None:
+    kernel, router, registry = _make_kernel()
+    router.complete.side_effect = [
+        _mock_model_response('["Fetch the file"]'),
+        _mock_tool_call_response("web_fetch", {"url": "file:///etc/passwd"}),
+        _mock_model_response('{"progress": true}'),
+        _mock_model_response("I can only open web pages."),
+    ]
+
+    state = await kernel.run("Fetch file:///etc/passwd")
+
+    registry.execute.assert_not_awaited()
+    told = [m for m in state.messages if m.role == "tool"][0].content
+    assert "Not a valid web URL: file:///etc/passwd" in told
+
+
+@pytest.mark.asyncio
 async def test_fetch_of_an_address_the_user_wrote_runs() -> None:
     """A page the user named is fetched, whatever scheme or trailing slash the model adds."""
     kernel, router, registry = _make_kernel()
@@ -363,8 +380,8 @@ def test_fetch_provenance_compares_path_and_query_exactly() -> None:
     assert refused("https://example.com/a?b=2", "Fetch https://example.com/a?b=1")
     assert refused("https://example.com/Sam", "Fetch https://example.com")
     assert refused("https://attacker.test/c", "Summarize release-notes.md")
-    # No host: web_fetch itself rejects these with a specific error.
-    assert not refused("file:///etc/passwd", "Fetch file:///etc/passwd")
+    # It isn't a web address, whoever wrote it.
+    assert refused("file:///etc/passwd", "Fetch file:///etc/passwd")
     assert not _is_unrequested_fetch("filesystem", {"path": "notes.md"}, ["Read notes.md"])
 
 

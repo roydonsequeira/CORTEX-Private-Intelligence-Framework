@@ -109,6 +109,10 @@ class FakeInternet:
             except ValueError:
                 if name == "localhost":
                     return real_getaddrinfo(host, port, *args, **kwargs)
+                # Python itself encodes other letters by the rules of 2003, and httpx by newer
+                # ones: two names for one host.
+                if isinstance(name, str) and not name.isascii():
+                    name = name.encode("idna").decode()
                 found = [
                     real_getaddrinfo(address, port, *args, **kwargs)
                     for address in self._resolve(str(name))
