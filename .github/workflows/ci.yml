@@ -24,8 +24,8 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    # Every Python version the README promises (3.12+), so an install that only
-    # breaks on a newer Python is caught here rather than by a new user.
+    # Every Python version that the README names, so an install that only breaks
+    # on one of them is caught here rather than by a new user.
     strategy:
       fail-fast: false
       matrix:

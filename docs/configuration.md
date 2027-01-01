@@ -2,7 +2,7 @@
 
 ## Install
 
-You need Python 3.12 or newer and [Ollama](https://ollama.com), or another model server ([Other model servers](#other-model-servers)). The two default models take about 5 GB of disk. A GPU with 6 GB of VRAM is recommended; CPU-only works, slowly.
+You need Python 3.12, 3.13 or 3.14 and [Ollama](https://ollama.com), or another model server ([Other model servers](#other-model-servers)). The two default models take about 5 GB of disk. A GPU with 6 GB of VRAM is recommended; CPU-only works, slowly.
 
 ```bash
 pipx install quietpost
@@ -13,6 +13,8 @@ quietpost serve
 Then open http://localhost:8000.
 
 [pipx](https://pipx.pypa.io/stable/installation/) installs Quietpost into an environment of its own. On Ubuntu, install pipx with `sudo apt install pipx` first: the system Python has no `ensurepip`, so it can't create that environment. `pip install quietpost` in a virtual environment of your own works too.
+
+Python 3.15 doesn't work yet. Chroma needs `onnxruntime`, which has no build for it (version 1.32.0, checked on 1 Jan 2027). If your Python is 3.15, install an older one too and name it in pipx's `--python` option.
 
 `quietpost init` checks that the model server answers and suggests a chat model for your GPU. For models Ollama doesn't have yet, it shows their size (4.7 GB for `qwen2.5:7b`, 0.3 GB for `nomic-embed-text`) and downloads them only after you say yes. It writes `quietpost.yaml` to your user config folder, keeps memory in your user data folder and the workspace in a `Quietpost` folder in your home folder, and prints all three paths. Run it before the first `quietpost serve`, which stops when it finds no config. Without a model server it offers to set up the mail audit alone, as `--no-model` does. The workspace is the only folder the agent's tools can read and write, so put the documents you want it to work with there.
 

@@ -18,7 +18,7 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   on its edge and says what it is doing. While you write, its eyes follow the text cursor.
   The box grows with a longer message.
 
-## [2.0.0a3] - 2026-12-29
+## [2.0.0a3] - 2027-01-01
 
 A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,
 code that the model wrote could leave the default sandbox, and an order hidden in a file or on
@@ -64,6 +64,9 @@ affected.
 - A short program in the default sandbox takes 0.2 s instead of 2 s (Windows 11, Python 3.13).
 - The README is a fifth of its length. The settings, the commands and the installation are in
   `docs/configuration.md`, and how the agent works is in `docs/agent.md`.
+- The README and the configuration guide ask for Python 3.12, 3.13 or 3.14. They said 3.12 or
+  newer, but Quietpost can't be installed on Python 3.15 yet: Chroma needs `onnxruntime`,
+  which has no build for it.
 - Code in the default sandbox can't import `dataclasses` any more. The sandbox never took a
   class with annotated fields, and the module builds code out of the names of fields.
 - The interface has a new look. Each page opens with a sheet of postage stamps: the number on
