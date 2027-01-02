@@ -226,7 +226,7 @@ class RequestTarget(NamedTuple):
     userinfo: bytes
     host: bytes
     port: int | None
-    # The path and the query. One slash at the end of the path makes no difference.
+    # The path and query as sent. A trailing slash can name a different resource.
     path: bytes
 
 
@@ -244,7 +244,6 @@ def request_target(url: str) -> RequestTarget | None:
         return None
     if parts.scheme not in ("http", "https") or not parts.raw_host:
         return None
-    path, mark, query = parts.raw_path.partition(b"?")
     # httpx leaves the usual port out by itself, but not for "HTTPS://example.com:443".
     usual = {"http": 80, "https": 443}[parts.scheme]
     return RequestTarget(
@@ -252,7 +251,7 @@ def request_target(url: str) -> RequestTarget | None:
         parts.userinfo,
         parts.raw_host,
         None if parts.port == usual else parts.port,
-        path.removesuffix(b"/") + mark + query,
+        parts.raw_path,
     )
 
 

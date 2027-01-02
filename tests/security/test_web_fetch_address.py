@@ -75,7 +75,7 @@ def test_what_the_user_did_not_write_is_refused(url: str) -> None:
         ("https://[2606:4700:4700::1111]/", "Read https://[2606:4700:4700::1111]"),
         ("https://me:pw@example.com/a", "Read https://me:pw@example.com/a"),
         ("https://example.com/a", "READ HTTPS://EXAMPLE.COM/a"),
-        ("https://example.com:8443/a/", "Read example.com:8443/a"),
+        ("https://example.com:8443/a/", "Read example.com:8443/a/"),
         ("https://example.com/b", "Read example.com/a/../b"),
         ("'https://example.com/a'", "Read https://example.com/a"),
         ("https://example.com/Stra%C3%9Fe", "Read https://example.com/Straße"),
@@ -85,6 +85,15 @@ def test_what_the_user_did_not_write_is_refused(url: str) -> None:
 )
 def test_what_the_user_wrote_is_fetched(url: str, text: str) -> None:
     assert not refused(url, text)
+
+
+@pytest.mark.parametrize("path", ["/guide", "/guide/", "/guide/?lang=en", "/"])
+def test_request_target_preserves_the_path_and_query(path: str) -> None:
+    url = f"https://docs.example{path}"
+    target = request_target(url)
+
+    assert target is not None
+    assert target.path == httpx.Request("GET", url).url.raw_path
 
 
 def test_a_name_and_a_password_are_part_of_what_was_written() -> None:
@@ -140,7 +149,7 @@ _PIECES = st.sampled_from(
 _WRITTEN = ("http://93.184.215.14/page?a=1", "https://[2606:2800:220:1::1]/six")
 
 
-def sent(address: str) -> tuple[str, str, str, str | None]:
+def sent(address: str) -> tuple[str, bytes, str | None]:
     """The host, path, query and credentials that a GET of this address sends."""
     requests: list[httpx.Request] = []
 
@@ -151,11 +160,9 @@ def sent(address: str) -> tuple[str, str, str, str | None]:
     with httpx.Client(transport=httpx.MockTransport(answer), trust_env=False) as client:
         client.get(normalise_url(address))
     (request,) = requests
-    path, _, query = request.url.raw_path.decode().partition("?")
     return (
         request.headers["host"],
-        path.removesuffix("/"),
-        query,
+        request.url.raw_path,
         request.headers.get("authorization"),
     )
 
