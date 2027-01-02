@@ -4,7 +4,7 @@ All notable changes to Quietpost, called CORTEX before 2.0, are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.0.0a3] - 2027-01-02
+## [2.0.0a3] - 2027-01-03
 
 A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,
 code that the model wrote could leave the default sandbox, and an order hidden in a file or on
