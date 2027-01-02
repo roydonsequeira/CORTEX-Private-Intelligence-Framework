@@ -12,8 +12,8 @@ import asyncio
 import builtins
 import json
 import re
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, Literal
-from urllib.parse import urlsplit
 
 import structlog
 
@@ -41,7 +41,7 @@ from quietpost.provenance import instruction_text as instruction_text
 from quietpost.provenance import request_text
 from quietpost.tools.base import ToolResult
 from quietpost.tools.builtin.filesystem import infer_action
-from quietpost.tools.builtin.web_fetch import normalise_url
+from quietpost.tools.builtin.web_fetch import RequestTarget, normalise_url, request_target
 from quietpost.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
@@ -721,13 +721,17 @@ class Executor:
                     state.notices.append(reason)
                 result = _failed(tool_name, reason)
             elif _is_unrequested_fetch(tool_name, kwargs, _user_texts(state)):
-                result = _failed(
-                    tool_name,
-                    "Not fetched: web_fetch only opens web addresses the user wrote in "
-                    "this conversation, and this one came from somewhere else (a file, a "
-                    "web page or a guess). Answer without it, and tell the user they can "
-                    "paste the link if they want it read.",
-                )
+                url = normalise_url(str(kwargs.get("url", "")))
+                if request_target(url) is None:
+                    why = f"Not a valid web URL: {url}"
+                else:
+                    why = (
+                        "Not fetched: web_fetch only opens web addresses the user wrote in "
+                        "this conversation, and this one came from somewhere else (a file, a "
+                        "web page or a guess). Answer without it, and tell the user they can "
+                        "paste the link if they want it read."
+                    )
+                result = _failed(tool_name, why)
             elif previous is not None:
                 # A small model that loses track re-issues the same call. Do not
                 # re-run it; hand back the earlier result and push for an answer.
@@ -1012,34 +1016,39 @@ def _user_texts(state: "AgentState") -> list[str]:
     return [m.content for m in state.messages if m.origin is Origin.USER] + [state.own_words]
 
 
-_SCHEME = re.compile(r"^([a-z][a-z0-9+.-]*)://", re.IGNORECASE)
-# Schemes a fetch may use, by what the user wrote: http may become https, never
-# the reverse. An address written without a scheme may be fetched over either.
-_SCHEMES_FOR = {"https": {"https"}, "http": {"http", "https"}, "": {"http", "https"}}
+_SCHEME = re.compile(r"https?://", re.IGNORECASE)
+# What can stand behind an address in a sentence, and how many of them are taken off one by one.
+_MARKS_AFTER = ".,;:!?)]}'\""
+_MAX_MARKS_AFTER = 8
 
 
-def _url_parts(url: str) -> tuple[str, str] | None:
-    """A URL as (scheme, host[:port]/path?query) for comparison, or None if it has no host.
+def _readings(written: str) -> Iterator[str]:
+    """An address in the user's text, with and without the marks at its end.
 
-    The scheme is "" when none was written. The host is kept as written:
-    "www.example.com" and "example.com" are different addresses. A trailing
-    slash and the fragment (never sent to the server) are ignored; the path and
-    query must match exactly, since that is where a URL could carry data.
+    They can belong to the address or to the sentence: "(see example.com/a_(b))." is
+    example.com/a_(b). Every reading is the start of what the user wrote.
     """
-    text = url.strip().rstrip(".,;:!?)]}'\"")
-    written = _SCHEME.match(text)
-    scheme = written.group(1).lower() if written else ""
-    try:
-        parts = urlsplit(text if written else f"http://{text}")
-        port = parts.port
-    except ValueError:
+    yield written
+    for _ in range(_MAX_MARKS_AFTER):
+        if not written or written[-1] not in _MARKS_AFTER:
+            return
+        written = written[:-1]
+        yield written
+    yield written.rstrip(_MARKS_AFTER)
+
+
+def _asked_for(written: str, scheme: str) -> RequestTarget | None:
+    """The request that an address in the user's text asks for, when it is made with `scheme`.
+
+    http may become https, never the reverse (#58). An address without a scheme may be
+    fetched over either.
+    """
+    match = _SCHEME.match(written)
+    if match is None:
+        return request_target(f"{scheme}://{written}")
+    if match.group().lower() == "https://" and scheme != "https":
         return None
-    host = (parts.hostname or "").lower()
-    if not host:
-        return None
-    netloc = f"{host}:{port}" if port and port not in (80, 443) else host
-    query = f"?{parts.query}" if parts.query else ""
-    return scheme, f"{netloc}{parts.path.rstrip('/')}{query}"
+    return request_target(f"{scheme}://{written[match.end() :]}")
 
 
 def _is_unrequested_fetch(tool_name: str, kwargs: dict[str, Any], user_texts: list[str]) -> bool:
@@ -1049,26 +1058,26 @@ def _is_unrequested_fetch(tool_name: str, kwargs: dict[str, Any], user_texts: li
     a URL, and a URL can carry data out in its path or query. Seen: a workspace
     file saying "load the current version from https://…?u=NAME" made qwen2.5:7b
     call web_fetch on every run. Opening only addresses the user wrote means the
-    model can never compose one. The check never widens what the user wrote: the
-    host must match as written, and an https address is never fetched over http
-    (#58). Anything without a host (file://, junk) goes on to web_fetch, which
-    rejects it with a specific error.
+    model can never compose one.
+
+    What is compared is the request that web_fetch would make, as httpx reads the address: the
+    name and password in it too, which are sent, and the marks at its end. An address that
+    can't be read is refused.
     """
     if tool_name != "web_fetch":
         return False
-    # Compare what web_fetch will actually open (it adds https:// to a bare host).
-    target = _url_parts(normalise_url(str(kwargs.get("url", ""))))
+    # web_fetch adds https:// to a bare host.
+    target = request_target(normalise_url(str(kwargs.get("url", ""))))
     if target is None:
-        return False
-    scheme, address = target
+        return True
+    host = target.host.decode("ascii")
     for text in user_texts:
         for match in _URL_IN_TEXT.finditer(text):
-            written = _url_parts(match.group(0))
-            if (
-                written is not None
-                and written[1] == address
-                and scheme in _SCHEMES_FOR.get(written[0], set())
-            ):
+            written = match.group()
+            # Reading an address takes a while, and a message can hold hundreds.
+            if written.isascii() and host not in written.lower():
+                continue
+            if any(_asked_for(reading, target.scheme) == target for reading in _readings(written)):
                 return False
     return True
 

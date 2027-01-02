@@ -18,7 +18,7 @@ the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   on its edge and says what it is doing. While you write, its eyes follow the text cursor.
   The box grows with a longer message.
 
-## [2.0.0a3] - 2027-01-01
+## [2.0.0a3] - 2027-01-02
 
 A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,
 code that the model wrote could leave the default sandbox, and an order hidden in a file or on
@@ -103,6 +103,15 @@ affected.
   guards on files and addresses no longer take a model's rewording of a request for the user's
   words.
 - An address in an error message no longer counts as one that you wrote.
+- `web_fetch` is meant to open only addresses that you wrote, and two kinds got past that check
+  from 1.2.1 to 2.0.0a2. An address whose host is an IPv6 number, with nothing behind it, wasn't
+  compared at all. A name and a password in an address (`https://name:password@example.com/`)
+  weren't compared either, and they are sent, so they could carry data out. The check now
+  compares the request that would be made, and refuses an address that it can't read. It keeps
+  a trailing slash on a page path because the server can treat it as a different page. Reported
+  privately by Mustafa ERBAY (@merbay-erp). The same report showed two more ways around the
+  address check of [#41](https://github.com/roydonsequeira/CORTEX-Private-Intelligence-Framework/issues/41),
+  in 2.0.0a1 and before. 2.0.0a2 had closed both, and they have tests now.
 - A tool call in a reply to a request that offered no tools isn't run.
 
 ### Fixed
