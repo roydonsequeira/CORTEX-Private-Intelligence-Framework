@@ -4,6 +4,20 @@ All notable changes to Quietpost, called CORTEX before 2.0, are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- The interface can be set to light or dark, at the foot of the rail or in the menu on a
+  phone. Auto, which follows the computer, stays the default. The browser keeps the choice,
+  and nothing about it is sent.
+
+### Changed
+
+- The message box is a letter to Qutie, and the button that sends it is a stamp. Qutie sits
+  on its edge and says what it is doing. While you write, its eyes follow the text cursor.
+  The box grows with a longer message.
+
 ## [2.0.0a3] - 2027-01-02
 
 A security release for the agent, and a new look for the interface. In 2.0.0a2 and before,

@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "check:contrast": "node scripts/check-contrast.mjs",
+    "test": "node --import ./tests/resolve.mjs --test \"tests/*.test.ts\"",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {

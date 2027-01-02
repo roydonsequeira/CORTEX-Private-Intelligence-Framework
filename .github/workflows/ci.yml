@@ -70,6 +70,9 @@ jobs:
       # Every colour pair in docs/design/ui.md, against the tokens.
       - working-directory: ui
         run: npm run check:contrast
+      # What the face, the words beside it and the theme depend on.
+      - working-directory: ui
+        run: npm test
       - working-directory: ui
         run: npm run typecheck
       - working-directory: ui

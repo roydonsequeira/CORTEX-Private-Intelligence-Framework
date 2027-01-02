@@ -3,12 +3,11 @@
 import { Suspense, useEffect, useRef } from "react";
 
 import { useAgentSession } from "@/lib/agentSession";
-import { faceOf, hasModel, wordsFor } from "@/lib/face";
+import { faceOf, hasModel, sayingOf } from "@/lib/face";
 import { useModelStatus } from "@/lib/health";
 import { groupTurns, type Turn } from "@/lib/turns";
 
 import { Hero } from "../Hero";
-import { Qutie } from "../Qutie";
 import { Composer } from "./Composer";
 import { StepsSheet } from "./Steps";
 import { TurnView } from "./TurnView";
@@ -28,7 +27,6 @@ export function AgentPage() {
   const turns = groupTurns(session.events);
   const last = turns[turns.length - 1];
   const face = faceOf(models, last, session.isStreaming);
-  const words = wordsFor(face, models);
 
   // Follow new output only while the reader is at the newest turn: scrolling
   // up to read an earlier answer must not be undone by every streamed token.
@@ -57,15 +55,7 @@ export function AgentPage() {
 
   return (
     <main id="main" tabIndex={-1} className="page agent-page" data-talking={turns.length > 0 || undefined}>
-      <Hero
-        title="Qutie"
-        aside={
-          <div className="qutie-stage">
-            <Qutie face={face} />
-            {words ? <p className="qutie-says">{words}</p> : null}
-          </div>
-        }
-      >
+      <Hero title="Qutie">
         <p className="method">
           The agent in Quietpost. It answers using the tools on this computer, reads and writes files only in your
           workspace folder, runs code in a sandbox, and never sees your mail.
@@ -127,6 +117,8 @@ export function AgentPage() {
           onCapability={session.setCapability}
           models={models}
           busy={session.isStreaming}
+          face={face}
+          says={sayingOf(face, models, last)}
           onSend={send}
         />
       </div>

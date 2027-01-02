@@ -9,8 +9,9 @@ connections on the Trust page. On 29 Dec the look was replaced: the quiet paper
 page of November gave way to the stamp sheet below, because nothing in it told
 Quietpost apart from any other tool. A day later its first colours, a strong blue
 and inks at full strength, gave way to the warm ones below: they were too loud for
-a page that is read every day. What the pages do stayed the same. Today,
-Ask, Settings and Welcome aren't built yet. The rules this design makes visible (I1
+a page that is read every day. What the pages do stayed the same. On 31 Dec the
+message box became a letter to Qutie, and the theme a choice. Today, Ask, Settings
+and Welcome aren't built yet. The rules this design makes visible (I1
 to I11) are in [the inbox design note](inbox.md).
 
 Anyone building or changing a page reads this note first. A page that needs an
@@ -75,7 +76,10 @@ plain: white paper, lines between rows, and one size of text.
 ### Qutie
 
 Qutie is the agent in Quietpost: the letter Q with a face. It is the Q of the
-name in the rail, its icon in the navigation, and large on its own page.
+name in the rail and its icon in the navigation. On its own page it sits on the edge
+of the message box, as a Q sits on its line: its feet and its tail hang over the
+paper, and it is close enough to have cheeks. A label beside it says what it is
+doing.
 
 | Face | Shown when |
 |---|---|
@@ -84,11 +88,17 @@ name in the rail, its icon in the navigation, and large on its own page.
 | Stopped: flat eyes, tail down | The last message ended with an error |
 | Asleep: eyes closed, tail on the floor | No model answers, or nobody has asked it yet |
 
-`ui/src/lib/face.ts` works the face out from events. What a model, an email or a
-file says never reaches it, so none of them can make Qutie look content. Its tail
+`ui/src/lib/face.ts` works the face and the words on the label out from events. What
+a model, an email or a file says never reaches them, so none of them can make Qutie
+look content. `ui/tests/face.test.ts` holds it to that. Its tail
 is always on the right, because on the left the Q is a g. The drawing is hidden from
 screen readers. The link to Qutie says the same in words on every page, and so does the
 top bar on a phone. How an answer ended is read out on whichever page is open by then.
+
+Two things on the message box aren't a state and don't pretend to be one. While you
+write, Qutie's eyes follow the text cursor; only the cursor's place counts, not what
+is written. And a click on it is a pat: it shuts its eyes for 0.9 s, but only when it
+is ready, so that a pat never hides that it is at work, stopped or asleep.
 
 ## Three voices
 
@@ -176,7 +186,10 @@ Laptop, 1024 px and wider                Phone, below 1024 px
 
 The foot of the rail shows the mailbox and when it was last read, the model in
 use or "None running", and how many connections left the computer today, which
-links to the Trust page.
+links to the Trust page. Below them is the choice of appearance: Light, Dark, or Auto,
+which follows the computer. On a phone all of it is in the menu. The browser keeps
+the choice (`quietpost-theme` in its local storage), and it is the only thing that
+Quietpost keeps there. It moves to Settings once that page is built.
 
 Every page has its own URL (`/today`, `/audit`, `/ask`, `/trust`,
 `/settings`, `/welcome`, `/agent`); until Today is built, `/` shows
@@ -287,7 +300,7 @@ tokens and fails if one falls short or no longer matches this table.
 | `blue` on `paper` | Links | 4.5 | 5.52 | 9.02 |
 | `blue` on `letter` | Links and postmarks in sections | 4.5 | 5.99 | 8.03 |
 | `blue` on `blue-wash` | A postmark under the pointer | 4.5 | 5.12 | 5.55 |
-| `on-blue` on `blue` | Primary button | 4.5 | 5.99 | 9.02 |
+| `on-blue` on `blue` | Primary button; the stamp that sends a message | 4.5 | 5.99 | 9.02 |
 | `on-red` on `red` | Destructive button | 4.5 | 5.96 | 8.40 |
 | `on-post` on `post` | Navigation on the field | 4.5 | 9.08 | 9.99 |
 | `on-post-2` on `post` | Secondary text on the field | 4.5 | 5.09 | 6.75 |
@@ -316,6 +329,7 @@ tokens and fails if one falls short or no longer matches this table.
 | `edge` on `post` | The current page's label on the field | 3 | 3.23 | 3.07 |
 | `blue` on `paper` | Focus ring | 3 | 5.52 | 9.02 |
 | `blue` on `letter` | Focus ring and postmark border in sections | 3 | 5.99 | 8.03 |
+| `blue` on `post` | Focus ring of the message box | 3 | 4.80 | 6.50 |
 | `ink` on `clay-wash` | Focus ring on a section's side | 3 | 8.02 | 8.57 |
 | `on-post` on `post` | Focus ring on the field | 3 | 9.08 | 9.99 |
 | `postmark` on `post` | The postmark across a page's top, which the page also says in words | 3 | 3.89 | 5.98 |
@@ -376,6 +390,8 @@ and none of those lasts longer than 240 ms.
 | What | In | Out | Curve |
 |---|---|---|---|
 | A button or postmark under a press | Scales to 0.97 in 120 ms | 120 ms | `cubic-bezier(0.23, 1, 0.32, 1)` |
+| The stamp that sends a message: rises 3 px and tilts under the pointer, and scales to 0.95 under a press | 120 ms | 120 ms | As the first row |
+| Qutie's eyes, after the text cursor | At once | At once | None: each key moves them a little |
 | Hover colour, on devices with a pointer that can hover | 120 ms | 120 ms | `ease` |
 | Source sheet: from the right, or from the bottom on phones | 240 ms | 180 ms | In `cubic-bezier(0.32, 0.72, 0, 1)`; out as the first row |
 | Dialog: fades in from a scale of 0.96, centred | 200 ms | 140 ms | As the first row |
@@ -395,8 +411,8 @@ Never animated: changing page, anything started from a keyboard shortcut
 "Show all", sorting, changing theme, and anything that loads on its own. Exits
 are faster than entrances. Only `transform`, `opacity` and a stamp's `clip-path`
 are animated, with CSS transitions so that a second press reverses a movement smoothly. With
-reduced motion turned on, nothing moves: fades of 150 ms stay, and the
-recording dot stays solid.
+reduced motion turned on, nothing moves: fades of 150 ms stay, the recording dot
+stays solid, and Qutie looks down at the letter without following the line.
 
 ### Breakpoints and layers
 
@@ -424,6 +440,8 @@ layer (`<dialog>` opened with `showModal()`).
 | Postmark on a row | 32 px tall with a 44 px hit area, blue border, three waves and the source's date. Its accessible name says what it opens: "Open the email from 14 Nov". |
 | Table | A header row in `ink-2` at 14 px, lines between rows, amounts right-aligned with tabular figures, and the postmark in the last column. |
 | Buttons | Primary (`blue`): one per view at most. Secondary: an `edge` border. Text button: blue and underlined, for "Show all" and similar. Destructive: `red`, and always behind a confirmation. 40 px tall, 44 px on touch screens. |
+| Message box | A letter on the field, in view at the foot of Qutie's page: the label "Dear Qutie," in Boldonse, lines to write on, how to send it, and a stamp in the corner. It grows with what is written, up to ten lines or 40% of the screen's height, 26% below 1024 px. The stamp is the Send button. While there is nothing to send, its place is empty, with a dashed edge and the word Send. While Qutie works, the stamp is postmarked and says Working. The focus ring is around the whole letter. |
+| Appearance | Three radio buttons in one frame. The one in use is a label with an edge and heavier type, as the current page is. |
 | Notice | For empty, error and no-model states inside a section. An icon, what happened or why it's empty, and what to do, with the actions as buttons. |
 | Sheet | Under its bar hangs the flap of an envelope, because a source is what was inside one. A modal `<dialog>`: focus moves to its title when it opens and back to what opened it when it closes. Escape, the Close button and Back all close it. |
 | Dialog | Only for approvals and destructive confirmations. Focus starts on the least risky button. |
@@ -437,7 +455,14 @@ layer (`<dialog>` opened with `showModal()`).
   the focus ring: `base.css`. The components' styles: `components.css`. The field,
   the stamps, the sections and Qutie: `post.css`.
 - The stamps' pictures: `ui/src/components/art.tsx`, each a function of what was
-  counted. Qutie's face: `ui/src/lib/face.ts`.
+  counted. Qutie's face and words: `ui/src/lib/face.ts`. Where it looks:
+  `ui/src/lib/gaze.ts`.
+- The message box: `ui/src/components/agent/Composer.tsx`, with Qutie on it in
+  `Companion.tsx`.
+- The theme: `ui/src/lib/theme.ts` changes and keeps it. `themeScript.ts` is the line
+  that runs in the head of every page, so that a page opens in the chosen theme and
+  not in the other one first.
+- Tests of the parts that need no browser: `ui/tests/`, run with `npm test` in `ui/`.
 - The components: `ui/src/components/`, one file each for Stamp, Cover (a
   section), Hero (a page's top), Cancel (the postmark across it), Qutie,
   Wordmark, Button, Field,

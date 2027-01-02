@@ -1,7 +1,7 @@
 import type { Face } from "@/components/Qutie";
 
 import { modelFor, type ModelStatus } from "./health";
-import { errorsOf, type Turn } from "./turns";
+import { errorsOf, phaseOf, type Turn } from "./turns";
 
 /**
  * Qutie's face, from what happened: whether a model answers, whether a message is being
@@ -36,6 +36,17 @@ export const FACE_WORDS: Record<Face, string> = {
   stopped: "Stopped with an error",
   asleep: "Asleep: no model is running"
 };
+
+/**
+ * What Qutie says beside the message box: the step it is at while it works, and else what
+ * its face shows. The steps are events too. An answer or an email can't put words here.
+ */
+export function sayingOf(face: Face, models: ModelStatus, last: Turn | undefined): string | null {
+  if (face === "working" && last) {
+    return phaseOf(last);
+  }
+  return face === "ready" ? "Ready when you are" : wordsFor(face, models);
+}
 
 /** The words for a face, but not that it is asleep before the model server has been asked. */
 export function wordsFor(face: Face, models: ModelStatus): string | null {

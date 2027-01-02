@@ -10,11 +10,11 @@ const API_URL =
 
 /** An answer that isn't a success. Its message is what the API says to do, when it says. */
 export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
   }
 }
 

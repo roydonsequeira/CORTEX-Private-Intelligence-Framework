@@ -17,6 +17,7 @@ import { IconButton } from "./Button";
 import { MenuIcon, WarningIcon } from "./icons";
 import { Qutie, type Face } from "./Qutie";
 import { Sheet } from "./Sheet";
+import { ThemeChoice } from "./ThemeChoice";
 import { Toaster } from "./Toast";
 import { Wordmark } from "./Wordmark";
 
@@ -179,13 +180,14 @@ function NavList({
   );
 }
 
-/** What Quietpost reads, what answers for it, and what left the computer. */
+/** What Quietpost reads, what answers for it, what left the computer, and how the pages look. */
 function Status({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="status-lines">
       <MailboxLine />
       <ModelLine />
       <ConnectionsLine onNavigate={onNavigate} />
+      <ThemeChoice />
     </div>
   );
 }
