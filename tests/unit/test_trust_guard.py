@@ -193,6 +193,53 @@ async def test_web_fetch_cannot_be_rebound_to_this_computer(
     assert [entry.allowed for entry in recorded()] == [False]
 
 
+async def test_web_fetch_checks_the_name_that_it_connects_to(
+    internet: FakeInternet, web: Site
+) -> None:
+    """Python's lookup knows a host with an ß under one name and httpx under another."""
+    with site("the secret") as local:
+        internet.names["strasse.example"] = [PUBLIC]
+        internet.names["xn--strae-oqa.example"] = ["127.0.0.1"]
+        internet.host(PUBLIC, local.port, web)
+        tool = WebFetchTool()
+        try:
+            result = await tool.execute(url=f"http://straße.example:{local.port}/")
+        finally:
+            await tool.aclose()
+
+        assert local.requests == []
+    assert "strasse.example" in internet.looked_up  # the first check, by the other name
+    assert not result.success
+    assert "local or private network" in (result.error or "")
+
+
+async def test_web_fetch_does_not_take_a_failed_lookup_for_a_public_address(
+    internet: FakeInternet,
+) -> None:
+    """The name can't be looked up when it is checked, and is 127.0.0.1 when it is used."""
+    with site("the secret") as local:
+        looked_up = 0
+
+        def answer() -> list[str]:
+            nonlocal looked_up
+            looked_up += 1
+            if looked_up == 1:
+                raise socket.gaierror(11001, "try again")
+            return ["127.0.0.1"]
+
+        internet.names["flaky.example"] = answer
+        tool = WebFetchTool()
+        try:
+            result = await tool.execute(url=f"http://flaky.example:{local.port}/")
+        finally:
+            await tool.aclose()
+
+        assert local.requests == []
+    assert looked_up > 1
+    assert not result.success
+    assert "local or private network" in (result.error or "")
+
+
 async def test_web_fetch_records_the_page_and_a_refused_redirect(
     internet: FakeInternet,
 ) -> None:
