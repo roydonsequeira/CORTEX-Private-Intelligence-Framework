@@ -131,6 +131,7 @@ def _read(store: InboxStore, path: Path) -> int:
         print("\r" + " " * 60 + "\r", end="")
     total = store.message_count()
     refresh_signals(store)
+    store.drop_orphaned_replies()
     print(f"Read {result.added:,} emails in {time.monotonic() - started:.0f} s; {total:,} in the store.")
     if result.skipped_too_large:
         limit = Limits().max_message_bytes // 2**20

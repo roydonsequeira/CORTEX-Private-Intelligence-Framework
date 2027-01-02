@@ -20,7 +20,7 @@ from typing import Any
 from quietpost.inbox.html_text import Mark
 from quietpost.inbox.mime import ParsedMessage
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 # How long to wait while another process, such as an import, is writing.
 _BUSY_SECONDS = 30.0
 # Windows doesn't delete a file that a program has open.
@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS messages (
   -- of arrays, each with the fields of html_text.Mark in order.
   marks TEXT NOT NULL DEFAULT '[]',
   problems TEXT NOT NULL,
+  -- The addresses in Reply-To. NULL in mail stored before schema 7, where nobody knows.
+  reply_to TEXT,
   UNIQUE (source_id, source_offset)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_date ON messages(date);
@@ -156,6 +158,27 @@ CREATE TABLE IF NOT EXISTS dismissed (
   key TEXT PRIMARY KEY,
   dismissed_at TEXT NOT NULL
 );
+
+-- Answers that the owner is writing (replies/). The key is the answered email's
+-- (message_key), so a reply outlives an import of a newer export, and goes when its
+-- email does (drop_orphaned_replies).
+CREATE TABLE IF NOT EXISTS replies (
+  key TEXT PRIMARY KEY,
+  -- The answered email's Message-ID header, to look the email up by.
+  message_id TEXT NOT NULL,
+  -- What the owner wanted to say, the reply as it was written from that, and as the owner
+  -- left it.
+  note TEXT NOT NULL,
+  draft TEXT NOT NULL,
+  text TEXT NOT NULL,
+  -- The address the owner chose, or ''.
+  to_addr TEXT NOT NULL,
+  -- The model that wrote the draft, or '' when it is the note, and what to say about how
+  -- it was written (replies/write.py), or ''.
+  model TEXT NOT NULL,
+  notice TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 """
 
 # One stored breach: name, title, domain, breached, accounts, data, verified.
@@ -175,6 +198,19 @@ class Source:
     updated_at: str
     demo: bool
     uidvalidity: int
+
+
+@dataclass(frozen=True)
+class StoredReply:
+    """An answer that the owner is writing: a row of the replies table."""
+
+    note: str
+    draft: str
+    text: str
+    to_addr: str
+    model: str
+    notice: str
+    updated_at: str
 
 
 @dataclass(frozen=True)
@@ -303,6 +339,7 @@ class InboxStore:
             # messages keep the default; importing the file into a new store fills them.
             self._add_column("messages", "auto_submitted", "TEXT NOT NULL DEFAULT ''")
             self._add_column("messages", "marks", "TEXT NOT NULL DEFAULT '[]'")
+            self._add_column("messages", "reply_to", "TEXT")
             # Schemas 1 to 3 had no demo column, and no demo either.
             self._add_column("sources", "demo", "INTEGER NOT NULL DEFAULT 0")
         self._allow_folders()
@@ -541,8 +578,8 @@ class InboxStore:
               gm_labels, date, date_raw, from_name, from_addr, to_addrs, cc_addrs,
               subject, list_unsubscribe, list_unsubscribe_post, list_id, precedence,
               auto_submitted, auth_results, size, attachments, text, text_source,
-              text_truncated, marks, problems
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              text_truncated, marks, problems, reply_to
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 source_id,
@@ -572,6 +609,7 @@ class InboxStore:
                 int(message.text_truncated),
                 _json([astuple(mark) for mark in message.marks]),
                 _json(message.problems),
+                _json(message.reply_to),
             ),
         )
         return cursor.rowcount == 1
@@ -620,6 +658,7 @@ class InboxStore:
         ):
             found[name] = json.loads(found[name])
         found["marks"] = [Mark(*fields) for fields in json.loads(found["marks"])]
+        found["reply_to"] = None if found["reply_to"] is None else json.loads(found["reply_to"])
         found["text_truncated"] = bool(found["text_truncated"])
         return found
 
@@ -718,6 +757,16 @@ class InboxStore:
         row = self._db.execute("SELECT count(*), min(version) FROM signals").fetchone()
         return int(row[0]), row[1]
 
+    def owner_names(self) -> list[tuple[str, str]]:
+        """The addresses that the owner's mail goes out from, each with the name on it, the
+        ones used most first."""
+        rows = self._db.execute(
+            "SELECT m.from_addr, m.from_name FROM signals AS s JOIN messages AS m "
+            "ON m.id = s.message_id WHERE s.sender = 'owner' AND m.from_addr != '' "
+            "GROUP BY m.from_addr, m.from_name ORDER BY count(*) DESC, m.from_name = '', m.from_addr"
+        )
+        return [(row[0], row[1]) for row in rows]
+
     def text(self, message_id: int) -> str:
         """One message's text, or "" when there is no such message."""
         row = self._db.execute("SELECT text FROM messages WHERE id = ?", (message_id,)).fetchone()
@@ -750,6 +799,54 @@ class InboxStore:
 
     def dismissed_keys(self) -> set[str]:
         return {row[0] for row in self._db.execute("SELECT key FROM dismissed")}
+
+    # --- Replies --------------------------------------------------------------
+
+    def save_reply(self, message: Mapping[str, Any], reply: StoredReply) -> None:
+        """Keep the owner's answer to a message, in place of an earlier one. Commits."""
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO replies (key, message_id, note, draft, text, to_addr, "
+                "model, notice, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (_key_of(message), message["message_id"], *astuple(reply)),
+            )
+
+    def get_reply(self, message: Mapping[str, Any]) -> StoredReply | None:
+        row = self._db.execute(
+            "SELECT note, draft, text, to_addr, model, notice, updated_at FROM replies "
+            "WHERE key = ?",
+            (_key_of(message),),
+        ).fetchone()
+        return None if row is None else StoredReply(*row)
+
+    def delete_reply(self, message: Mapping[str, Any]) -> None:
+        """Delete the answer to a message, so that nothing of it stays in the file. Commits."""
+        with self._db:
+            self._db.execute("DELETE FROM replies WHERE key = ?", (_key_of(message),))
+        self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+    def drop_orphaned_replies(self) -> int:
+        """Delete the answers to emails that aren't stored any more. Commits.
+
+        For the end of an import or a sync: an answer repeats what its email says.
+        """
+        orphans = [
+            (reply["key"],)
+            for reply in self._db.execute("SELECT key, message_id FROM replies").fetchall()
+            if not any(
+                message_key(*row) == reply["key"]
+                for row in self._db.execute(
+                    "SELECT message_id, from_addr, date_raw, subject FROM messages "
+                    "WHERE message_id = ?",
+                    (reply["message_id"],),
+                )
+            )
+        ]
+        if orphans:
+            with self._db:
+                self._db.executemany("DELETE FROM replies WHERE key = ?", orphans)
+            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return len(orphans)
 
     # --- The breach catalogue -------------------------------------------------
 
@@ -865,6 +962,11 @@ def _signals(row: sqlite3.Row) -> dict[str, Any]:
     if found["replied"] is not None:
         found["replied"] = bool(found["replied"])
     return found
+
+
+def _key_of(message: Mapping[str, Any]) -> str:
+    names = ("message_id", "from_addr", "date_raw", "subject")
+    return message_key(*(message[name] for name in names))
 
 
 def _json(value: object) -> str:
